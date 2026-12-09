@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0
+- Bundled the MilestonePSTools command reference (data/commands_docs.json: synopsis, every syntax form and examples for all 291 commands), so the model sees real parameters and examples for the commands that match each request. Refresh it any time with `python scrape_docs.py`.
+- Better command matching: ignores filler words such as "settings", understands synonyms (retention means storage, recorder means recording server) and prefers the verb asked for (import, create, remove ...).
+- Storage chart also finds archives through Get-VmsArchiveStorage.
+
 ## 1.9.0
 - Storage chart: ask for a storage chart (or click "Chart storage used vs capacity") to see used space against each storage profile's maximum size, live and archive, grouped by recording server. Built-in read-only script; the model is not involved. Bars turn amber at 75% and red at 90%.
 - Chart channel: scripts can draw bar and capacity charts by writing *.chart.json into $env:XPA_OUT_DIR. Drawn without any web library, so it works offline.

@@ -289,8 +289,24 @@ def relevant_references(query: str, limit: int = 2) -> list[dict]:
     return [ex for _, ex in scored[:limit]]
 
 
+# Words that say nothing about which object is meant, and words that point at another noun.
+QUERY_NOISE = {"setting", "settings", "general", "value", "values", "property", "properties", "detail", "details"}
+QUERY_SYNONYMS = {"retention": {"storage"}, "retain": {"storage"}, "archives": {"archive", "storage"},
+                  "archive": {"storage"}, "recorder": {"recording", "server"}, "recorders": {"recording", "server"},
+                  "users": {"role"}, "user": {"role"}, "permissions": {"role"}, "image": {"snapshot"},
+                  "picture": {"snapshot"}, "screenshot": {"snapshot"}}
+QUERY_VERBS = {"create": "New", "new": "New", "add": "Add", "delete": "Remove", "remove": "Remove",
+               "import": "Import", "export": "Export", "update": "Set", "change": "Set", "set": "Set",
+               "modify": "Set", "list": "Get", "show": "Get", "get": "Get", "start": "Start", "stop": "Stop",
+               "copy": "Copy", "clear": "Clear", "test": "Test"}
+
+
 def relevant_commands(query: str, limit: int = 6) -> list[str]:
-    q = _words(query)
+    raw = _words(query)
+    q = set(raw) - QUERY_NOISE
+    for w in list(q):
+        q |= QUERY_SYNONYMS.get(w, set())
+    wanted_verbs = {QUERY_VERBS[w] for w in raw if w in QUERY_VERBS}
     if not q:
         return []
     scored = []
@@ -305,6 +321,8 @@ def relevant_commands(query: str, limit: int = 6) -> list[str]:
             score += 0.5
         if verb in {"Get", "Set", "New", "Remove", "Add"}:
             score += 0.25
+        if verb in wanted_verbs:
+            score += 1
         scored.append((score, name))
     scored.sort(key=lambda t: (-t[0], t[1]))
     return [n for _, n in scored[:limit]]
@@ -330,7 +348,8 @@ def build_system_prompt(user_text: str, target: dict | None = None) -> str:
             continue
         c = [f"### {name}", d.get("synopsis", "")]
         if d.get("syntax"):
-            c.append("Syntax:\n" + d["syntax"][0])
+            # every parameter set, not just the first (Get-Snapshot has separate live and playback forms)
+            c.append("Syntax:\n" + "\n".join(d["syntax"][:4])[:1500])
         for ex in d.get("examples", [])[:2]:
             c.append("Example:\n" + ex["code"] + ("\n# " + ex["description"].replace("\n", " ")[:200] if ex.get("description") else ""))
         chunks.append("\n".join(x for x in c if x))
@@ -998,6 +1017,7 @@ foreach ($rs in @(Get-VmsRecordingServer)) {
         Add-Row $rows $st ([string]$rs.Name) ([string]$rs.HostName) $(if ($st.IsDefault) { 'Live (default)' } else { 'Live' })
         $archives = @()
         try { $archives = @($st.ArchiveStorageFolder.ArchiveStorages) } catch { }
+        if (-not $archives) { try { $archives = @($st | Get-VmsArchiveStorage) } catch { } }
         foreach ($ar in $archives) {
             if (-not $ar) { continue }
             Add-Row $rows $ar ([string]$rs.Name) ([string]$rs.HostName) "Archive of $($st.Name)"

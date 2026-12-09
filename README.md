@@ -94,15 +94,14 @@ appeared in, and aliases), taken from https://milestonepstools.com/commands/en-U
 the system prompt, and any script that uses a `*-Vms*` cmdlet missing from it is sent back to the
 model once to be fixed, then flagged and forced to approval if it is still unknown.
 
-For documented syntax and examples, run the scraper once on a machine with internet access:
+`data/commands_docs.json` holds the synopsis, every syntax form and the examples for each command,
+taken from the module's GitHub docs. It ships with the app, which adds the docs for the commands most
+relevant to each request. To refresh it after upgrading MilestonePSTools, run this on a machine with
+internet access and restart the app:
 
 ```powershell
 python scrape_docs.py
 ```
-
-It writes `data/commands_docs.json` (synopsis, syntax and examples for each command, from the
-module's GitHub docs). Restart the app and it will add the docs for the commands most relevant
-to each request. Re-run after upgrading MilestonePSTools.
 
 ## Using a local model
 
@@ -145,8 +144,8 @@ Ask things like "show a live snapshot of the lobby camera" or "show the front do
 6 MB each), and nothing else on disk is ever read. A script can caption an image by printing
 `XPA_IMAGE|<caption>|<file name>`.
 
-For accurate `Get-Snapshot`, `Get-PlaybackInfo` and `Get-SequenceData` syntax, run `python scrape_docs.py`
-once (see Command reference), so the assistant is given the official examples for those commands.
+The bundled command reference gives the assistant the official `Get-Snapshot`, `Get-PlaybackInfo` and
+`Get-SequenceData` syntax and examples.
 
 ## Using the MIP SDK directly
 
@@ -183,8 +182,8 @@ file with the UI and command index bundled inside.
 - Run the exe. On first launch it creates `.env` next to itself, opens it so you can paste your API
   key, then starts the server and opens your browser. A console window stays open for logs; close it
   to stop the app.
-- Keep `.env` next to the exe. To add command docs, run `python scrape_docs.py` once from the source
-  folder and copy the resulting `data` folder next to the exe.
+- Keep `.env` next to the exe. The command reference is built into the exe; after refreshing it with
+  `python scrape_docs.py`, rebuild the exe.
 - The exe must run as the same Windows user that created the saved connection profile.
 - Unsigned PyInstaller exes are sometimes flagged by antivirus. If that happens, use `start.bat`
   (runs from source, no build) or sign the exe with your organisation's certificate.
