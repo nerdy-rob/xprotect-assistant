@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XProtect Assistant</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --base: #0e131a;
+    --panel: #151c26;
+    --raised: #1b2431;
+    --line: #263243;
+    --text: #dbe3ed;
+    --muted: #8795a8;
+    --read: #4db6a6;      /* read-only, ran on its own */
+    --change: #e3a53d;    /* changes something, needs a click */
+    --error: #ef7b72;
+    --user: #22344a;
+    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "Cascadia Code", "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--base); color: var(--text);
+    font: 15px/1.55 var(--sans);
+    display: flex; flex-direction: column;
+  }
+
+  header {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    padding: 14px 24px; border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: .01em; }
+  #status { font-size: 13px; color: var(--muted); text-align: right; }
+  #status .warn { color: var(--change); }
+
+  main { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
+  #chat { max-width: 860px; margin: 0 auto; padding: 28px 20px 12px; display: flex; flex-direction: column; gap: 22px; }
+
+  .empty { margin: 8vh 0 0; }
+  .empty h2 { font-size: 26px; font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
+  .empty p { color: var(--muted); margin: 0 0 22px; max-width: 56ch; }
+  .chips { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  .chip {
+    font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 9px 14px; cursor: pointer; text-align: left;
+  }
+  .chip:hover { border-color: #3a4b62; background: var(--raised); }
+
+  .msg-user {
+    align-self: flex-end; max-width: 80%; background: var(--user);
+    padding: 10px 14px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .msg-bot { display: flex; flex-direction: column; gap: 12px; max-width: 100%; }
+  .explain { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
+  .error { color: var(--error); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .code-card {
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--read);
+    border-radius: 6px; overflow: hidden;
+  }
+  .code-card.changes { border-left-color: var(--change); }
+  .code-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line);
+  }
+  .code-head .tag { color: var(--read); font-weight: 600; }
+  .code-card.changes .tag { color: var(--change); }
+  .copy { font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+  .copy:hover { color: var(--text); background: var(--raised); }
+  pre {
+    margin: 0; padding: 12px 14px; font: 13px/1.5 var(--mono); overflow-x: auto;
+    white-space: pre; tab-size: 4;
+  }
+  .reasons { padding: 8px 12px; font-size: 13px; color: var(--change); border-top: 1px solid var(--line); }
+
+  .actions { display: flex; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--raised); }
+  button.approve {
+    font: inherit; font-weight: 600; color: #1b1405; background: var(--change); border: 0;
+    border-radius: 6px; padding: 8px 16px; cursor: pointer;
+  }
+  button.approve:hover:not(:disabled) { filter: brightness(1.08); }
+  button.discard {
+    font: inherit; color: var(--text); background: none; border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 14px; cursor: pointer;
+  }
+  button.discard:hover:not(:disabled) { border-color: #3a4b62; }
+  button:disabled { opacity: .5; cursor: default; }
+
+  .output { background: #0a0e13; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .output .out-head { padding: 7px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .output pre.stderr { color: var(--error); border-top: 1px solid var(--line); }
+  .output pre.empty-out { color: var(--muted); font-family: var(--sans); }
+  .choose { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--change); border-radius: 6px; padding: 14px 14px 10px; max-width: 560px; }
+  .choose .q { margin: 0 0 10px; }
+  .choose .recent-item:disabled { opacity: .5; cursor: default; }
+  .choose .cancel-row { margin-top: 4px; }
+  .target-line { font-size: 13px; color: var(--muted); }
+  .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 12px; border-top: 1px solid var(--line); }
+  .shots.has-open { grid-template-columns: 1fr; }
+  .shot { margin: 0; }
+  .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #05080c; cursor: zoom-in; }
+  .shot.open img { cursor: zoom-out; }
+  .shot figcaption { font-size: 13px; color: var(--muted); margin-top: 5px; overflow-wrap: anywhere; }
+  .shot:not(.open) { max-width: 360px; }
+
+  .running { color: var(--muted); display: flex; align-items: center; gap: 10px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--read); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+
+  footer { border-top: 1px solid var(--line); background: var(--base); }
+  footer form { max-width: 860px; margin: 0 auto; padding: 14px 20px 18px; display: flex; gap: 10px; align-items: flex-end; }
+  textarea {
+    flex: 1; resize: none; max-height: 200px; font: inherit; color: var(--text);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px;
+  }
+  textarea::placeholder { color: var(--muted); }
+  textarea:focus { outline: none; border-color: #4a6a93; }
+  button.send {
+    font: inherit; font-weight: 600; color: var(--base); background: var(--text); border: 0;
+    border-radius: 10px; padding: 11px 20px; cursor: pointer;
+  }
+  button.send:hover:not(:disabled) { background: #fff; }
+
+
+  .linkbtn { font: inherit; font-size: inherit; color: #7fb0ec; background: none; border: 0; padding: 0; margin-left: 6px; cursor: pointer; text-decoration: underline; }
+  .linkbtn:hover { color: #a9c9f2; }
+
+  dialog {
+    width: min(480px, 92vw); max-height: 92vh; overflow-y: auto; padding: 26px 26px 22px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+  }
+  dialog::backdrop { background: rgba(5, 8, 12, .72); }
+  dialog form { display: block; padding: 0; margin: 0; max-width: none; }
+  dialog { overflow-x: hidden; }
+  dialog h2 { font-size: 20px; font-weight: 600; margin: 0 0 4px; letter-spacing: -.01em; }
+  dialog .hint { color: var(--muted); margin: 0 0 18px; font-size: 14px; }
+  .field { display: block; margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+  .field input[type=text], .field input[type=password] {
+    display: block; width: 100%; margin-top: 5px; font: inherit; color: var(--text);
+    background: var(--base); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+  }
+  .field input:focus { outline: none; border-color: #4a6a93; }
+  fieldset.auth { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 14px; padding: 10px 14px 6px; }
+  fieldset.auth legend { padding: 0 6px; font-size: 14px; color: var(--muted); }
+  fieldset.auth label, .checks label { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; cursor: pointer; }
+  .checks { display: flex; gap: 22px; flex-wrap: wrap; margin: 2px 0 16px; font-size: 14px; }
+  .conn-error { color: var(--error); font-size: 14px; margin: 0 0 14px; overflow-wrap: anywhere; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 10px; }
+  .recent { margin: 0 0 18px; }
+  .recent .rlabel { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+  .recent-item {
+    display: block; width: 100%; text-align: left; font: inherit; color: var(--text); background: var(--base);
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; margin-bottom: 6px; cursor: pointer;
+  }
+  .recent-item:hover:not(:disabled) { border-color: #4a6a93; }
+  .recent-item small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+
+  /* charts */
+  .chart { margin: 0; padding: 14px 16px 12px; border-top: 1px solid var(--line); }
+  .chart h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+  .chart-sum { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+  .chart-group { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .chart-row { display: grid; grid-template-columns: minmax(120px, 30%) 1fr 12.5rem; gap: 4px 12px;
+    align-items: center; padding: 5px 0; }
+  .chart-label { font-size: 14px; overflow-wrap: anywhere; }
+  .chart-label small { display: block; font-size: 12px; color: var(--muted); }
+  .chart-track { height: 14px; background: var(--base); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .chart-fill { height: 100%; background: var(--read); }
+  .chart-fill.warn { background: var(--change); }
+  .chart-fill.full { background: var(--error); }
+  .chart-track.unknown { background: repeating-linear-gradient(45deg, var(--base), var(--base) 6px, var(--line) 6px, var(--line) 12px); }
+  .chart-val { font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .chart-val.warn { color: var(--change); } .chart-val.full { color: var(--error); }
+  .chart-notes { margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+  .chart-notes li { margin-top: 4px; }
+  .chart-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+  .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  @media (max-width: 640px) {
+    .chart-row { grid-template-columns: 1fr auto; }
+    .chart-val { white-space: normal; }
+    .chart-track { grid-column: 1 / -1; grid-row: 2; }
+  }
+
+  :focus-visible { outline: 2px solid #7fb0ec; outline-offset: 2px; }
+  @media (max-width: 600px) {
+    header { padding: 12px 16px; flex-direction: column; gap: 2px; }
+    #status { text-align: left; }
+    .msg-user { max-width: 92%; }
+    .empty h2 { font-size: 22px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } main { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>XProtect Assistant</h1>
+  <div id="status">Checking setup…</div>
+</header>
+
+<main id="scroller"><div id="chat"></div></main>
+
+<footer>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Describe what you want to do in XProtect" autofocus></textarea>
+    <button class="send" id="send" type="submit">Send</button>
+  </form>
+</footer>
+
+<dialog id="connDlg" aria-labelledby="connTitle">
+  <form id="connForm" autocomplete="off">
+    <h2 id="connTitle">Connect to XProtect</h2>
+    <p class="hint">Choose the management server and how to sign in.</p>
+
+    <div class="recent" id="recent" hidden>
+      <div class="rlabel">Recent connections (uses the saved profile, no password needed)</div>
+      <div id="recentList"></div>
+    </div>
+
+    <label class="field">Management server
+      <input id="cServer" type="text" placeholder="http://my-management-server" spellcheck="false">
+    </label>
+
+    <fieldset class="auth">
+      <legend>Authentication</legend>
+      <label><input type="radio" name="auth" value="windows" checked> Current Windows user</label>
+      <label><input type="radio" name="auth" value="credential"> Windows or Active Directory account</label>
+      <label><input type="radio" name="auth" value="basic"> Milestone basic user</label>
+    </fieldset>
+
+    <div id="credFields" hidden>
+      <label class="field">User name
+        <input id="cUser" type="text" spellcheck="false" autocomplete="off" placeholder="DOMAIN\user or basic user name">
+      </label>
+      <label class="field">Password
+        <input id="cPass" type="password" autocomplete="new-password">
+      </label>
+    </div>
+
+    <div class="checks">
+      <label><input type="checkbox" id="cSecure"> Require HTTPS</label>
+      <label><input type="checkbox" id="cChild"> Include child sites</label>
+    </div>
+
+    <div class="conn-error" id="connError" hidden></div>
+    <div class="dlg-actions">
+      <button type="button" class="discard" id="connCancel" hidden>Cancel</button>
+      <button type="submit" class="send" id="connGo">Connect</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const chat = document.getElementById('chat');
+const scroller = document.getElementById('scroller');
+const input = document.getElementById('input');
+const sendBtn = document.getElementById('send');
+const statusEl = document.getElementById('status');
+
+// What the model sees. Assistant turns include the script and, once run, its output.
+const history = [];
+let busy = false;
+
+const EXAMPLES = [
+  'List every camera with its recording server and whether it is enabled',
+  'Show the status of all recording servers',
+  'Disable all cameras whose name starts with "Test"',
+  'Show a live snapshot from the first three cameras',
+  'Chart storage used vs capacity',
+];
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function toBottom() { scroller.scrollTop = scroller.scrollHeight; }
+
+function renderEmpty() {
+  const box = el('div', 'empty');
+  box.append(el('h2', null, 'What do you want to do in XProtect?'));
+  box.append(el('p', null, 'Describe the task in plain English. Scripts that only read data run right away. Anything that changes or deletes waits for your approval.'));
+  const chips = el('div', 'chips');
+  EXAMPLES.forEach(t => {
+    const b = el('button', 'chip', t);
+    b.type = 'button';
+    b.onclick = () => { input.value = t; submit(); };
+    chips.append(b);
+  });
+  box.append(chips);
+  chat.append(box);
+}
+
+async function loadStatus() {
+  try {
+    const [s, c] = await Promise.all([
+      fetch('/api/status').then(r => r.json()),
+      fetch('/api/connection').then(r => r.json()),
+    ]);
+    connInfo = c; connected = c.connected;
+    statusEl.textContent = '';
+    statusEl.append(document.createTextNode(`${s.provider}: ${s.model}  |  ${s.commands} commands known` + (s.docs ? `, ${s.docs} with examples` : '')));
+    const line = el('div');
+    line.append(document.createTextNode(c.connected ? `Connected to ${c.name || c.server || c.profile}` : 'Not connected'));
+    const b = el('button', 'linkbtn', c.connected ? 'Change' : 'Connect');
+    b.type = 'button'; b.onclick = openConn;
+    line.append(b);
+    statusEl.append(line);
+    if (!s.api_key_set) statusEl.append(el('div', 'warn', 'AI provider not configured (API key or LOCAL_MODEL). Edit .env and restart.'));
+    if (!s.powershell) statusEl.append(el('div', 'warn', 'PowerShell not found. Set POWERSHELL_EXE in .env.'));
+    return c;
+  } catch { statusEl.textContent = 'Cannot reach the server.'; return null; }
+}
+
+// ---- connection window ----
+const dlg = document.getElementById('connDlg');
+const connForm = document.getElementById('connForm');
+const connError = document.getElementById('connError');
+const connGo = document.getElementById('connGo');
+const connCancel = document.getElementById('connCancel');
+const AUTH_LABEL = { windows: 'Current Windows user', credential: 'Windows or AD account', basic: 'Milestone basic user' };
+let connected = false;
+let connInfo = null;
+
+dlg.addEventListener('cancel', e => { if (!connected) e.preventDefault(); });
+connCancel.onclick = () => dlg.close();
+const selectedAuth = () => document.querySelector('input[name=auth]:checked').value;
+function syncAuthFields() { document.getElementById('credFields').hidden = selectedAuth() === 'windows'; }
+document.querySelectorAll('input[name=auth]').forEach(r => r.addEventListener('change', syncAuthFields));
+
+function setConnBusy(on) {
+  connGo.disabled = on;
+  connGo.textContent = on ? 'Connecting…' : 'Connect';
+  dlg.querySelectorAll('.recent-item').forEach(b => b.disabled = on);
+}
+
+function prefill(r) {
+  if (!r) return;
+  document.getElementById('cServer').value = r.server || '';
+  const mode = ['windows', 'credential', 'basic'].includes(r.auth) ? r.auth : 'windows';
+  document.querySelector(`input[name=auth][value=${mode}]`).checked = true;
+  document.getElementById('cUser').value = r.username || '';
+  document.getElementById('cSecure').checked = !!r.secure_only;
+  document.getElementById('cChild').checked = !!r.include_child_sites;
+  syncAuthFields();
+}
+
+function renderRecent(list) {
+  const box = document.getElementById('recentList');
+  box.textContent = '';
+  (list || []).forEach(r => {
+    const b = el('button', 'recent-item');
+    b.type = 'button';
+    b.append(document.createTextNode(r.name || r.server || r.profile));
+    b.append(el('small', null, `${AUTH_LABEL[r.auth] || 'Saved profile'}${r.server ? ', ' + r.server : ''}`));
+    b.onclick = () => doConnect({ mode: 'profile', profile: r.profile, include_child_sites: !!r.include_child_sites });
+    box.append(b);
+  });
+  document.getElementById('recent').hidden = !(list && list.length);
+}
+
+function openConn() {
+  connError.hidden = true;
+  connCancel.hidden = !connected;
+  if (!dlg.open) dlg.showModal();
+  document.getElementById('cServer').focus();
+}
+
+async function doConnect(payload) {
+  connError.hidden = true;
+  setConnBusy(true);
+  const previous = connected && connInfo ? connInfo.profile : null;
+  try {
+    const res = await fetch('/api/connect', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail || res.statusText);
+    connected = true; connInfo = body;
+    if (previous && previous !== body.profile) {   // different server: start a fresh conversation
+      history.length = 0; chat.textContent = ''; renderEmpty();
+    }
+    dlg.close();
+    await loadStatus();
+    renderRecent(body.recent);
+    input.focus();
+  } catch (e) {
+    connError.textContent = String(e.message || e);
+    connError.hidden = false;
+  } finally {
+    document.getElementById('cPass').value = '';
+    setConnBusy(false);
+  }
+}
+
+connForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const mode = selectedAuth();
+  doConnect({
+    mode,
+    server: document.getElementById('cServer').value,
+    username: document.getElementById('cUser').value,
+    password: document.getElementById('cPass').value,
+    secure_only: document.getElementById('cSecure').checked,
+    include_child_sites: document.getElementById('cChild').checked,
+  });
+});
+
+async function init() {
+  const c = await loadStatus();
+  renderRecent(c ? c.recent : []);
+  if (c && c.recent && c.recent.length) prefill(c.recent[0]);
+  if (!c || !c.connected) openConn();
+}
+
+function outputBlock(r) {
+  const box = el('div', 'output');
+  const ok = r.exit_code === 0 && !r.timed_out;
+  box.append(el('div', 'out-head', ok ? `Finished in ${r.duration}s` : (r.timed_out ? 'Timed out' : `Exited with code ${r.exit_code} after ${r.duration}s`)));
+  const out = r.stdout.trim();
+  if (out) box.append(el('pre', null, out));
+  else if (!r.stderr.trim()) box.append(el('pre', 'empty-out', 'The script produced no output.'));
+  if (r.stderr.trim()) box.append(el('pre', 'stderr', r.stderr.trim()));
+  if (r.images && r.images.length) {
+    const grid = el('div', 'shots');
+    r.images.forEach(im => {
+      const fig = el('figure', 'shot');
+      const img = document.createElement('img');
+      img.src = `data:${im.mime};base64,${im.data}`;
+      img.alt = im.label;
+      img.title = 'Click to enlarge';
+      img.onclick = () => { fig.classList.toggle('open'); grid.classList.toggle('has-open', !!grid.querySelector('.shot.open')); };
+      fig.append(img, el('figcaption', null, im.label));
+      grid.append(fig);
+    });
+    box.append(grid);
+  }
+  (r.charts || []).forEach(c => box.append(chartBlock(c)));
+  return box;
+}
+
+function fmtNum(v) {
+  if (v === null || v === undefined) return '?';
+  return v >= 100 ? Math.round(v).toLocaleString() : v.toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
+function chartBlock(c) {
+  const box = el('figure', 'chart');
+  box.append(el('h3', null, c.title));
+  const unit = c.unit ? ' ' + c.unit : '';
+  if (c.kind === 'capacity') {
+    const known = c.items.filter(i => i.used !== null && i.total);
+    const used = known.reduce((a, i) => a + i.used, 0), total = known.reduce((a, i) => a + i.total, 0);
+    const alerts = known.filter(i => i.used / i.total >= 0.9).length;
+    box.append(el('p', 'chart-sum',
+      `${c.items.length} storage${c.items.length === 1 ? '' : 's'}` +
+      (known.length ? ` · ${fmtNum(used)} of ${fmtNum(total)}${unit} used overall (${Math.round(100 * used / total)}%)` : '') +
+      (alerts ? ` · ${alerts} at 90% or more` : '')));
+    const legend = el('div', 'chart-legend');
+    [['var(--read)', 'Under 75%'], ['var(--change)', '75–90%'], ['var(--error)', '90% or more']].forEach(([col, t]) => {
+      const s = el('span'); const sw = el('i'); sw.style.background = col; s.append(sw, document.createTextNode(t)); legend.append(s);
+    });
+    box.append(legend);
+  }
+  const max = c.kind === 'bar' ? Math.max(...c.items.map(i => i.value), 0) || 1 : 0;
+  let group = null;
+  c.items.forEach(i => {
+    if (i.group && i.group !== group) { group = i.group; box.append(el('div', 'chart-group', group)); }
+    const row = el('div', 'chart-row');
+    const lab = el('div', 'chart-label', i.label);
+    if (i.detail) lab.append(el('small', null, i.detail));
+    const track = el('div', 'chart-track'), fill = el('div', 'chart-fill'), val = el('div', 'chart-val');
+    if (c.kind === 'capacity') {
+      if (i.used === null || !i.total) {
+        track.classList.add('unknown');
+        val.textContent = i.used === null ? `used unknown · max ${fmtNum(i.total)}${unit}` : `${fmtNum(i.used)}${unit} used, no limit set`;
+        track.title = 'Used space could not be read' + (i.source ? ` (${i.source})` : '');
+      } else {
+        const pct = 100 * i.used / i.total;
+        const cls = pct >= 90 ? 'full' : pct >= 75 ? 'warn' : '';
+        if (cls) { fill.classList.add(cls); val.classList.add(cls); }
+        fill.style.width = Math.min(100, pct).toFixed(1) + '%';
+        val.textContent = `${fmtNum(i.used)} of ${fmtNum(i.total)}${unit} (${Math.round(pct)}%)`;
+        track.title = `${i.label}: ${val.textContent}` + (i.source ? `\nUsed space from ${i.source}` : '');
+        track.append(fill);
+      }
+    } else {
+      fill.style.width = (100 * Math.max(0, i.value) / max).toFixed(1) + '%';
+      val.textContent = fmtNum(i.value) + unit;
+      track.append(fill);
+    }
+    track.setAttribute('role', 'img');
+    track.setAttribute('aria-label', `${i.label}: ${val.textContent}`);
+    row.append(lab, track, val);
+    box.append(row);
+  });
+  if (c.notes && c.notes.length) {
+    const ul = el('ul', 'chart-notes');
+    c.notes.forEach(n => ul.append(el('li', null, n)));
+    box.append(ul);
+  }
+  return box;
+}
+
+function historyText(data, result) {
+  let t = data.explanation || '';
+  if (data.powershell_code) t += '\n\n```powershell\n' + data.powershell_code + '\n```';
+  if (result) {
+    const out = (result.stdout + (result.stderr ? '\nERRORS:\n' + result.stderr : '')).trim();
+    t += '\n\nOutput (exit code ' + result.exit_code + '):\n' + out.slice(0, 4000);
+    if (result.images && result.images.length) t += '\n\n(Shown to the user as images: ' + result.images.map(i => i.label).join('; ') + ')';
+    (result.charts || []).forEach(c => {
+      t += '\n\n(Shown to the user as a chart: ' + c.title + ': ' + c.items.slice(0, 40).map(i =>
+        c.kind === 'capacity' ? `${i.group ? i.group + '/' : ''}${i.label} ${fmtNum(i.used)} of ${fmtNum(i.total)} ${c.unit}` : `${i.label} ${fmtNum(i.value)} ${c.unit}`).join('; ') + ')';
+    });
+  }
+  return t;
+}
+
+function renderBot(data) {
+  const wrap = el('div', 'msg-bot');
+  if (data.explanation) wrap.append(el('div', 'explain', data.explanation));
+  const entry = { role: 'assistant', content: historyText(data, data.result) };
+  history.push(entry);
+
+  if (data.powershell_code) {
+    const needs = data.requires_approval;
+    if (data.target) wrap.append(el('div', 'target-line', `Target: ${data.target.name}` + (data.target.recording_server ? ` on ${data.target.recording_server}` : '')));
+    const card = el('div', 'code-card' + (needs ? ' changes' : ''));
+    const head = el('div', 'code-head');
+    head.append(el('span', 'tag', needs ? 'Changes your system. Approval needed' : 'Read-only. Ran automatically'));
+    const copy = el('button', 'copy', 'Copy');
+    copy.type = 'button';
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(data.powershell_code); copy.textContent = 'Copied'; }
+      catch { copy.textContent = 'Copy failed'; }
+      setTimeout(() => copy.textContent = 'Copy', 1500);
+    };
+    head.append(copy);
+    card.append(head, el('pre', null, data.powershell_code));
+
+    if (data.forced_reasons && data.forced_reasons.length) {
+      card.append(el('div', 'reasons', 'The assistant marked this read-only, but a safety check found: ' + data.forced_reasons.join(', ') + '.'));
+    }
+
+    (data.warnings || []).forEach(w => card.append(el('div', 'reasons', w)));
+
+    const slot = el('div');
+    if (needs) {
+      const actions = el('div', 'actions');
+      const approve = el('button', 'approve', 'Approve & Execute');
+      const discard = el('button', 'discard', 'Discard');
+      approve.type = discard.type = 'button';
+      actions.append(approve, discard);
+      card.append(actions);
+
+      discard.onclick = () => {
+        actions.remove();
+        slot.append(el('div', 'explain', 'Discarded. Nothing was run.'));
+        entry.content += '\n\n(User discarded this script. It was not run.)';
+      };
+      approve.onclick = async () => {
+        approve.disabled = discard.disabled = true;
+        approve.textContent = 'Running…';
+        try {
+          const res = await fetch('/api/execute', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ approval_id: data.approval_id }),
+          });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.detail || res.statusText);
+          actions.remove();
+          slot.append(outputBlock(body));
+          entry.content = historyText(data, body);
+        } catch (e) {
+          approve.textContent = 'Approve & Execute';
+          discard.disabled = false;
+          slot.append(el('div', 'error', String(e.message || e)));
+        }
+        toBottom();
+      };
+    }
+    wrap.append(card, slot);
+    if (data.result) slot.append(outputBlock(data.result));
+  }
+  chat.append(wrap);
+}
+
+function disableChoose() {
+  chat.querySelectorAll('.choose button').forEach(b => { b.disabled = true; });
+}
+
+function renderChoose(c) {
+  const card = el('div', 'choose');
+  card.append(el('p', 'q', c.question));
+  c.options.forEach(o => {
+    const b = el('button', 'recent-item');
+    b.type = 'button';
+    b.append(document.createTextNode(o.label));
+    b.append(el('small', null, o.detail));
+    b.onclick = () => { disableChoose(); sendChat(o.token); };
+    card.append(b);
+  });
+  const row = el('div', 'cancel-row');
+  const cancel = el('button', 'discard', 'Cancel');
+  cancel.type = 'button';
+  cancel.onclick = () => {
+    disableChoose(); card.remove(); history.pop();
+    chat.append(el('div', 'explain', 'Cancelled. Nothing was changed.'));
+    toBottom();
+  };
+  row.append(cancel);
+  card.append(row);
+  chat.append(card);
+}
+
+async function sendChat(targetToken) {
+  busy = true; sendBtn.disabled = true;
+  const running = el('div', 'running');
+  running.append(el('span', 'dot'), document.createTextNode('Working…'));
+  chat.append(running);
+  toBottom();
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: history, target_token: targetToken || null }),
+    });
+    const body = await res.json();
+    running.remove();
+    if (!res.ok) throw new Error(body.detail || res.statusText);
+    if (body.choose) renderChoose(body.choose); else renderBot(body);
+  } catch (e) {
+    running.remove();
+    chat.append(el('div', 'error', String(e.message || e)));
+    history.pop(); // let the user retry the same message
+    disableChoose();
+  }
+  busy = false; sendBtn.disabled = false;
+  toBottom(); input.focus();
+}
+
+async function submit() {
+  const text = input.value.trim();
+  if (!connected) { openConn(); return; }
+  if (!text || busy) return;
+  disableChoose();
+  chat.querySelector('.empty')?.remove();
+  input.value = ''; input.style.height = 'auto';
+  chat.append(el('div', 'msg-user', text));
+  history.push({ role: 'user', content: text });
+  await sendChat(null);
+}
+
+document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); submit(); });
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+});
+input.addEventListener('input', () => {
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 200) + 'px';
+});
+
+renderEmpty();
+init();
+</script>
+</body>
+</html>

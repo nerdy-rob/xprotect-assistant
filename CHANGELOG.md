@@ -1,0 +1,64 @@
+# Changelog
+
+## 1.9.0
+- Storage chart: ask for a storage chart (or click "Chart storage used vs capacity") to see used space against each storage profile's maximum size, live and archive, grouped by recording server. Built-in read-only script; the model is not involved. Bars turn amber at 75% and red at 90%.
+- Chart channel: scripts can draw bar and capacity charts by writing *.chart.json into $env:XPA_OUT_DIR. Drawn without any web library, so it works offline.
+
+## 1.8.0
+- Parameter guard: every MilestonePSTools parameter is checked against Get-Command (cached) before a script is shown or run; invented ones (e.g. -RetentionDays) trigger an automatic rewrite, then a warning.
+- Storage prompt now triggers on misspellings (e.g. "rentention") and on size + time wording, and lists only the storages of a recording server named in the request.
+- Retention guidance: retention and max size are set on storage profiles (RetainMinutes in minutes, MaxSize in MB) with a worked example that checks the properties exist and prints before and after.
+
+## 1.7.0
+- Removed the Lab checkpoints panel (lab/ folder, /api/lab endpoints, LAB_* settings). The checkpoint restore tool is kept as a separate package.
+
+## 1.6.0
+- One-step installer (install.bat / install.ps1): Python 3.13, MilestonePSTools, Ollama with 16k context and qwen3.5:4b, .venv + packages, .env for the local model, unblock, desktop shortcut. Signature-checked downloads, safe to re-run, logged to install.log.
+
+## 1.5.2
+- Lab panel: no trainer password (the restore asks for confirmation instead).
+
+## 1.5.1
+- Lab panel: no run-once lock; restores can be repeated. Shows the last restore instead.
+
+## 1.5.0
+- Lab panel: lab series detected from labData.json (LAB_SERIES now optional), Check VMs button (ping and WinRM per VM), automatic pre-flight check before a restore, empty rundata no longer breaks the panel.
+
+## 1.4.0
+- Lab checkpoints panel: run the trainer section restore headless with live status, progress and log (lab/Invoke-HeadlessRestore.ps1, /api/lab endpoints).
+- Fixed: [hidden] elements with flex layout stayed visible.
+- LAB_* settings in .env.example; lab folder bundled into the exe.
+
+## 1.3.1
+- Local models: ask the server to skip thinking (LOCAL_THINK=off), set LOCAL_MAX_TOKENS, retry without the switch if a server rejects it.
+- Restored .env.example.
+
+## 1.3.0
+- Worked-examples library (data/reference_examples.json, originals in data/reference/): role import from JSON, bulk hardware add from CSV, intercom setup. Relevant examples are added to the prompt automatically.
+
+## 1.2.1
+- Fixed the connection window layout (chat-bar CSS was leaking into the dialog).
+- Property guard: column names are checked against the real objects before a script runs; guessed names trigger an automatic rewrite.
+
+## 1.2.0
+
+- Changing a storage profile now requires an explicit target: the app lists profiles and asks you to pick one (or skips this when your message names exactly one), tells the AI to act only on that Id, shows the target on the code card, and warns if the script ignores it.
+- Tolerant parsing of malformed AI replies (unescaped quotes, prose, code fences); JSON schema enforced for local servers.
+- Connect output suppressed (`| Out-Null`) and a rule against guessing property names.
+
+## 1.1.0
+
+- Snapshots in chat: scripts save images to `$env:XPA_OUT_DIR` and the app shows them inline (validated JPEG/PNG only, size and count limits, temp folder removed after each run).
+- MIP SDK access: prompt guidance for using `VideoOS.Platform` types from PowerShell with reflection-based discovery; read-only SDK helpers no longer force approval.
+- Date arithmetic (`.AddHours()` etc.) no longer counts as a mutating call.
+- PowerShell launch now tries real executables first and reports why a launch failed (fixes WinError 5 with Store aliases).
+
+## 1.0.0
+
+- Local web app (FastAPI, dark-mode chat UI) that turns plain-English XProtect tasks into MilestonePSTools PowerShell.
+- AI returns structured JSON (`explanation`, `powershell_code`, `requires_approval`); read-only scripts run automatically, changing scripts need **Approve & Execute**.
+- Server-side safety check that forces approval for anything not clearly read-only, and for credential-returning commands.
+- Command index of all 291 MilestonePSTools commands in the prompt, unknown-command detection with one automatic retry, and `scrape_docs.py` to add syntax and examples.
+- Connection window at launch: server address, current Windows user, Windows/AD account or Milestone basic user, HTTPS-only and child-site options, recent connections via saved profiles.
+- Providers: Anthropic, OpenAI, and local OpenAI-compatible servers (Ollama, LM Studio, llama.cpp, vLLM).
+- Windows packaging: `build_exe.bat` (PyInstaller single file) and `start.bat` (run from source).

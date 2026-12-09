@@ -1,1 +1,216 @@
-# xprotect-assistant
+# XProtect Assistant
+
+A local chat app that turns plain-English Milestone XProtect admin tasks into
+[MilestonePSTools](https://www.milestonepstools.com) PowerShell. Read-only scripts run
+immediately. Anything that changes or deletes waits for your **Approve & Execute** click.
+
+## Quick install (recommended)
+
+1. Unzip the pack. Optional: right-click the zip > Properties > tick **Unblock** first.
+2. Double-click **install.bat** and accept the administrator prompt.
+3. When it finishes, start the app from the **XProtect Assistant** desktop shortcut.
+
+`install.bat` installs only what is missing, so it is safe to run again:
+
+| Step | What it does |
+|---|---|
+| Unblock | Removes the "downloaded from the internet" mark from the app files |
+| Python | Python 3.13 from python.org for all users (skips the Microsoft Store alias) |
+| MilestonePSTools | Latest from the PowerShell Gallery, for all users, into Windows PowerShell 5.1 |
+| Ollama | Installs Ollama, sets `OLLAMA_CONTEXT_LENGTH=16384`, restarts it, downloads `qwen3.5:4b` (several GB) |
+| App | Creates `.venv` and installs `requirements.txt` |
+| .env | Creates it from `.env.example` if missing and points it at the local model; existing values are kept |
+| Shortcut | "XProtect Assistant" on the desktop, running `start.bat` |
+
+Python and Ollama installers are checked for a valid publisher signature before they run. Everything is
+logged to `install.log`. Options (pass them to install.bat or install.ps1):
+
+```
+install.bat -Model qwen2.5:7b-instruct     use a different Ollama model
+install.bat -SkipModel                     install Ollama but do not download a model
+install.bat -SkipOllama                    cloud AI only (Anthropic/OpenAI); no Ollama
+install.bat -SkipPython -SkipPSTools       skip those steps
+install.bat -ContextLength 32768           bigger context window (needs more memory)
+install.bat -NoShortcut
+```
+
+Needs internet access to python.org, ollama.com, the PowerShell Gallery and PyPI. Ollama installs for the
+account that approves the administrator prompt, so approve it with your own admin account.
+
+## Requirements (manual install)
+
+- Windows machine that can reach your XProtect Management Server
+- Python 3.10+
+- PowerShell with the module installed: `Install-Module MilestonePSTools -Scope CurrentUser`
+- An Anthropic or OpenAI API key, or a local model server (see Using a local model)
+
+## Start it
+
+```powershell
+cd xprotect-assistant
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+copy .env.example .env
+notepad .env          # set AI_PROVIDER and the matching API key
+
+python main.py
+```
+
+Open http://127.0.0.1:8000.
+
+## Connecting to XProtect
+
+A connection window opens every time the app starts. Enter the management server (a name or a URL
+such as `http://my-server`) and choose how to sign in:
+
+- **Current Windows user**: the Windows account running the app.
+- **Windows or Active Directory account**: type a user name (`DOMAIN\user`) and password.
+- **Milestone basic user**: type a basic user's name and password.
+
+Options: **Require HTTPS** refuses to fall back to plain HTTP, and **Include child sites** also logs in
+to child sites of a Milestone Federated Hierarchy.
+
+On success the app saves a MilestonePSTools connection profile named `XProtectAssistant-<server>`
+(via `Connect-Vms -Name ... -ServerAddress ...`). Every script the AI writes then starts with
+`Import-Module MilestonePSTools; Connect-Vms -Name '<profile>' -AcceptEula;`. Next launch, pick the
+server under **Recent connections** to reconnect from the saved profile without retyping the password.
+
+How credentials are handled:
+
+- The password is sent to PowerShell on stdin for the single connection test. It is not written to a
+  file, put on a command line, or kept by this app. Only MilestonePSTools stores it, encrypted for the
+  Windows user running the app, as part of the saved profile.
+- The app remembers only non-secret details (server, sign-in type, user name) in `connection.json`
+  next to the program. Delete that file and the saved profile (`Remove-VmsConnectionProfile`) to forget a server.
+- The page is served from localhost over plain HTTP, so keep `HOST=127.0.0.1`.
+- Profiles belong to a Windows user. Run the app as the same user each time.
+
+## Command reference
+
+`data/commands_index.json` lists all 291 MilestonePSTools commands (with the version each
+appeared in, and aliases), taken from https://milestonepstools.com/commands/en-US/. It goes into
+the system prompt, and any script that uses a `*-Vms*` cmdlet missing from it is sent back to the
+model once to be fixed, then flagged and forced to approval if it is still unknown.
+
+For documented syntax and examples, run the scraper once on a machine with internet access:
+
+```powershell
+python scrape_docs.py
+```
+
+It writes `data/commands_docs.json` (synopsis, syntax and examples for each command, from the
+module's GitHub docs). Restart the app and it will add the docs for the commands most relevant
+to each request. Re-run after upgrading MilestonePSTools.
+
+## Using a local model
+
+Set `AI_PROVIDER=local` in `.env`. Any server with an OpenAI-compatible `/v1/chat/completions`
+endpoint works.
+
+**Ollama**
+
+```powershell
+ollama pull <model>                      # pick an instruct or coder model, see sizing below
+$env:OLLAMA_CONTEXT_LENGTH = 16384       # set before `ollama serve`, or use `PARAMETER num_ctx 16384` in a Modelfile
+```
+
+```
+AI_PROVIDER=local
+LOCAL_BASE_URL=http://localhost:11434/v1
+LOCAL_MODEL=<the model name you pulled>
+```
+
+**LM Studio**: load a model, set its context length to 16384 or more, start the local server, then use
+`LOCAL_BASE_URL=http://localhost:1234/v1` and `LOCAL_MODEL=<model identifier shown in LM Studio>`.
+
+Things that matter with local models:
+
+- **Context window.** The system prompt (rules plus the 291-command index) is about 3,000 tokens, plus
+  docs, history and script output. Many servers default to 2,048 or 4,096 tokens and silently cut the
+  start of the prompt off, which makes the model ignore the rules. Use 16k or more.
+- **Model size.** Small models (7B and under) invent cmdlets and parameters often. Expect to need a 14B
+  to 32B-class instruct or coder model, or larger, for reliable scripts. The command index check and the
+  approval safeguards still apply, but they only catch problems; they do not make a weak model good.
+- **Privacy.** With a local model, requests, script output and history never leave your network.
+- **Speed.** Raise `LOCAL_TIMEOUT` if long responses time out on CPU.
+
+## Snapshots and images
+
+Every script runs with `$env:XPA_OUT_DIR` pointing at an empty temporary folder. Any `.jpg` or `.png`
+a script saves there is shown in the chat (click to enlarge) and the folder is deleted afterwards.
+Ask things like "show a live snapshot of the lobby camera" or "show the front door camera as it was at
+2pm yesterday". Only genuine JPEG/PNG files directly inside that folder are shown (up to 12 images,
+6 MB each), and nothing else on disk is ever read. A script can caption an image by printing
+`XPA_IMAGE|<caption>|<file name>`.
+
+For accurate `Get-Snapshot`, `Get-PlaybackInfo` and `Get-SequenceData` syntax, run `python scrape_docs.py`
+once (see Command reference), so the assistant is given the official examples for those commands.
+
+## Using the MIP SDK directly
+
+MilestonePSTools loads Milestone's MIP SDK (the `VideoOS.Platform` .NET assemblies, the same ones as the
+`MilestoneSystems.VideoOS.Platform.SDK` NuGet package) when it connects, so a script can call SDK types
+when no cmdlet covers a task. The assistant is told to prefer cmdlets, to discover SDK type and member
+names with a read-only reflection script instead of guessing, and to name the SDK types it used.
+
+Approval rules for SDK use: reading constants such as `[VideoOS.Platform.Kind]::Camera`, plain data
+helpers (`[guid]`, `[datetime]`, `[math]`, `[convert]`...) and `[AppDomain]` reflection run
+automatically. Any other static .NET call or method that could change state needs your approval.
+Date arithmetic like `(Get-Date).AddHours(-2)` no longer triggers approval.
+
+The Milestone sample code is at https://github.com/milestonesys (`mipsdk-samples-component` is the closest
+match for standalone apps). It is C#, so use it as a reference for type and method names; scripts here
+are PowerShell.
+
+## Storage profile changes need an explicit target
+
+If a request looks like it changes storage or retention ("change retention to 30 days") the app
+first lists your storage profiles itself, using a fixed read-only script, and asks you to pick one
+with buttons, even when there is only one. If your message names exactly one profile (and its recording
+server when several share a name), it skips the question. The AI is then told to act only on the
+chosen profile by its Id, the code card shows "Target: <name> on <recording server>", and a warning
+appears if the script never mentions the chosen profile. If the profiles cannot be listed, nothing runs.
+The choice is held on the server and the page only holds an opaque token.
+
+## Build a Windows .exe
+
+On Windows with Python 3.10+, double-click `build_exe.bat` (or run it from a terminal). It installs
+PyInstaller in a temporary virtual environment and produces `dist\XProtectAssistant.exe`, a single
+file with the UI and command index bundled inside.
+
+- Run the exe. On first launch it creates `.env` next to itself, opens it so you can paste your API
+  key, then starts the server and opens your browser. A console window stays open for logs; close it
+  to stop the app.
+- Keep `.env` next to the exe. To add command docs, run `python scrape_docs.py` once from the source
+  folder and copy the resulting `data` folder next to the exe.
+- The exe must run as the same Windows user that created the saved connection profile.
+- Unsigned PyInstaller exes are sometimes flagged by antivirus. If that happens, use `start.bat`
+  (runs from source, no build) or sign the exe with your organisation's certificate.
+
+`start.bat` is the no-build alternative: it creates a virtual environment, installs requirements and
+launches the app.
+
+## How approval works
+
+1. The model returns JSON: `explanation`, `powershell_code`, `requires_approval`.
+2. The server does not trust that flag on its own. It also scans the script, and if it finds
+   anything that is not clearly read-only (non-`Get-` cmdlets, property assignments, `.Save()`
+   calls, redirection, `Invoke-Expression`, and so on) it forces approval. The card says when
+   this happened.
+3. Scripts waiting for approval are held on the server. The Approve button sends only an id, so
+   nothing else can post arbitrary code to the execute endpoint.
+4. The server only answers requests addressed to `localhost` / `127.0.0.1`. Keep `HOST=127.0.0.1`
+   unless you add your own authentication, because this app can run PowerShell as you.
+
+The scan is a safety net, not a sandbox. Read every script before approving it, and run the app
+under an account with only the XProtect rights you want it to have.
+
+## Troubleshooting
+
+- **PowerShell not found**: set `POWERSHELL_EXE` in `.env` to the full path.
+- **Script fails at Connect-Vms**: the saved profile belongs to a different Windows user, or was removed. Use Change in the header and connect again.
+- **Module not found**: install MilestonePSTools for the same PowerShell edition the app uses
+  (Windows PowerShell 5.1 is tried first, then `pwsh`).
+- **Script times out**: raise `SCRIPT_TIMEOUT` (seconds).
