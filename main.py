@@ -1058,6 +1058,28 @@ def report_code(report_id: str, raw: dict | None = None) -> tuple[str, list[str]
     return code, shown
 
 
+WARNING_LINE_RE = re.compile(r"^WARNING: .*$")
+WRAPPED_ID_RE = re.compile(r"^\s*\(?[0-9a-fA-F-]{36}\)?\s*$")
+
+
+def strip_module_warnings(text: str) -> str:
+    """MilestonePSTools writes some warnings (for example "No sequences of type 'RecordingSequence' found
+    for camera ...") straight to the console from background threads, where no preference or redirection
+    can stop them. Quick reports already say the same thing in their own words, so drop those lines."""
+    out: list[str] = []
+    skip_next = False
+    for line in text.splitlines():
+        if WARNING_LINE_RE.match(line):
+            skip_next = True
+            continue
+        if skip_next and WRAPPED_ID_RE.match(line):
+            skip_next = False
+            continue
+        skip_next = False
+        out.append(line)
+    return "\n".join(out)
+
+
 def run_report(report_id: str, raw: dict | None = None) -> dict:
     rep = REPORTS[report_id]
     code, shown = report_code(report_id, raw)
@@ -1071,6 +1093,7 @@ def run_report(report_id: str, raw: dict | None = None) -> dict:
         return {**base, "explanation": rep["explanation"] + " This changes XProtect: check the details, then "
                 "click Approve & Execute.", "requires_approval": True, "approval_id": approval_id, "result": None}
     result = run_powershell(code, timeout=max(SCRIPT_TIMEOUT, rep["timeout"]))
+    result["stdout"] = strip_module_warnings(result.get("stdout") or "")
     ok = result.get("exit_code") == 0 and not result.get("timed_out")
     explanation = rep["explanation"] if ok else f"The {rep['label'].lower()} did not finish. The output below says why."
     return {**base, "explanation": explanation, "requires_approval": False, "approval_id": None, "result": result}

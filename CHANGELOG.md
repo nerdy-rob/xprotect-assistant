@@ -24,7 +24,8 @@ refreshed every 5 minutes (`GLANCE_MINUTES`).
 files; `schedule_report.ps1` registers it in Windows Task Scheduler.
 
 Also: downloads can be zip and JSON files as well as CSV; the camera report CSV leaves out the password column;
-pick-lists refresh after an approved change; report scripts no longer print MilestonePSTools warnings.
+pick-lists refresh after an approved change; MilestonePSTools console warnings are removed from report output;
+retention days are worked out in UTC (XProtect stores recording times in UTC).
 
 ## 1.0.0
 

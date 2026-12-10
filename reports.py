@@ -636,7 +636,7 @@ $rows = foreach ($c in $all) {
     $begin = $c.MediaDatabaseBegin
     if (-not ($begin -is [datetime])) { $d = [datetime]::MinValue; if ([datetime]::TryParse("$begin", [ref]$d)) { $begin = $d } else { $begin = $null } }
     if ($begin) { $begin = [datetime]::SpecifyKind($begin, [DateTimeKind]::Utc) }
-    $days = if ($begin) { [math]::Max(0, [math]::Round(($nowUtc - $begin).TotalDays, 2)) } else { $null }
+    $days = if ($begin) { [math]::Round([math]::Max([double]0, ($nowUtc - $begin).TotalDays), 2) } else { $null }
     $used = 0.0; [double]::TryParse("$($c.UsedSpaceInGB)", [ref]$used) | Out-Null
     $status = if ($null -eq $days) { 'No recordings' } elseif ($target -le 0) { 'No target' } elseif ($days -ge $target * 0.98) { 'Meets target' } else { 'Short of target' }
     [pscustomobject][ordered]@{
