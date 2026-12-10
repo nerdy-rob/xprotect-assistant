@@ -1476,8 +1476,8 @@ REPORTS: dict[str, dict] = {
         ],
         "explanation": "Creates a Smart Client view with one tile showing this app as a web page. 127.0.0.1 means the "
                        "PC running Smart Client, so the app must run on that PC too (or use the address of the PC "
-                       "running it, which then has to accept connections from other PCs). Smart Client 2023 R1 or "
-                       "later shows it with its Edge engine.",
+                       "running it, which then has to accept connections from other PCs). Smart Client shows it in "
+                       "Standard display mode (Edge), which does not work when Smart Client runs as administrator.",
     },
     "evidence_add": {
         "label": "Add an evidence lock", "group": "Quick actions", "script": EVIDENCE_ADD_PS, "timeout": 120,

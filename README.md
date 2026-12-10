@@ -8,6 +8,17 @@ immediately. Anything that changes or deletes waits for your **Approve & Execute
 (Windows PowerShell 5.1), with local models on a CPU-only VM and on an NVIDIA Tesla T4.
 See [CHANGELOG.md](CHANGELOG.md) for what is included.
 
+## Screenshots
+
+Taken on a test system with a local model (`qwen3.5:9b` on an NVIDIA Tesla T4).
+
+| | |
+|---|---|
+| ![A question answered by the recording servers report, with a chart and a CSV download](docs/images/recorders.png) | ![The camera report with its table, downloads and charts](docs/images/camera-report.png) |
+| **Ask in plain English.** "Show the status of all recording servers" is answered by a built-in report: a table, a chart, a CSV download and Save as PDF. The line under the header is the live status strip. | **Quick reports** run without the AI model, so they are quick and give the same answer every time. |
+| ![A change waiting for Approve & Execute](docs/images/approval.png) | ![The connect dialog](docs/images/connect.png) |
+| **Changes wait for you.** Anything that changes XProtect shows its full script first and only runs after **Approve & Execute**. | **Connect** with your Windows sign-in, a Windows or Active Directory account, or a Milestone basic user. |
+
 ## Getting it
 
 On GitHub, click **Code > Download ZIP** (or clone the repository), then follow the quick install below on
@@ -143,6 +154,19 @@ Quick actions:
 | Enable or disable a camera | Yes | For maintenance windows. Optionally switches the camera back after 15 minutes to 24 hours (see below) |
 | Add an evidence lock | Yes | Protects one camera's footage for a period, kept 7 days to 1 year |
 | Remove an evidence lock | Yes | The footage then follows normal retention |
+| Add the assistant to Smart Client | Yes | A view group and a 1x1 view whose tile shows this app as a web page (see below) |
+
+**The app inside Smart Client.** "Add the assistant to Smart Client" creates a top-level view group (default
+"XProtect Assistant"), a child group of the same name (views cannot sit directly in a top-level group) and a
+1x1 view with one HTML page tile set to the app's address. Things to know:
+
+- `http://127.0.0.1:8000` means the PC running Smart Client, so the app has to run on that PC. To show an app
+  running elsewhere, use that PC's address and let the app accept connections from other PCs (`HOST` in
+  `.env`). Anyone who can reach it can then use it, so only do that on a trusted network.
+- Smart Client shows the page in its Standard display mode (the Edge engine). Smart Client cannot use that
+  mode when it is run as administrator, and shows a message in the tile instead.
+- Users see the view if their role has access to the view group (Management Client, Client > View groups).
+- If a view with the same name already exists in that group, nothing is changed.
 
 **Switching a camera back automatically.** The enable/disable action has a "Switch back after" choice.
 Approving the change also approves switching it back. The app does the undo itself (no Windows scheduled
