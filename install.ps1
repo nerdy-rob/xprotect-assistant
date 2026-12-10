@@ -288,10 +288,21 @@ Else {
         }
         If (-not (Test-OllamaServer)) {
             $trayApp = Join-Path (Split-Path $ollama) 'ollama app.exe'
+            $served = $false
             If (Test-Path $trayApp) { Start-Process -FilePath $trayApp }
-            Else { Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden }
-            $deadline = (Get-Date).AddSeconds(60)
-            While (-not (Test-OllamaServer) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+            Else { Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden; $served = $true }
+            # A first start can be slow (the setup may still be finishing, or it is detecting the GPU). If the
+            # tray app has not brought the server up after 40 seconds, start the server directly.
+            $started = Get-Date
+            $deadline = $started.AddSeconds(120)
+            While (-not (Test-OllamaServer) -and (Get-Date) -lt $deadline) {
+                If (-not $served -and ((Get-Date) - $started).TotalSeconds -ge 40) {
+                    Note 'Ollama is slow to start; starting the server directly'
+                    Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
+                    $served = $true
+                }
+                Start-Sleep -Seconds 2
+            }
         }
         If (-not (Test-OllamaServer)) { throw 'Ollama did not start (nothing answering on http://127.0.0.1:11434).' }
         Ok 'Ollama is running'
