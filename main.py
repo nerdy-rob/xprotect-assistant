@@ -215,12 +215,12 @@ DANGER_PATTERNS = [
 FUNCTION_DEF_RE = re.compile(r"\b(?:function|filter)\s+([A-Za-z]+-[A-Za-z]\w*)", re.IGNORECASE)
 
 
-def strip_literals(code: str) -> str:
+def strip_literals(code: str, blank_double: bool = False) -> str:
     """Remove comments and blank out single-quoted strings, walking the script like PowerShell does.
 
     A regex cannot do this safely: an apostrophe in a comment ("# the camera's name") would start a fake
     string that hides the real code after it from the safety check. Double-quoted strings are kept because
-    "$(...)" inside them runs code."""
+    "$(...)" inside them runs code, unless blank_double asks for them to be blanked too."""
     out: list[str] = []
     i, n = 0, len(code)
     while i < n:
@@ -252,7 +252,7 @@ def strip_literals(code: str) -> str:
             j = i + 1
             while j < n and code[j] != '"':
                 j += 2 if code[j] == "`" else 1
-            out.append(code[i:j + 1])
+            out.append("''" if blank_double else code[i:j + 1])
             i = j + 1
         else:
             out.append(c)
@@ -1581,12 +1581,11 @@ PS_OPERATORS = {
 }
 CALL_RE = re.compile(r"(?<![\w$.-])([A-Za-z]+-[A-Za-z]\w*)(?![\w-])([^|;\n{}]*)")
 PARAM_TOKEN_RE = re.compile(r"(?<![\w$.-])-([A-Za-z][A-Za-z0-9]*)(?=[\s:]|$)")
-STRING_RE = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"`]|`.)*\"")
 
 
 def _used_params(code: str) -> dict[str, set[str]]:
     """{MilestonePSTools cmdlet: {parameter names used}} (string contents and operators ignored)."""
-    scan = STRING_RE.sub("''", code)
+    scan = strip_literals(code, blank_double=True)
     used: dict[str, set[str]] = {}
     for name, args in CALL_RE.findall(scan):
         canonical = ALIAS_TO_NAME.get(name.lower()) or next((n for n in COMMANDS if n.lower() == name.lower()), None)
@@ -1644,6 +1643,31 @@ def find_bad_parameters(code: str) -> dict[str, dict]:
                       "vb", "db", "wi", "cf", "proga"}
             out[cmd] = {"bad": bad, "real": [n for n in names if n not in common]}
     return out
+
+
+SYNTAX_PROBE = (
+    "$code = [Console]::In.ReadToEnd()\n"
+    "$tokens = $null; $errors = $null\n"
+    "[void][System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$tokens, [ref]$errors)\n"
+    "foreach ($e in $errors) { 'XPA_SYN|' + $e.Extent.StartLineNumber + '|' + $e.Message }\n"
+    "'XPA_SYN_DONE'")
+
+
+def find_syntax_errors(code: str) -> list[str]:
+    """PowerShell's own parser on the script (no connection, nothing runs). [] when it parses, or when the
+    check itself could not run (the script then fails visibly when run, as before)."""
+    if not code.strip():
+        return []
+    r = run_powershell(SYNTAX_PROBE, stdin_text=code, timeout=30)
+    out = r.get("stdout") or ""
+    if "XPA_SYN_DONE" not in out:
+        return []
+    errs = []
+    for line in out.splitlines():
+        if line.startswith("XPA_SYN|"):
+            _, ln, msg = line.split("|", 2)
+            errs.append(f"line {ln}: {msg.strip()}")
+    return errs[:8]
 
 
 def find_bad_properties(code: str) -> tuple[list[str], list[str]]:
@@ -1778,6 +1802,21 @@ async def chat(req: ChatRequest):
             code = ensure_preamble(str(data.get("powershell_code", "")))
             unknown = find_unknown_commands(code)
             bad_params = await asyncio.to_thread(find_bad_parameters, code)
+
+        # Syntax guard: the script must be complete, valid PowerShell (a reply cut off mid-script parses badly).
+        syntax = await asyncio.to_thread(find_syntax_errors, code)
+        if syntax:
+            retry = msgs + [
+                {"role": "assistant", "content": json.dumps(data)},
+                {"role": "user", "content": (
+                    "Your script is not valid PowerShell: " + "; ".join(syntax) +
+                    ". It may have been cut off. Send the complete script again, shorter if you can.")},
+            ]
+            data = await ask(retry, system)
+            code = ensure_preamble(str(data.get("powershell_code", "")))
+            unknown = find_unknown_commands(code)
+            bad_params = await asyncio.to_thread(find_bad_parameters, code)
+            syntax = await asyncio.to_thread(find_syntax_errors, code)
     except Exception as e:  # surface provider errors in the chat instead of a blank 500
         raise HTTPException(502, f"The AI request failed: {e}")
 
@@ -1801,7 +1840,13 @@ async def chat(req: ChatRequest):
 
     result = None
     approval_id = None
-    if code and requires_approval:
+    if code and syntax:
+        # Never run or offer a script PowerShell cannot even parse.
+        requires_approval = False
+        result = {"stdout": "", "stderr": "Not run: the script is not valid PowerShell (" + "; ".join(syntax) +
+                  "). Try asking again, perhaps in smaller steps.", "exit_code": -1, "timed_out": False,
+                  "duration": 0.0, "images": [], "charts": [], "files": []}
+    elif code and requires_approval:
         prune_pending()
         approval_id = uuid.uuid4().hex
         PENDING[approval_id] = {"code": code, "ts": time.time()}

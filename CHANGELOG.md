@@ -38,6 +38,11 @@ answered by the model, not the built-in report its wording happens to match ("fo
 enabled, frame rate, prebuffer and keyframes" used to get the resolution and FPS report). Short questions still
 get the fast report, with a "Not what you asked? Ask the AI instead" button under it.
 
+**Syntax check**: every script from the model is checked with PowerShell's own parser before it is shown. A
+broken one (on the lab, a reply cut off at a bare "if") is sent back to the model once; if it still does not
+parse it is neither run nor offered for approval. The parameter check now reads scripts the same careful way,
+so an apostrophe in a comment no longer hides an invented parameter (Get-ConfigurationItem -Kind on the lab).
+
 **Changes must prove they saved**: the model is told to pass new values as Set- cmdlet parameters (or call
 Save()), and to re-read the item from the server afterwards. On the lab a script reported "Description
 updated" when nothing had been saved.
