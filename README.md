@@ -355,3 +355,7 @@ run `install.bat` again to give an existing shortcut the icon.
 - **Module not found**: install MilestonePSTools for the same PowerShell edition the app uses
   (Windows PowerShell 5.1 is tried first, then `pwsh`).
 - **Script times out**: raise `SCRIPT_TIMEOUT` (seconds).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Free to use, change and share; it comes with no warranty, so test in a lab before using it on a production system.
