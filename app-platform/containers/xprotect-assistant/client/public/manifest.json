@@ -1,0 +1,26 @@
+{
+  "id": "ca56ceea-03cb-4bae-8f29-74c7dbba03db",
+  "namespace": "xpa_assistant",
+  "framework": {
+    "name": "react",
+    "version": "19.3.1",
+    "stripped": true
+  },
+  "bundler": "webpack",
+  "dependencies": [],
+  "fragments": [
+    {
+      "id": "edc3450b-741f-4eb3-b348-3424156fe542",
+      "moduleName": "App",
+      "url": "/xprotect-assistant",
+      "position": "main-content",
+      "permissions": [],
+      "actions": [],
+      "mainmenu": {
+        "title": "XProtect Assistant",
+        "translation-key": "xpa.assistant",
+        "icon": ""
+      }
+    }
+  ]
+}

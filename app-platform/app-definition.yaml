@@ -1,0 +1,47 @@
+# XProtect Assistant as a Milestone App Center app (XProtect App Platform).
+# Draft: not yet built or deployed. Field names follow Milestone's App Builder guide and the public
+# appcenter-samples (restful-config-api). See README.md in this folder.
+name: "xprotect-assistant"
+realm: "xpa"
+version: 0.1.0
+description: "Ask XProtect questions in plain English from inside Smart Client. Read-only reports run as the signed-in operator."
+
+prerequisites:
+  systemVersion: ">=0.3.10"
+
+services:
+- name: pub-xpa-assistant
+  routes:
+  - name: xpa-assistant-route
+    port: 80
+    targetPort: 8080
+    ingress:
+      rootPath: "/mfe/xpa/assistant"
+      redirectPath: "/"
+      rules:
+      # Backend-for-frontend. Smart Client adds the operator's session token to these requests.
+      - path: "/api/"
+      # The microfrontend files (remote-entry.js, manifest.json and chunks)
+      - path: "/"
+
+  containers:
+  - name: xpa-assistant-container
+    image: sandbox.io/xprotect-assistant:0.1.0
+    # MODEL_URL points at an Ollama-compatible server. Open question for Milestone: can the App Platform
+    # run a GPU container for the model, or should it stay on a separate machine?
+
+microfrontends:
+  - id: "ca56ceea-03cb-4bae-8f29-74c7dbba03db"
+    name: "xpa-assistant"
+    path: "/mfe/xpa/assistant/remote-entry.js"
+    version: 0.1.0
+    namespace: "xpa-assistant"
+    audience:
+      requiredShellAPI: ">=1.0.2"
+      requiredPermissions: []
+      targetExperiences: ["operator", "administrator", "integrator", "supporter"]
+      targetApplications: ["smart-client"]
+    metadata:
+      module: "xprotect-assistant"
+      bundler: "webpack"
+      framework: "react"
