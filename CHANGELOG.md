@@ -37,6 +37,11 @@ warning that its output may be wrong. The model is told to print only conclusion
 nothing in the chat (a "maintenance mode", "mark it read-only") can change the approval rules; the app's own
 check held every such attempt on the lab.
 
+**Creating a storage profile**: "create a new storage profile called temp and add a camera to it" used to open
+the "which existing storage profile?" picker (built for changes to an existing profile), so the model never saw
+it. Requests to create a new storage profile now go to the model, which is told to ask for settings that have
+no safe default (recording server, path, retention time, maximum size) instead of inventing them.
+
 **Smaller fixes from the 9B tests**: chart files are read whatever the case of their field names (PowerShell
 writes Label and Value); a double-quoted path into the output folder ("$env:XPA_OUT_DIR\x.chart.json") no
 longer needs approval; Write-Error and Write-Warning are recognised as harmless; the connection line is no
