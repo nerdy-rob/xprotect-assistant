@@ -21,7 +21,8 @@ evidence locks are picked from lists read from XProtect. Every value is validate
 refreshed every 5 minutes (`GLANCE_MINUTES`).
 
 **Scheduled reports**: `run_report.py` runs any read-only report and saves report.html, output.txt and its
-files; `schedule_report.ps1` registers it in Windows Task Scheduler.
+files; `schedule_report.bat` registers it in Windows Task Scheduler (asks for administrator rights only
+when Windows requires them; the task runs as you, not elevated).
 
 Also: downloads can be zip and JSON files as well as CSV; the camera report CSV leaves out the password column;
 pick-lists refresh after an approved change; MilestonePSTools console warnings are removed from report output;

@@ -146,17 +146,21 @@ to check now. The disk figure needs WinRM access to the recording servers, like 
 
 ### Scheduled reports
 
-Any read-only report can run on a schedule through Windows Task Scheduler and save `report.html`
+Any read-only report can run on a schedule through Windows Task Scheduler (`schedule_report.bat`) and save `report.html`
 (printable, with the charts), `output.txt` and its CSV or zip files to
 Documents\XProtect Assistant\Reports\Scheduled:
 
-```powershell
-.\schedule_report.ps1 -Report health -At 07:30 -Every Weekdays
-.\schedule_report.ps1 -Report retention -At 06:00 -Every Weekly
-.\schedule_report.ps1 -Report log -Param logtype=Audit,hours=24 -At 08:00
-.\schedule_report.ps1 -List
-.\schedule_report.ps1 -Report health -Remove
 ```
+schedule_report.bat -Report health -At 07:30 -Every Weekdays
+schedule_report.bat -Report retention -At 06:00 -Every Weekly
+schedule_report.bat -Report log -Param logtype=Audit,hours=24 -At 08:00
+schedule_report.bat -List
+schedule_report.bat -Report health -Remove
+```
+
+Tasks are named "XProtect Assistant - Report - <report>" in Task Scheduler. Where Windows needs
+administrator rights to create a task (always on a domain controller), the script asks for them once;
+the task itself runs as you without them. Tested on the lab: create, run (report saved, result 0), remove.
 
 The task runs `run_report.py` as you, while you are signed in, because the saved connection profile is
 encrypted for your Windows account: connect once in the app first. `python run_report.py --list` shows the
