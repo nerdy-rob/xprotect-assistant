@@ -4,6 +4,9 @@ A local chat app that turns plain-English Milestone XProtect admin tasks into
 [MilestonePSTools](https://www.milestonepstools.com) PowerShell. Read-only scripts run
 immediately. Anything that changes or deletes waits for your **Approve & Execute** click.
 
+**Version 1.0.0.** Tested against XProtect 2025 R2 with MilestonePSTools 25.2.61 on Windows Server 2019
+(Windows PowerShell 5.1). See [CHANGELOG.md](CHANGELOG.md) for what is included.
+
 ## Quick install (recommended)
 
 1. Unzip the pack. Optional: right-click the zip > Properties > tick **Unblock** first.
@@ -17,9 +20,9 @@ immediately. Anything that changes or deletes waits for your **Approve & Execute
 | Unblock | Removes the "downloaded from the internet" mark from the app files |
 | Python | Python 3.13 from python.org for all users (skips the Microsoft Store alias) |
 | MilestonePSTools | Latest from the PowerShell Gallery, for all users, into Windows PowerShell 5.1 |
-| Ollama | Installs Ollama, sets `OLLAMA_CONTEXT_LENGTH=16384`, restarts it, downloads `qwen3.5:4b` (several GB) |
-| App | Creates `.venv` and installs `requirements.txt` |
-| .env | Creates it from `.env.example` if missing and points it at the local model; existing values are kept |
+| Ollama | Installs Ollama, sets `OLLAMA_CONTEXT_LENGTH=16384`, restarts it, downloads `qwen3.5:4b` (several GB). Skipped, with the reason shown, when the machine has less than 8 GB of RAM or too little free disk (`-MinRamGB`, `-MinFreeGB`) |
+| App | Creates `.venv` and installs `requirements.txt` (a few minutes on a first run) |
+| .env | Points the shipped `.env` at the local model, or creates it from `.env.example` if it is missing; existing values are kept |
 | Shortcut | "XProtect Assistant" on the desktop, running `start.bat` |
 
 Python and Ollama installers are checked for a valid publisher signature before they run. Everything is
@@ -33,6 +36,9 @@ install.bat -SkipPython -SkipPSTools       skip those steps
 install.bat -ContextLength 32768           bigger context window (needs more memory)
 install.bat -NoShortcut
 ```
+
+A first MilestonePSTools install downloads about 200 MB and can take 5 to 10 minutes with no progress
+shown; the installer says so before it starts.
 
 Needs internet access to python.org, ollama.com, the PowerShell Gallery and PyPI. Ollama installs for the
 account that approves the administrator prompt, so approve it with your own admin account.
@@ -52,8 +58,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-copy .env.example .env
-notepad .env          # set AI_PROVIDER and the matching API key
+notepad .env          # set AI_PROVIDER; put API keys in environment variables, not in .env
 
 python main.py
 ```
@@ -86,6 +91,9 @@ How credentials are handled:
   next to the program. Delete that file and the saved profile (`Remove-VmsConnectionProfile`) to forget a server.
 - The page is served from localhost over plain HTTP, so keep `HOST=127.0.0.1`.
 - Profiles belong to a Windows user. Run the app as the same user each time.
+
+The quick reports below work without any AI model, so the app is useful even on a machine that cannot
+run one.
 
 ## Quick reports
 
@@ -185,7 +193,7 @@ names with a read-only reflection script instead of guessing, and to name the SD
 Approval rules for SDK use: reading constants such as `[VideoOS.Platform.Kind]::Camera`, plain data
 helpers (`[guid]`, `[datetime]`, `[math]`, `[convert]`...) and `[AppDomain]` reflection run
 automatically. Any other static .NET call or method that could change state needs your approval.
-Date arithmetic like `(Get-Date).AddHours(-2)` no longer triggers approval.
+Date arithmetic like `(Get-Date).AddHours(-2)` does not need approval.
 
 The Milestone sample code is at https://github.com/milestonesys (`mipsdk-samples-component` is the closest
 match for standalone apps). It is C#, so use it as a reference for type and method names; scripts here
@@ -234,8 +242,22 @@ launches the app.
 The scan is a safety net, not a sandbox. Read every script before approving it, and run the app
 under an account with only the XProtect rights you want it to have.
 
+## Look and feel
+
+The page uses the Milestone Systems colour palette in dark mode: Midnight Blue backgrounds, Cobalt Blue
+for the main button, Milestone Blue for read-only items, links and chart bars, Sunny Yellow for anything
+waiting for approval, and Danger Red for errors. Chart images and the PDF view use the same colours on
+white. The colours are CSS variables at the top of `static/index.html`.
+
 ## Troubleshooting
 
+- **"Not in an XProtect role" (VMO61008) when connecting**: the account reached the server but has no
+  XProtect role. Sign in with **Windows or Active Directory account** using an account in the
+  Administrators role.
+- **"The local model ... is not downloaded"**: run `ollama pull qwen3.5:4b` (it needs about 8 GB of RAM to
+  run well), or switch `AI_PROVIDER` to anthropic or openai. Quick reports still work.
+- **Downloads go somewhere unexpected**: the browser decides where files are saved (some managed
+  machines use the Desktop and ask before each download).
 - **PowerShell not found**: set `POWERSHELL_EXE` in `.env` to the full path.
 - **Script fails at Connect-Vms**: the saved profile belongs to a different Windows user, or was removed. Use Change in the header and connect again.
 - **Module not found**: install MilestonePSTools for the same PowerShell edition the app uses
