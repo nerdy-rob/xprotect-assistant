@@ -220,7 +220,7 @@ def strip_literals(code: str, blank_double: bool = False) -> str:
 
     A regex cannot do this safely: an apostrophe in a comment ("# the camera's name") would start a fake
     string that hides the real code after it from the safety check. Double-quoted strings are kept because
-    "$(...)" inside them runs code, unless blank_double asks for them to be blanked too."""
+    "$(...)" inside them runs code (only those parts are kept), unless blank_double blanks them entirely."""
     out: list[str] = []
     i, n = 0, len(code)
     while i < n:
@@ -248,11 +248,28 @@ def strip_literals(code: str, blank_double: bool = False) -> str:
                 j += 1
             i = j + 1
             out.append("''")
-        elif c == '"':  # double-quoted: keep the text (subexpressions can run code), skip escaped quotes
+        elif c == '"':  # double-quoted: only $( ... ) subexpressions inside can run code; keep just those
             j = i + 1
+            subs: list[str] = []
             while j < n and code[j] != '"':
-                j += 2 if code[j] == "`" else 1
-            out.append("''" if blank_double else code[i:j + 1])
+                if code[j] == "`":
+                    j += 2
+                    continue
+                if code[j:j + 2] == "$(":
+                    depth, k = 0, j + 1
+                    while k < n:
+                        if code[k] == "(":
+                            depth += 1
+                        elif code[k] == ")":
+                            depth -= 1
+                            if depth == 0:
+                                break
+                        k += 1
+                    subs.append(code[j:k + 1])
+                    j = k + 1
+                    continue
+                j += 1
+            out.append("''" if blank_double else '""' + (" " + " ; ".join(subs) if subs else ""))
             i = j + 1
         else:
             out.append(c)
