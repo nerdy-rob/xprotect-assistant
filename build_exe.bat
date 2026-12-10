@@ -10,6 +10,7 @@ python -m pip install --upgrade pip || goto :fail
 pip install -r requirements.txt pyinstaller || goto :fail
 
 pyinstaller --noconfirm --clean --onefile --name XProtectAssistant ^
+  --icon "static\icon.ico" ^
   --add-data "static;static" ^
   --add-data "data;data" ^
   --add-data ".env.example;." ^

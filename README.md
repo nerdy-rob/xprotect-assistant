@@ -305,7 +305,9 @@ under an account with only the XProtect rights you want it to have.
 The page uses the Milestone Systems colour palette in dark mode: Midnight Blue backgrounds, Cobalt Blue
 for the main button, Milestone Blue for read-only items, links and chart bars, Sunny Yellow for anything
 waiting for approval, and Danger Red for errors. Chart images and the PDF view use the same colours on
-white. The colours are CSS variables at the top of `static/index.html`.
+white. The colours are CSS variables at the top of `static/index.html`. The app icon (a camera lens in a chat
+bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the desktop shortcut and the .exe;
+run `install.bat` again to give an existing shortcut the icon.
 
 ## Troubleshooting
 

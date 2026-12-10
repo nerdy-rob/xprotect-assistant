@@ -1673,6 +1673,11 @@ async def download(fid: str, name: str):
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return FileResponse(BASE_DIR / "static" / "icon.ico", media_type="image/x-icon")
+
+
 @app.get("/")
 async def index():
     return FileResponse(BASE_DIR / "static" / "index.html")

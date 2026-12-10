@@ -388,6 +388,8 @@ If (-not $NoShortcut) {
         $lnk.TargetPath = Join-Path $AppDir 'start.bat'
         $lnk.WorkingDirectory = $AppDir
         $lnk.Description = 'Start XProtect Assistant'
+        $ico = Join-Path $AppDir 'static\icon.ico'
+        If (Test-Path $ico) { $lnk.IconLocation = "$ico,0" }
         $lnk.Save()
         Ok 'Added "XProtect Assistant" to the desktop'
     }

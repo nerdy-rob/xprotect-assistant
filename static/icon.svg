@@ -1,0 +1,15 @@
+<!-- XProtect Assistant icon: a camera lens in a chat bubble, in the Milestone palette -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c62ad"/><stop offset="1" stop-color="#023852"/></linearGradient>
+    <radialGradient id="lens" cx="0.4" cy="0.38" r="0.7"><stop offset="0" stop-color="#4cc0f0"/><stop offset="0.55" stop-color="#0099da"/><stop offset="1" stop-color="#0c62ad"/></radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <!-- speech bubble -->
+  <path d="M60 52 h136 a28 28 0 0 1 28 28 v84 a28 28 0 0 1 -28 28 h-72 l-40 34 v-34 h-24 a28 28 0 0 1 -28 -28 v-84 a28 28 0 0 1 28 -28 z" fill="#eceef0"/>
+  <!-- lens -->
+  <circle cx="128" cy="122" r="50" fill="#081927"/>
+  <circle cx="128" cy="122" r="36" fill="url(#lens)"/>
+  <circle cx="128" cy="122" r="15" fill="#081927"/>
+  <circle cx="114" cy="107" r="7" fill="#d4edfc" opacity="0.9"/>
+</svg>

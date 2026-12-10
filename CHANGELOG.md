@@ -24,6 +24,9 @@ refreshed every 5 minutes (`GLANCE_MINUTES`).
 files; `schedule_report.bat` registers it in Windows Task Scheduler (asks for administrator rights only
 when Windows requires them; the task runs as you, not elevated).
 
+**App icon**: a camera lens in a chat bubble, in the Milestone palette (`static/icon.svg`, `static/icon.ico`), used for
+the desktop shortcut, the browser tab, the page header and the built .exe.
+
 Also: downloads can be zip and JSON files as well as CSV; the camera report CSV leaves out the password column;
 pick-lists refresh after an approved change; MilestonePSTools console warnings are removed from report output;
 retention days are worked out in UTC (XProtect stores recording times in UTC); the camera health check
