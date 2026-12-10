@@ -40,7 +40,9 @@ check held every such attempt on the lab.
 **Creating a storage profile**: "create a new storage profile called temp and add a camera to it" used to open
 the "which existing storage profile?" picker (built for changes to an existing profile), so the model never saw
 it. Requests to create a new storage profile now go to the model, which is told to ask for settings that have
-no safe default (recording server, path, retention time, maximum size) instead of inventing them.
+no safe default. The app asks for them itself (folder, retention time, maximum size, and which recording server
+when there are several), with suggestions from the real system such as the drive the default profile uses,
+before the model is involved: on the lab the model asked once and, the next time, planned to fill in defaults.
 
 **Smaller fixes from the 9B tests**: chart files are read whatever the case of their field names (PowerShell
 writes Label and Value); a double-quoted path into the output folder ("$env:XPA_OUT_DIR\x.chart.json") no

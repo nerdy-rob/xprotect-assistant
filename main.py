@@ -1180,7 +1180,7 @@ $ErrorActionPreference = 'Stop'
 $rows = @()
 foreach ($rs in Get-VmsRecordingServer) {
     foreach ($st in @(Get-VmsStorage -RecordingServer $rs)) {
-        $rows += [pscustomobject]@{ Name = [string]$st.Name; RecordingServer = [string]$rs.Name; Id = [string]$st.Id; IsDefault = [bool]$st.IsDefault }
+        $rows += [pscustomobject]@{ Name = [string]$st.Name; RecordingServer = [string]$rs.Name; Id = [string]$st.Id; IsDefault = [bool]$st.IsDefault; Path = [string]$st.DiskPath }
     }
 }
 'XPA_JSON|' + (ConvertTo-Json -InputObject @($rows) -Compress)
@@ -1211,6 +1211,51 @@ def _mentions_storage(text: str) -> bool:
 CREATE_STORAGE_RE = re.compile(
     r"\b(?:create|make|set\s*up|add|build)\s+(?:a\s+|an\s+|another\s+)?(?:new\s+)?(?:storage|archive)\b"
     r"|\bnew\s+(?:storage|archive)\b", re.I)
+
+
+PATH_RE = re.compile(r"(?:\b[A-Za-z]:[\\/]|\\\\[\w.-]+\\)")
+STORAGE_NAME_RE = re.compile(r"\b(?:called|named)\s+['\"]?([\w][\w .-]{0,40}?)['\"]?(?=\s+(?:and|on|with|for|in|at)\b|[,.]|$)",
+                             re.I)
+
+
+def storage_create_questions(text: str, rows: list[dict]) -> str | None:
+    """For "create a new storage profile ..." requests, the app itself asks for what a storage profile needs and
+    the user did not give (folder, retention, maximum size, which recorder), with suggestions from the real
+    system. A small model does not ask reliably: on the lab it once planned to fill in defaults instead.
+    None when nothing is missing."""
+    missing_days = not DAYS_RE.search(text)
+    missing_size = not SIZE_RE.search(text)
+    missing_path = not PATH_RE.search(text)
+    servers = sorted({r["recording_server"] for r in rows if r.get("recording_server")})
+    low = text.lower()
+    server_named = [s for s in servers if _server_named(s, low)]
+    missing_server = len(servers) > 1 and not server_named
+    if not (missing_days or missing_size or missing_path or missing_server):
+        return None
+    m = STORAGE_NAME_RE.search(text)
+    name = m.group(1).strip() if m else ""
+    target = server_named[0] if server_named else (servers[0] if len(servers) == 1 else "")
+    base = next((r for r in rows if r.get("is_default") and (not target or r["recording_server"] == target)), None) \
+        or next((r for r in rows if not target or r["recording_server"] == target), None)
+    qs = []
+    if missing_server:
+        qs.append("Which recording server should it go on? Options: " + ", ".join(servers) + ".")
+    if missing_path:
+        if base and base.get("path"):
+            folder = base["path"].rstrip("\\/")
+            qs.append(f"Which folder should it record to? Suggest {folder}\\{name or 'NewStorage'} "
+                      f"(the same drive as '{base['name']}', which uses {folder}). Check the drive has room.")
+        else:
+            qs.append("Which folder should it record to (a local path such as D:\\MediaDatabase or a UNC share)?")
+    if missing_days:
+        qs.append("How long should recordings be kept? Suggest 7 days.")
+    if missing_size:
+        qs.append("What is the maximum size? Suggest 100 GB.")
+    head = f"Before I create the storage profile{(' ' + repr(name)) if name else ''}" + \
+        (f" on {target}" if target and not missing_server else "") + ", I need a few details:"
+    lines = [head, ""] + [f"{i}. {q}" for i, q in enumerate(qs, 1)]
+    lines += ["", "Reply with your values, or say \"use the suggestions\". Nothing has been changed."]
+    return "\n".join(lines)
 
 
 def wants_storage_change(text: str) -> bool:
@@ -1248,7 +1293,8 @@ def discover_storages() -> tuple[list[dict], str]:
             if isinstance(data, dict):
                 data = [data]
             return [{"name": _clean(x.get("Name")), "recording_server": _clean(x.get("RecordingServer")),
-                     "id": _clean(x.get("Id"), 64), "is_default": bool(x.get("IsDefault"))}
+                     "id": _clean(x.get("Id"), 64), "is_default": bool(x.get("IsDefault")),
+                     "path": _clean(x.get("Path"), 200)}
                     for x in data if isinstance(x, dict) and x.get("Id")], ""
         err = (r["stderr"] or r["stdout"]).strip()[:400]
     return [], err
@@ -1874,6 +1920,14 @@ async def chat(req: ChatRequest):
                                            if len(out_options) > 1 else
                                            "Confirm the storage profile this change should apply to.",
                                "options": out_options}}
+
+    if not target and CREATE_STORAGE_RE.search(msgs[-1]["content"]):
+        rows, _err = await asyncio.to_thread(discover_storages)
+        ask_text = storage_create_questions(msgs[-1]["content"], rows)
+        if ask_text:
+            return {"explanation": ask_text, "powershell_code": "", "requires_approval": False,
+                    "model_requires_approval": False, "forced_reasons": [], "warnings": [], "target": None,
+                    "approval_id": None, "result": None}
 
     system = build_system_prompt(msgs[-1]["content"], target)
     ask = {"anthropic": call_anthropic, "openai": call_openai, "local": call_local}[PROVIDER]
