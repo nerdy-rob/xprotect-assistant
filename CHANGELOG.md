@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.0
+
+**New reports** (read-only, no AI model): camera health check, recording servers and failover, recent log
+entries (system, audit or rule log), retention check, evidence locks and bookmarks, hardware inventory,
+licences, who has access (roles), basic users, hardware password check (shared, blank, short or common
+default passwords, never shown), rules, and configuration backup (one zip of rules, roles, view groups,
+hardware without passwords, storage, camera report and basic users).
+
+**Quick actions**: live snapshot wall and recording check (read-only); update hardware, enable or disable a
+camera, add or remove an evidence lock (wait for Approve & Execute).
+
+**Inputs**: reports and actions with inputs open a short form; recording servers, cameras, hardware and
+evidence locks are picked from lists read from XProtect. Every value is validated before it reaches a script.
+
+**All reports and actions** window, grouped by job; the quick bar keeps the five most used.
+
+**Status strip** under the header: cameras OK, recording, recording servers up and the fullest disk,
+refreshed every 5 minutes (`GLANCE_MINUTES`).
+
+**Scheduled reports**: `run_report.py` runs any read-only report and saves report.html, output.txt and its
+files; `schedule_report.ps1` registers it in Windows Task Scheduler.
+
+Also: downloads can be zip and JSON files as well as CSV; the camera report CSV leaves out the password column.
+
 ## 1.0.0
 
 First release. Tested against XProtect 2025 R2 with MilestonePSTools 25.2.61 on Windows Server 2019

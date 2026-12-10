@@ -14,9 +14,10 @@ import subprocess
 import sys
 import tempfile
 
-from reports import COMMON_PS, REPORTS, match_report
+from reports import COMMON_PS, GLANCE_PS, GROUPS, OPTION_SCRIPTS, REPORTS, match_report
 import time
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 from typing import Literal
@@ -712,7 +713,8 @@ DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "xpa_downloads"
 DOWNLOAD_KEEP_SECONDS = 24 * 3600
 MAX_DOWNLOAD_FILES = 10
 MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
-DOWNLOAD_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,100}\.csv$")
+DOWNLOAD_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,100}\.(csv|zip|json)$", re.I)
+DOWNLOAD_TYPES = {".csv": "text/csv", ".zip": "application/zip", ".json": "application/json"}
 DOWNLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -727,10 +729,10 @@ def _prune_downloads() -> None:
 
 
 def collect_files(out_dir: str) -> list[dict]:
-    """CSV files a script wrote into its XPA_OUT_DIR, moved to the download store."""
+    """CSV, zip and JSON files a script wrote into its XPA_OUT_DIR, moved to the download store."""
     try:
         entries = sorted((e for e in os.scandir(out_dir) if e.is_file(follow_symlinks=False)
-                          and e.name.lower().endswith(".csv")), key=lambda e: e.name.lower())
+                          and Path(e.name).suffix.lower() in DOWNLOAD_TYPES), key=lambda e: e.name.lower())
     except OSError:
         return []
     entries = [e for e in entries if DOWNLOAD_NAME_RE.match(e.name)
@@ -746,8 +748,10 @@ def collect_files(out_dir: str) -> list[dict]:
         for e in entries:
             target = dest / e.name
             shutil.move(e.path, target)
-            with open(target, "rb") as fh:
-                rows = max(0, sum(1 for _ in fh) - 1)  # minus the header line
+            rows = None
+            if target.suffix.lower() == ".csv":
+                with open(target, "rb") as fh:
+                    rows = max(0, sum(1 for _ in fh) - 1)  # minus the header line
             files.append({"name": e.name, "url": f"/api/download/{fid}/{e.name}",
                           "size": target.stat().st_size, "rows": rows})
     except OSError:
@@ -860,6 +864,7 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     target_token: str | None = None
     report: str | None = None   # id from /api/reports: run that quick report, no model
+    params: dict[str, str] | None = None   # inputs for the report (validated in report_inputs)
 
 
 class ExecuteRequest(BaseModel):
@@ -988,21 +993,187 @@ def prune_choices() -> None:
 # Quick reports (reports.py): fixed read-only scripts that skip the model
 # --------------------------------------------------------------------------
 
-def run_report(report_id: str) -> dict:
+GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+EVIDENCE_ID_RE = re.compile(r"^[A-Za-z0-9{}\-_.:]{1,80}$")
+
+
+def _ps_quote(value: str) -> str:
+    return "'" + value.replace("'", "''").replace("\u2018", "''").replace("\u2019", "''") + "'"
+
+
+def report_inputs(report_id: str, raw: dict | None) -> tuple[str, list[str]]:
+    """Checks the inputs for a report and returns the PowerShell line that defines $P, plus a short
+    description of each input for the chat. Raises HTTPException(400) for anything invalid."""
+    raw = raw or {}
+    lines: list[str] = []
+    shown: list[str] = []
+    for spec in REPORTS[report_id].get("params", []):
+        name, kind = spec["name"], spec["type"]
+        val = str(raw.get(name, "") or "").strip()
+        label = str(raw.get(name + "__label", "") or "").strip()[:120]
+        if kind == "choice":
+            allowed = {c[0]: c[1] for c in spec["choices"]}
+            if not val:
+                val = spec.get("default", "")
+            if val not in allowed:
+                raise HTTPException(400, f"{spec['label']}: choose one of the listed options.")
+            label = allowed[val]
+        elif kind == "datetime":
+            if not val:
+                if not spec.get("required"):
+                    continue
+                val = (datetime.now() + timedelta(hours=spec.get("default_hours", 0))).strftime("%Y-%m-%dT%H:%M")
+            try:
+                dt = datetime.fromisoformat(val)
+            except ValueError:
+                raise HTTPException(400, f"{spec['label']}: use a date and time such as 2026-12-10 14:30.")
+            val = dt.strftime("%Y-%m-%dT%H:%M:%S")
+            label = dt.strftime("%Y-%m-%d %H:%M")
+        elif kind == "text":
+            if any(ord(ch) < 32 for ch in val):
+                raise HTTPException(400, f"{spec['label']}: use a single line of text.")
+            val = val[: int(spec.get("max", 100))]
+            label = val
+        elif kind in OPTION_SCRIPTS:
+            if val and not (GUID_RE.match(val) or (kind == "evidence_lock" and EVIDENCE_ID_RE.match(val))):
+                raise HTTPException(400, f"{spec['label']}: pick an item from the list.")
+            if not val:
+                label = spec.get("all_label", "")
+        else:
+            raise HTTPException(500, f"Unknown input type {kind}.")
+        if spec.get("required") and not val:
+            raise HTTPException(400, f"{spec['label']} is required.")
+        if val:
+            lines.append(f"{name} = {_ps_quote(val)}")
+        if label:
+            shown.append(f"{spec['label']}: {label}")
+    return "$P = @{ " + "; ".join(lines) + " }", shown
+
+
+def report_code(report_id: str, raw: dict | None = None) -> tuple[str, list[str]]:
     rep = REPORTS[report_id]
-    code = current_preamble() + "\n" + COMMON_PS.strip() + "\n" + rep["script"].strip()
+    p_line, shown = report_inputs(report_id, raw)
+    code = (current_preamble() + "\n" + p_line + "\n" + COMMON_PS.strip() + "\n" + rep["script"].strip())
+    return code, shown
+
+
+def run_report(report_id: str, raw: dict | None = None) -> dict:
+    rep = REPORTS[report_id]
+    code, shown = report_code(report_id, raw)
+    base = {"powershell_code": code, "model_requires_approval": False, "forced_reasons": [], "warnings": [],
+            "target": None, "report": report_id, "report_label": rep["label"], "inputs": shown}
+    if rep.get("changes"):
+        # Quick actions that change XProtect wait for Approve & Execute, like any other change.
+        prune_pending()
+        approval_id = uuid.uuid4().hex
+        PENDING[approval_id] = {"code": code, "ts": time.time(), "timeout": max(SCRIPT_TIMEOUT, rep["timeout"])}
+        return {**base, "explanation": rep["explanation"] + " This changes XProtect: check the details, then "
+                "click Approve & Execute.", "requires_approval": True, "approval_id": approval_id, "result": None}
     result = run_powershell(code, timeout=max(SCRIPT_TIMEOUT, rep["timeout"]))
     ok = result.get("exit_code") == 0 and not result.get("timed_out")
     explanation = rep["explanation"] if ok else f"The {rep['label'].lower()} did not finish. The output below says why."
-    return {"explanation": explanation, "powershell_code": code, "requires_approval": False,
-            "model_requires_approval": False, "forced_reasons": [], "warnings": [], "target": None,
-            "approval_id": None, "result": result, "report": report_id,
-            "report_label": rep["label"]}
+    return {**base, "explanation": explanation, "requires_approval": False, "approval_id": None, "result": result}
+
+
+def _public_param(spec: dict) -> dict:
+    out = {k: spec[k] for k in ("name", "type", "label", "required", "choices", "default", "all_label",
+                                "max", "placeholder") if k in spec}
+    if spec["type"] == "datetime":
+        out["default"] = (datetime.now() + timedelta(hours=spec.get("default_hours", 0))).strftime("%Y-%m-%dT%H:%M")
+    return out
 
 
 @app.get("/api/reports")
 async def list_reports():
-    return {"reports": [{"id": k, "label": v["label"]} for k, v in REPORTS.items()]}
+    return {"groups": GROUPS, "reports": [
+        {"id": k, "label": v["label"], "group": v.get("group", ""), "pinned": bool(v.get("pinned")),
+         "changes": bool(v.get("changes")), "explanation": v["explanation"],
+         "params": [_public_param(p) for p in v.get("params", [])]}
+        for k, v in REPORTS.items()]}
+
+
+# Pick-lists for report inputs (recording servers, cameras ...), read from XProtect and cached briefly.
+OPTION_CACHE: dict[str, tuple[float, list[dict]]] = {}
+OPTION_TTL = 300
+OPTION_RE = re.compile(r"^XPA_OPT\|([^|\r\n]+)\|([^\r\n]*)$", re.M)
+
+
+@app.get("/api/options/{kind}")
+async def list_options(kind: str, refresh: bool = False):
+    if kind not in OPTION_SCRIPTS:
+        raise HTTPException(404, "Unknown list.")
+    if not CONN["connected"]:
+        raise HTTPException(409, "Not connected to an XProtect server.")
+    key = f"{CONN['profile']}|{kind}"
+    hit = OPTION_CACHE.get(key)
+    if hit and not refresh and time.time() - hit[0] < OPTION_TTL:
+        return {"options": hit[1]}
+    code = current_preamble() + "\n$P = @{}\n" + COMMON_PS.strip() + "\n" + OPTION_SCRIPTS[kind].strip()
+    r = await asyncio.to_thread(run_powershell, code, None, None, 180)
+    if r.get("exit_code") != 0 and not OPTION_RE.search(r.get("stdout") or ""):
+        raise HTTPException(502, "Could not read the list from XProtect: " + (r.get("stderr") or "").strip()[:300])
+    opts = [{"value": m.group(1).strip(), "label": m.group(2).strip()[:160]}
+            for m in OPTION_RE.finditer(r.get("stdout") or "")][:2000]
+    OPTION_CACHE[key] = (time.time(), opts)
+    return {"options": opts}
+
+
+# Status strip: refreshed in the background every GLANCE_MINUTES while connected (0 turns it off).
+GLANCE_MINUTES = float(os.getenv("GLANCE_MINUTES", "5") or 0)
+GLANCE: dict = {"data": None, "ts": 0.0, "running": False, "error": "", "profile": ""}
+GLANCE_RE = re.compile(r"^XPA_GLANCE\|(\{.*\})\s*$", re.M)
+
+
+def refresh_glance() -> None:
+    if GLANCE["running"] or not CONN["connected"]:
+        return
+    GLANCE["running"] = True
+    profile = CONN["profile"]
+    try:
+        code = current_preamble() + "\n$P = @{}\n" + COMMON_PS.strip() + "\n" + GLANCE_PS.strip()
+        r = run_powershell(code, timeout=240)
+        m = GLANCE_RE.search(r.get("stdout") or "")
+        if m and CONN["profile"] == profile:
+            GLANCE.update(data=json.loads(m.group(1)), ts=time.time(), error="", profile=profile)
+        elif not m:
+            GLANCE["error"] = ((r.get("stderr") or "").strip().splitlines() or ["No status returned."])[0][:200]
+    except Exception as e:  # the strip is a convenience: never let it break the app
+        GLANCE["error"] = str(e)[:200]
+    finally:
+        GLANCE["running"] = False
+
+
+async def glance_loop() -> None:
+    while True:
+        try:
+            due = time.time() - GLANCE["ts"] >= GLANCE_MINUTES * 60 or GLANCE["profile"] != CONN["profile"]
+            if GLANCE_MINUTES > 0 and CONN["connected"] and due:
+                await asyncio.to_thread(refresh_glance)
+        except Exception:
+            pass
+        await asyncio.sleep(20)
+
+
+@app.on_event("startup")
+async def _start_glance() -> None:
+    if GLANCE_MINUTES > 0:
+        asyncio.create_task(glance_loop())
+
+
+@app.get("/api/glance")
+async def get_glance():
+    same = GLANCE["profile"] == CONN["profile"]
+    return {"enabled": GLANCE_MINUTES > 0, "connected": CONN["connected"], "running": GLANCE["running"],
+            "data": GLANCE["data"] if same else None, "age": (time.time() - GLANCE["ts"]) if same and GLANCE["ts"] else None,
+            "error": GLANCE["error"]}
+
+
+@app.post("/api/glance/refresh")
+async def post_glance_refresh():
+    if not CONN["connected"]:
+        raise HTTPException(409, "Not connected to an XProtect server.")
+    asyncio.create_task(asyncio.to_thread(refresh_glance))
+    return {"started": True}
 
 
 # --------------------------------------------------------------------------
@@ -1160,7 +1331,7 @@ async def chat(req: ChatRequest):
     if req.report:
         if req.report not in REPORTS:
             raise HTTPException(400, "Unknown report.")
-        return await asyncio.to_thread(run_report, req.report)
+        return await asyncio.to_thread(run_report, req.report, req.params)
     if not req.target_token:
         report_id = match_report(msgs[-1]["content"])
         if report_id:
@@ -1302,7 +1473,7 @@ async def execute(req: ExecuteRequest):
     item = PENDING.pop(req.approval_id, None)
     if not item:
         raise HTTPException(404, "This approval expired or was already used. Ask again to get a fresh script.")
-    return await asyncio.to_thread(run_powershell, item["code"])
+    return await asyncio.to_thread(run_powershell, item["code"], None, None, item.get("timeout"))
 
 
 
@@ -1469,7 +1640,8 @@ async def download(fid: str, name: str):
     path = DOWNLOAD_DIR / fid / name
     if not path.is_file():
         raise HTTPException(404, "This download has expired. Run the report again.")
-    return FileResponse(path, media_type="text/csv", filename=name)
+    return FileResponse(path, media_type=DOWNLOAD_TYPES.get(path.suffix.lower(), "application/octet-stream"),
+                        filename=name)
 
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")

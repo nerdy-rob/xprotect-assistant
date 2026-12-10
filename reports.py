@@ -52,6 +52,15 @@ function Test-IsLocal([string]$hostName) {
     return [bool]($names | Where-Object { $_ -and ($_ -ieq $hostName -or $_ -ieq $short) })
 }
 
+# Inputs picked in the page arrive in $P (the app defines it before this block)
+if (-not (Get-Variable -Name P -Scope Script -ErrorAction SilentlyContinue)) { $P = @{} }
+
+# Recording servers to report on: the one picked in the page, or none (= all)
+function Get-ScopeRecorders {
+    if ($P.recorder) { return @(Get-VmsRecordingServer -Id $P.recorder) }
+    return @()
+}
+
 function Get-ReportFolder {
     $dir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'XProtect Assistant\Reports'
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -83,6 +92,7 @@ $all = @(Get-VmsCameraReport)
 if (-not $all) { 'No cameras were returned.'; return }
 
 $csv = Join-Path (Get-ReportFolder) ('camera-report_{0:yyyy-MM-dd_HH-mm-ss}.csv' -f (Get-Date))
+$all = @($all | Select-Object -Property * -ExcludeProperty Password)
 $all | Export-Csv -Path $csv -NoTypeInformation -Encoding UTF8
 Save-Csv $all 'camera-report-full'
 
@@ -483,47 +493,955 @@ Save-Chart (New-CountChart 'Hardware devices by model' 'devices' @($rows | ForEa
 """
 
 # ---------------------------------------------------------------------------------------------
-# Registry and matching
+# 6. Camera health: offline, errors, no video
 # ---------------------------------------------------------------------------------------------
 
+HEALTH_PS = r"""
+$rs = @(Get-ScopeRecorders)
+$all = @(if ($rs) { Get-VmsCameraReport -RecordingServer $rs } else { Get-VmsCameraReport })
+if (-not $all) { 'No cameras were returned.'; return }
+$disabled = 0
+try { $disabled = @(Get-VmsCamera -EnableFilter Disabled -ErrorAction Stop | Where-Object { $_ }).Count } catch { }
+
+$rows = foreach ($c in $all) {
+    $issues = @()
+    if ("$($c.State)" -and "$($c.State)" -ne 'Responding') { $issues += "$($c.State)" }
+    if ("$($c.ErrorNoConnection)" -eq 'True') { $issues += 'No connection' }
+    if ("$($c.ErrorNotLicensed)" -eq 'True') { $issues += 'Not licensed' }
+    if ("$($c.ErrorWritingGOP)" -eq 'True') { $issues += 'Error writing video' }
+    if ("$($c.IsInOverflow)" -eq 'True') { $issues += 'Database overflow' }
+    if ("$($c.IsInDbRepair)" -eq 'True') { $issues += 'Database repair' }
+    if ("$($c.CurrentLiveResolution)" -eq 'Unavailable') { $issues += 'No live video' }
+    [pscustomobject][ordered]@{
+        Camera             = $c.Name
+        'Recording server' = $c.RecorderName
+        State              = $c.State
+        'Recording now'    = $c.IsRecording
+        Issues             = $(if ($issues) { ($issues | Select-Object -Unique) -join '; ' } else { '' })
+        Address            = $c.Address
+    }
+}
+$rows = @($rows)
+$bad = @($rows | Where-Object { $_.Issues })
+$rec = @($rows | Where-Object { "$($_.'Recording now')" -eq 'True' }).Count
+
+"Cameras checked: $($rows.Count). With problems: $($bad.Count). Recording right now: $rec."
+"Cameras that record on motion only show as recording while there is motion, so 'Recording now' is not a fault on its own."
+if ($disabled) { "Disabled cameras (not checked): $disabled" }
+Save-Csv $rows 'camera-health-all'
+if ($bad) {
+    ''
+    'Cameras with problems'
+    Show-Table ($bad | Sort-Object -Property 'Recording server', Camera) -Csv 'camera-health-problems'
+} else {
+    ''
+    'No problems found: every camera is responding and sending video.'
+}
+
+$status = @($rows | ForEach-Object { if ($_.Issues) { ($_.Issues -split '; ') } else { 'OK' } })
+Save-Chart (New-CountChart 'Camera status' 'cameras' $status) '1-status'
+if ($bad) {
+    Save-Chart (New-CountChart 'Cameras with problems per recording server' 'cameras' @($bad | ForEach-Object { $_.'Recording server' })) '2-problems-per-recorder'
+}
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 7. Recording servers and failover
+# ---------------------------------------------------------------------------------------------
+
+RECORDERS_PS = r"""
+function Test-Port([string]$h, [int]$port) {
+    if (-not $h -or -not $port) { return $null }
+    $c = New-Object System.Net.Sockets.TcpClient
+    try { $ok = $c.BeginConnect($h, $port, $null, $null).AsyncWaitHandle.WaitOne(2000); return ($ok -and $c.Connected) }
+    catch { return $false } finally { $c.Close() }
+}
+
+$recs = @(Get-VmsRecordingServer)
+if (-not $recs) { 'No recording servers found.'; return }
+$rows = foreach ($r in $recs) {
+    $cams = 0
+    try { $cams = @($r | Get-VmsHardware | Get-VmsCamera).Count } catch { }
+    $status = 'Reachable'; $ok = 0; $recording = 0; $errors = 0
+    try {
+        $ds = @(Get-VmsDeviceStatus -RecordingServerId $r.Id -DeviceType Camera -ErrorAction Stop)
+        $ok = @($ds | Where-Object { "$($_.Started)" -eq 'True' -and "$($_.Error)" -ne 'True' }).Count
+        $recording = @($ds | Where-Object { "$($_.Recording)" -eq 'True' }).Count
+        $errors = @($ds | Where-Object { "$($_.Error)" -eq 'True' -or "$($_.ErrorNoConnection)" -eq 'True' }).Count
+    } catch { $status = 'Not reachable: ' + $_.Exception.Message.Split([Environment]::NewLine)[0] }
+    $fo = ''
+    try {
+        $f = @($r.RecordingServerFailoverFolder.RecordingServerFailovers)[0]
+        if ($f) {
+            $parts = @()
+            foreach ($n in 'PrimaryFailoverGroup', 'SecondaryFailoverGroup', 'HotStandby') {
+                $v = Pick $f @($n)
+                if ($v -and "$v" -notmatch '^(\s*|00000000-0000-0000-0000-000000000000|FailoverGroup\[00000000.*)$') { $parts += "$($n -replace 'FailoverGroup','' -replace 'HotStandby','Hot standby'): $v" }
+            }
+            $fo = $parts -join '; '
+        }
+    } catch { }
+    [pscustomobject][ordered]@{
+        'Recording server'   = $r.Name
+        Host                 = $r.HostName
+        Status               = $status
+        Cameras              = $cams
+        'Responding'         = $ok
+        'Recording now'      = $recording
+        'With errors'        = $errors
+        Failover             = $(if ($fo) { $fo } else { '(none set)' })
+    }
+}
+$rows = @($rows)
+$down = @($rows | Where-Object { $_.Status -ne 'Reachable' })
+"Recording servers: $($rows.Count). Reachable: $($rows.Count - $down.Count)."
+Show-Table $rows -Csv 'recording-servers'
+
+# Failover recorders
+$fr = @()
+try {
+    foreach ($g in @(Get-VmsFailoverGroup | Where-Object { $_ })) {
+        foreach ($x in @(Get-VmsFailoverRecorder -FailoverGroup $g | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = "Group: $($g.Name)" } }
+    }
+    foreach ($x in @(Get-VmsFailoverRecorder -HotStandby | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = 'Hot standby' } }
+    foreach ($x in @(Get-VmsFailoverRecorder -Unassigned | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = 'Not assigned' } }
+} catch { "Note: failover recorders could not be read: $($_.Exception.Message)" }
+if ($fr) {
+    ''
+    'Failover recording servers'
+    Show-Table ($fr | ForEach-Object {
+        $p = Test-Port $_.r.HostName ([int](Pick $_.r @('PortNumber')))
+        [pscustomobject][ordered]@{ 'Failover server' = $_.r.Name; Host = $_.r.HostName; Role = $_.role; Enabled = $_.r.Enabled
+            'Port open' = $(if ($null -eq $p) { 'not checked' } elseif ($p) { 'Yes' } else { 'No' }) }
+    }) -Csv 'failover-recorders'
+} else { ''; 'No failover recording servers are set up.' }
+
+Save-Chart ([ordered]@{ kind = 'bar'; title = 'Cameras responding per recording server'; unit = 'cameras'
+    items = @($rows | ForEach-Object { [ordered]@{ label = $_.'Recording server'; value = $_.Responding; detail = "$($_.Cameras) cameras, $($_.'With errors') with errors" } }); notes = @() }) '1-responding'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 8. Retention check: oldest recording against the retention target
+# ---------------------------------------------------------------------------------------------
+
+RETENTION_PS = r"""
+$rs = @(Get-ScopeRecorders)
+$all = @(if ($rs) { Get-VmsCameraReport -RecordingServer $rs -IncludeRetentionInfo } else { Get-VmsCameraReport -IncludeRetentionInfo })
+if (-not $all) { 'No cameras were returned.'; return }
+$now = Get-Date
+$rows = foreach ($c in $all) {
+    $target = 0.0; [double]::TryParse("$($c.ExpectedRetentionDays)", [ref]$target) | Out-Null
+    $begin = $c.MediaDatabaseBegin
+    if (-not ($begin -is [datetime])) { $d = [datetime]::MinValue; if ([datetime]::TryParse("$begin", [ref]$d)) { $begin = $d } else { $begin = $null } }
+    $days = if ($begin) { [math]::Round(($now - $begin).TotalDays, 1) } else { $null }
+    $used = 0.0; [double]::TryParse("$($c.UsedSpaceInGB)", [ref]$used) | Out-Null
+    $status = if ($null -eq $days) { 'No recordings' } elseif ($target -le 0) { 'No target' } elseif ($days -ge $target * 0.98) { 'Meets target' } else { 'Short of target' }
+    [pscustomobject][ordered]@{
+        Camera             = $c.Name
+        'Recording server' = $c.RecorderName
+        Storage            = $c.RecordingStorageName
+        'Target days'      = $target
+        'Oldest recording' = $(if ($begin) { $begin.ToString('yyyy-MM-dd HH:mm') } else { '' })
+        'Days kept'        = $days
+        'Used GB'          = [math]::Round($used, 2)
+        Status             = $status
+    }
+}
+$rows = @($rows)
+$short = @($rows | Where-Object { $_.Status -eq 'Short of target' })
+$none = @($rows | Where-Object { $_.Status -eq 'No recordings' })
+"Cameras: $($rows.Count). Meeting the retention target: $(@($rows | Where-Object { $_.Status -eq 'Meets target' }).Count). Short: $($short.Count). No recordings: $($none.Count)."
+'A camera added (or a database cleared) less than its target ago will show as short until enough time has passed.'
+Save-Csv $rows 'retention-check'
+if ($short -or $none) {
+    ''
+    'Cameras short of their target or with no recordings'
+    Show-Table (@($short) + @($none) | Sort-Object -Property 'Days kept', Camera)
+}
+''
+'By storage'
+Show-Table ($rows | Group-Object -Property 'Recording server', Storage | ForEach-Object {
+    $g = $_.Group
+    [pscustomobject][ordered]@{ 'Recording server' = $g[0].'Recording server'; Storage = $g[0].Storage; 'Target days' = $g[0].'Target days'
+        Cameras = $g.Count; 'Shortest days kept' = ($g | Where-Object { $null -ne $_.'Days kept' } | Measure-Object -Property 'Days kept' -Minimum).Minimum
+        'Used GB' = [math]::Round(($g | Measure-Object -Property 'Used GB' -Sum).Sum, 1) }
+}) -Csv 'retention-by-storage'
+
+Save-Chart (New-CountChart 'Retention status' 'cameras' @($rows | ForEach-Object { $_.Status })) '1-status'
+$top = @($rows | Where-Object { $_.'Used GB' -gt 0 } | Sort-Object -Property 'Used GB' -Descending | Select-Object -First 15)
+if ($top) {
+    Save-Chart ([ordered]@{ kind = 'bar'; title = 'Space used by camera (top 15)'; unit = 'GB'
+        items = @($top | ForEach-Object { [ordered]@{ label = $_.Camera; value = $_.'Used GB'; detail = "$($_.'Days kept') of $($_.'Target days') days" } }); notes = @() }) '2-space'
+}
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 9. Recent log entries
+# ---------------------------------------------------------------------------------------------
+
+LOG_PS = r"""
+$hours = [int]$P.hours; if ($hours -le 0) { $hours = 24 }
+$type = if ($P.logtype) { $P.logtype } else { 'System' }
+$start = (Get-Date).AddHours(-$hours)
+$logs = @()
+try { $logs = @(Get-VmsLog -LogType $type -StartTime $start -EndTime (Get-Date) -ErrorAction Stop | Where-Object { $_ }) }
+catch { "Could not read the $type log: $($_.Exception.Message)"; return }
+"$type log, last $hours hours: $($logs.Count) entries."
+if (-not $logs) { return }
+$rows = foreach ($l in $logs) {
+    [pscustomobject][ordered]@{
+        Time     = Pick $l @('Local time', 'Time', 'Timestamp')
+        Level    = Pick $l @('Log level', 'Level', 'Severity')
+        Category = Pick $l @('Category')
+        Source   = Pick $l @('Source name', 'Source')
+        User     = Pick $l @('User')
+        Message  = Pick $l @('Message text', 'Message')
+    }
+}
+$rows = @($rows)
+$problems = @($rows | Where-Object { "$($_.Level)" -match 'Error|Warn|Critical|Fatal' -or "$($_.Message)" -match 'fail|error|denied|lost|stopp' })
+if ($type -eq 'System' -and $problems) {
+    ''
+    "Errors and warnings ($($problems.Count))"
+    Show-Table ($problems | Select-Object -First 100)
+}
+''
+'Newest entries'
+Show-Table ($rows | Select-Object -First 200) -Csv ("log-{0}-last-{1}h" -f $type.ToLower(), $hours)
+Save-Chart (New-CountChart "$type log by category" 'entries' @($rows | ForEach-Object { $_.Category })) '1-category'
+if ($type -eq 'System') { Save-Chart (New-CountChart 'System log by level' 'entries' @($rows | ForEach-Object { $_.Level })) '2-level' }
+else { Save-Chart (New-CountChart "$type log by user" 'entries' @($rows | ForEach-Object { $_.User }) 15) '2-user' }
+Save-Chart (New-CountChart "$type log by source" 'entries' @($rows | ForEach-Object { $_.Source }) 15) '3-source'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 10. Licences
+# ---------------------------------------------------------------------------------------------
+
+LICENCE_PS = r"""
+$info = $null; try { $info = Get-VmsLicenseInfo } catch { }
+$sys = $null; try { $sys = Get-VmsSystemLicense } catch { }
+if ($info) {
+    "Product: $(Pick $info @('DisplayName', 'Name'))"
+    "Software licence code: $(Pick $info @('Slc'))   Care level: $(Pick $info @('CareLevel'))"
+}
+if ($sys) {
+    $exp = Pick $sys @('Expire')
+    if ($exp -is [datetime]) {
+        if ($exp.Year -ge 9000) { 'Licence expiry: none (perpetual)' }
+        else { "Licence expiry: $($exp.ToString('yyyy-MM-dd')) ($([int]($exp - (Get-Date)).TotalDays) days from now)" }
+    }
+    try {
+        $dates = $sys.ExpirationDateTimes
+        if ($dates -and $dates.Count) {
+            ''
+            'Expiry dates'
+            Show-Table ($dates.GetEnumerator() | ForEach-Object {
+                $d = $_.Value
+                [pscustomobject][ordered]@{ Item = "$($_.Key)"; Expires = $(if ($d -is [datetime]) { $d.ToString('yyyy-MM-dd') } else { "$d" })
+                    'Days left' = $(if ($d -is [datetime] -and $d.Year -lt 9000) { [int]($d - (Get-Date)).TotalDays } else { '' }) }
+            })
+        }
+    } catch { }
+}
+
+$ov = @(); try { $ov = @(Get-VmsLicenseOverview | Where-Object { $_ }) } catch { "Note: licence overview not available: $($_.Exception.Message)" }
+$items = @()
+$view = foreach ($o in $ov) {
+    $type = Pick $o @('LicenseType', 'DisplayName')
+    $act = "$(Pick $o @('Activated'))"
+    $used = $null; $total = $null
+    if ($act -match '^\s*(\d+)\s+out\s+of\s+(\d+)') { $used = [double]$Matches[1]; $total = [double]$Matches[2] }
+    elseif ($act -match '^\s*(\d+)\s*$') { $used = [double]$Matches[1] }
+    if ($null -ne $used) { $items += [ordered]@{ label = "$type"; used = $used; total = $total } }
+    [pscustomobject][ordered]@{ 'Licence type' = $type; Activated = $act }
+}
+if ($view) { ''; 'Licences in use (all sites)'; Show-Table $view -Csv 'licence-overview' }
+
+$det = @(); try { $det = @(Get-VmsLicenseDetails | Where-Object { $_ }) } catch { }
+if ($det) {
+    $dv = foreach ($d in $det) {
+        [pscustomobject][ordered]@{
+            'Licence type'              = Pick $d @('LicenseType', 'DisplayName')
+            Activated                   = Pick $d @('Activated')
+            'Changes without activation' = Pick $d @('ChangesWithoutActivation')
+            'In grace'                  = Pick $d @('InGrace')
+            'Grace expired'             = Pick $d @('GraceExpired')
+            'Not licensed'              = Pick $d @('NotLicensed')
+            'First grace expiry'        = Pick $d @('FirstGraceExpirationDate')
+        }
+    }
+    ''
+    'Licence details (this site)'
+    Show-Table $dv -Csv 'licence-details'
+    $warn = @($dv | Where-Object { [int]("0" + "$($_.'In grace')" -replace '\D','') -gt 0 -or [int]("0" + "$($_.'Grace expired')" -replace '\D','') -gt 0 -or [int]("0" + "$($_.'Not licensed')" -replace '\D','') -gt 0 })
+    if ($warn) { "Attention: $(($warn | ForEach-Object { $_.'Licence type' }) -join ', ') have devices in grace, past grace or not licensed." }
+    else { 'No devices are in grace or unlicensed.' }
+}
+if ($items) {
+    Save-Chart ([ordered]@{ kind = 'capacity'; title = 'Licences activated vs available'; unit = 'licences'; items = @($items)
+        notes = @('Bars turn amber above 75% and red above 90% of the licences you own.') }) '1-licences'
+}
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 11. Roles and members (who has access)
+# ---------------------------------------------------------------------------------------------
+
+ACCESS_PS = r"""
+$roles = @(Get-VmsRole | Where-Object { $_ })
+if (-not $roles) { 'No roles found.'; return }
+$memberRows = @()
+$roleRows = foreach ($r in $roles) {
+    $m = @()
+    try { $m = @(Get-VmsRoleMember -Role $r | Where-Object { $_ }) } catch { }
+    foreach ($x in $m) {
+        $dom = Pick $x @('Domain'); $acc = Pick $x @('AccountName', 'DisplayName', 'Name')
+        $memberRows += [pscustomobject][ordered]@{
+            Role = $r.Name; 'Role type' = $r.RoleType
+            Member = $(if ($dom) { "$dom\$acc" } else { "$acc" })
+            'Member type' = Pick $x @('IdentityType', 'MemberType')
+            Sid = Pick $x @('Sid')
+        }
+    }
+    [pscustomobject][ordered]@{
+        Role = $r.Name
+        Type = $(if ("$($r.RoleType)" -match 'Adm') { 'Administrators' } else { "$($r.RoleType)" })
+        Members = $m.Count
+        'Dual authorization' = Pick $r @('DualAuthorizationRequired')
+        Description = "$(Pick $r @('Description'))" -replace '\s+', ' '
+    }
+}
+$roleRows = @($roleRows)
+$admins = @($memberRows | Where-Object { "$($_.'Role type')" -match 'Adm' })
+"Roles: $($roleRows.Count). Role memberships: $($memberRows.Count)."
+''
+"Administrators ($($admins.Count) members, full control of the system)"
+if ($admins) { Show-Table ($admins | Select-Object Member, 'Member type') } else { '(none)' }
+''
+'Roles'
+Show-Table $roleRows -Csv 'roles'
+''
+'Members of each role'
+Show-Table ($memberRows | Sort-Object -Property Role, Member | Select-Object Role, Member, 'Member type') -Csv 'role-members'
+Save-Chart ([ordered]@{ kind = 'bar'; title = 'Members per role'; unit = 'members'
+    items = @($roleRows | Sort-Object -Property Members -Descending | ForEach-Object { [ordered]@{ label = $_.Role; value = $_.Members; detail = $_.Type } }); notes = @() }) '1-members'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 12. Basic users
+# ---------------------------------------------------------------------------------------------
+
+BASIC_USERS_PS = r"""
+$users = @(Get-VmsBasicUser | Where-Object { $_ })
+if (-not $users) { 'No basic users are set up (everyone signs in with a Windows account).'; return }
+$roleOf = @{}
+try {
+    foreach ($r in @(Get-VmsRole | Where-Object { $_ })) {
+        foreach ($m in @(Get-VmsRoleMember -Role $r | Where-Object { $_ })) {
+            $sid = "$(Pick $m @('Sid'))"
+            if ($sid) { if (-not $roleOf[$sid]) { $roleOf[$sid] = @() }; $roleOf[$sid] += $r.Name }
+        }
+    }
+} catch { }
+$rows = foreach ($u in $users) {
+    $lock = Pick $u @('LockoutEnd')
+    [pscustomobject][ordered]@{
+        'User name'   = $u.Name
+        Status        = Pick $u @('Status')
+        External      = Pick $u @('IsExternal')
+        Roles         = $(if ($roleOf["$($u.Sid)"]) { $roleOf["$($u.Sid)"] -join ', ' } else { '(none)' })
+        'Must change password' = Pick $u @('ForcePasswordChange')
+        'Locked until' = $(if ($lock -is [datetime] -and $lock -gt (Get-Date)) { $lock.ToString('yyyy-MM-dd HH:mm') } else { '' })
+        Created       = $(if ($u.CreatedDate -is [datetime]) { $u.CreatedDate.ToString('yyyy-MM-dd') } else { "$($u.CreatedDate)" })
+        'Last changed' = $(if ($u.LastModified -is [datetime]) { $u.LastModified.ToString('yyyy-MM-dd') } else { "$($u.LastModified)" })
+    }
+}
+$rows = @($rows)
+"Basic users: $($rows.Count). Not in any role: $(@($rows | Where-Object { $_.Roles -eq '(none)' }).Count)."
+'Basic users sign in with a Milestone user name and password instead of Windows. Remove any that are no longer needed.'
+Show-Table $rows -Csv 'basic-users'
+Save-Chart (New-CountChart 'Basic users by status' 'users' @($rows | ForEach-Object { $_.Status })) '1-status'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 13. Hardware passwords: shared or common defaults (never shows a password)
+# ---------------------------------------------------------------------------------------------
+
+PASSWORDS_PS = r"""
+$common = @('', 'pass', 'password', 'passw0rd', 'admin', 'administrator', 'root', 'user', 'guest', 'default', 'camera',
+            'system', 'service', 'support', '1234', '12345', '123456', '12345678', '123456789', '1111', '0000', '9999',
+            '888888', '666666', 'admin123', 'admin1234', 'Password1', 'ubnt', 'meinsm', 'jvc', 'wbox123', '4321', 'fliradmin')
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$hws = @(Get-VmsHardware | Where-Object { $_ })
+if (-not $hws) { 'No hardware found.'; return }
+$rows = foreach ($h in $hws) {
+    $flags = @(); $key = $null
+    try {
+        $pw = "$(Get-VmsHardwarePassword -Hardware $h)"
+        $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($pw))).Replace('-', '').Substring(0, 16)
+        if ($pw -eq '') { $flags += 'Blank password' }
+        elseif ($common -contains $pw) { $flags += 'Common default password' }
+        if ($pw -and $h.UserName -and $pw -eq "$($h.UserName)") { $flags += 'Password same as user name' }
+        if ($pw -and $pw.Length -lt 8) { $flags += 'Shorter than 8 characters' }
+        $pw = $null
+    } catch { $flags += 'Could not be read' }
+    [pscustomobject]@{ Hardware = $h.Name; Address = "$($h.Address)"; User = "$($h.UserName)"; Key = $key; Flags = $flags }
+}
+$sha.Dispose()
+$rows = @($rows)
+# Shared passwords: same password on more than one device. Groups are labelled A, B, C... (the password is never shown)
+$groups = @($rows | Where-Object { $_.Key } | Group-Object -Property Key | Where-Object { $_.Count -gt 1 } | Sort-Object -Property Count -Descending)
+$label = @{}; $i = 0
+foreach ($g in $groups) { $label[$g.Name] = [string][char](65 + ($i % 26)) + $(if ($i -ge 26) { [int]($i / 26) } else { '' }); $i++ }
+$view = foreach ($r in $rows) {
+    $f = @($r.Flags)
+    if ($r.Key -and $label.ContainsKey($r.Key)) { $n = ($groups | Where-Object { $_.Name -eq $r.Key }).Count; $f += "Shared (group $($label[$r.Key]), $n devices)" }
+    [pscustomobject][ordered]@{ Hardware = $r.Hardware; Address = $r.Address; 'User name' = $r.User; Findings = $(if ($f) { $f -join '; ' } else { 'OK' }) }
+}
+$view = @($view)
+$flagged = @($view | Where-Object { $_.Findings -ne 'OK' })
+"Hardware checked: $($view.Count). With findings: $($flagged.Count). Shared password groups: $($groups.Count)."
+'Passwords are compared inside PowerShell on this computer and are never shown, saved or sent anywhere.'
+'Devices in the same group use the same password as each other.'
+if ($flagged) { ''; 'Findings'; Show-Table ($flagged | Sort-Object -Property Findings, Hardware) -Csv 'hardware-password-findings' }
+else { ''; 'No findings: every device has its own password that is not a common default.' }
+Save-Chart (New-CountChart 'Hardware password findings' 'devices' @($view | ForEach-Object { ($_.Findings -replace ' \(group [^)]*\)', '' -split '; ') })) '1-findings'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 14. Hardware inventory
+# ---------------------------------------------------------------------------------------------
+
+INVENTORY_PS = r"""
+$rs = @(Get-ScopeRecorders); if (-not $rs) { $rs = @(Get-VmsRecordingServer) }
+$rows = foreach ($r in $rs) {
+    foreach ($h in @($r | Get-VmsHardware | Where-Object { $_ })) {
+        $s = $null; try { $s = Get-HardwareSetting -Hardware $h } catch { }
+        $drv = $null; try { $drv = Get-VmsHardwareDriver -Hardware $h | Select-Object -First 1 } catch { }
+        $cams = 0; try { $cams = @($h | Get-VmsCamera).Count } catch { }
+        [pscustomobject][ordered]@{
+            Hardware           = $h.Name
+            'Recording server' = $r.Name
+            Model              = $(if (Pick $s @('DetectedModelName')) { Pick $s @('DetectedModelName') } else { Pick $h @('Model') })
+            Address            = "$($h.Address)"
+            MAC                = Pick $s @('MacAddress', 'MACAddress', 'Mac')
+            'Serial number'    = Pick $s @('SerialNumber', 'Serial')
+            Firmware           = Pick $s @('FirmwareVersion', 'Firmware')
+            Driver             = Pick $drv @('Name', 'DisplayName')
+            Brand              = Pick $drv @('GroupName')
+            Enabled            = $h.Enabled
+            Cameras            = $cams
+        }
+    }
+}
+$rows = @($rows)
+if (-not $rows) { 'No hardware found.'; return }
+"Hardware devices: $($rows.Count), cameras on them: $(($rows | Measure-Object -Property Cameras -Sum).Sum)."
+Show-Table ($rows | Sort-Object -Property 'Recording server', Hardware) -Csv 'hardware-inventory'
+Save-Chart (New-CountChart 'Hardware per recording server' 'devices' @($rows | ForEach-Object { $_.'Recording server' })) '1-per-recorder'
+Save-Chart (New-CountChart 'Firmware versions (model and firmware)' 'devices' @($rows | ForEach-Object { if ($_.Firmware) { "$($_.Model) $($_.Firmware)".Trim() } })) '2-firmware'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 15. Rules
+# ---------------------------------------------------------------------------------------------
+
+RULES_PS = r"""
+$rules = @(Get-VmsRule | Where-Object { $_ })
+if (-not $rules) { 'No rules found.'; return }
+function RuleProp($r, [string]$k) { try { $p = $r.Properties | Where-Object { $_.Key -eq $k } | Select-Object -First 1; if ($p) { return "$($p.Value)" } } catch { }; return '' }
+$rows = foreach ($r in $rules) {
+    $name = RuleProp $r 'Name'; if (-not $name) { $name = "$($r.DisplayName)" }
+    $en = $null; try { $en = $r.EnableProperty.Enabled } catch { }
+    $always = RuleProp $r 'Always'
+    [pscustomobject][ordered]@{
+        Rule          = $name.Trim()
+        Enabled       = $en
+        'Starts on'   = RuleProp $r 'StartRuleType'
+        'Time limits' = $(if ($always -eq 'True') { 'Always' } else { 'Time profile or days' })
+        Actions       = (RuleProp $r 'StartActions') -replace ',', ', '
+        'Stop actions' = (RuleProp $r 'StopActions') -replace ',', ', '
+        Default       = ($name -like 'Default *')
+        Description   = (RuleProp $r 'Description') -replace '\s+', ' '
+    }
+}
+$rows = @($rows)
+"Rules: $($rows.Count). Enabled: $(@($rows | Where-Object { "$($_.Enabled)" -eq 'True' }).Count). Built-in defaults: $(@($rows | Where-Object { $_.Default }).Count)."
+Show-Table ($rows | Sort-Object -Property Default, Rule | Select-Object Rule, Enabled, 'Starts on', 'Time limits', Actions, 'Stop actions') -Csv 'rules'
+Save-Chart (New-CountChart 'Rules enabled and disabled' 'rules' @($rows | ForEach-Object { if ("$($_.Enabled)" -eq 'True') { 'Enabled' } else { 'Disabled' } })) '1-enabled'
+Save-Chart (New-CountChart 'What starts each rule' 'rules' @($rows | ForEach-Object { $_.'Starts on' })) '2-start'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 16. Evidence locks and bookmarks
+# ---------------------------------------------------------------------------------------------
+
+EVIDENCE_PS = r"""
+$days = [int]$P.days; if ($days -le 0) { $days = 7 }
+$names = @{}
+try { foreach ($c in @(Get-VmsCamera -EnableFilter All)) { $names["$($c.Id)".ToLower()] = $c.Name } } catch { }
+function DevNames($ids) { @($ids | ForEach-Object { $k = "$_".ToLower() -replace '^.*\[|\].*$', ''; if ($names[$k]) { $names[$k] } else { "$_" } }) -join ', ' }
+function T($v) { if ($v -is [datetime]) { $v.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } else { "$v" } }
+
+$locks = @(); try { $locks = @(Get-EvidenceLock -PageSize 1000 -ErrorAction Stop | Where-Object { $_ }) } catch { "Note: evidence locks could not be read: $($_.Exception.Message)" }
+$lockRows = foreach ($l in $locks) {
+    $exp = Pick $l @('RetentionExpire', 'ExpireDate', 'Expire', 'RetentionExpireTime')
+    [pscustomobject][ordered]@{
+        Header    = Pick $l @('Header', 'Name')
+        Cameras   = DevNames (Pick $l @('DeviceIds', 'Devices'))
+        'Footage from' = T (Pick $l @('StartTime', 'FootageFrom', 'TimeBegin'))
+        'Footage to'   = T (Pick $l @('EndTime', 'FootageTo', 'TimeEnd'))
+        Expires   = T $exp
+        'Days left' = $(if ($exp -is [datetime] -and $exp.Year -lt 9000) { [int]($exp.ToLocalTime() - (Get-Date)).TotalDays } else { '' })
+        'Created by' = Pick $l @('UserName', 'User', 'CreatedBy')
+        Created   = T (Pick $l @('CreateTime', 'Created', 'CreatedTime'))
+        Id        = "$(Pick $l @('Id', 'ObjectId'))"
+    }
+}
+$lockRows = @($lockRows)
+"Evidence locks: $($lockRows.Count)."
+if ($lockRows) { Show-Table ($lockRows | Sort-Object -Property Expires) -Csv 'evidence-locks' }
+
+$bms = @(); try { $bms = @(Get-Bookmark -StartTime (Get-Date).AddDays(-$days) -EndTime (Get-Date) -PageSize 1000 -ErrorAction Stop | Where-Object { $_ }) } catch { "Note: bookmarks could not be read: $($_.Exception.Message)" }
+$bmRows = foreach ($b in $bms) {
+    $dev = Pick $b @('DeviceId'); if (-not $dev) { try { $dev = $b.GetDeviceFQID().ObjectId } catch { } }
+    [pscustomobject][ordered]@{
+        Time    = T (Pick $b @('TimeTrigged', 'TimeBegin', 'StartTime'))
+        Camera  = DevNames @($dev)
+        Header  = Pick $b @('Header', 'Name')
+        User    = Pick $b @('Username', 'UserName', 'User')
+        Description = "$(Pick $b @('Description'))" -replace '\s+', ' '
+    }
+}
+$bmRows = @($bmRows)
+''
+"Bookmarks in the last $days days: $($bmRows.Count)."
+if ($bmRows) {
+    Show-Table ($bmRows | Sort-Object -Property Time -Descending) 200 -Csv "bookmarks-last-$($days)d"
+    Save-Chart (New-CountChart 'Bookmarks per camera' 'bookmarks' @($bmRows | ForEach-Object { $_.Camera }) 15) '2-bookmarks'
+}
+if ($lockRows) {
+    Save-Chart (New-CountChart 'Evidence locks by expiry' 'locks' @($lockRows | ForEach-Object {
+        $d = $_.'Days left'; if ("$d" -eq '') { 'No expiry' } elseif ($d -lt 0) { 'Expired' } elseif ($d -le 30) { 'Within 30 days' } elseif ($d -le 90) { '31 to 90 days' } else { 'Over 90 days' } })) '1-locks'
+}
+"""
+
+# ---------------------------------------------------------------------------------------------
+# 17. Configuration backup (exports to a zip; changes nothing in XProtect)
+# ---------------------------------------------------------------------------------------------
+
+BACKUP_PS = r"""
+$stamp = '{0:yyyy-MM-dd_HH-mm}' -f (Get-Date)
+$dir = Join-Path $env:XPA_OUT_DIR 'backup'
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+$done = @()
+function Step([string]$what, [string]$file, [scriptblock]$sb) {
+    try { $n = & $sb; $script:done += [pscustomobject][ordered]@{ Item = $what; File = $file; Result = $(if ("$n") { "$n" } else { 'Saved' }) } }
+    catch { $script:done += [pscustomobject][ordered]@{ Item = $what; File = $file; Result = 'Failed: ' + $_.Exception.Message.Split([Environment]::NewLine)[0] } }
+}
+Step 'Rules' 'rules.json' { $r = @(Get-VmsRule | Where-Object { $_ }); $null = Export-VmsRule -Rule $r -Path (Join-Path $dir 'rules.json') -Force; "$($r.Count) rules" }
+Step 'Roles' 'roles.json' { $r = @(Get-VmsRole | Where-Object { $_ }); $null = Export-VmsRole -Role $r -Path (Join-Path $dir 'roles.json'); "$($r.Count) roles" }
+Step 'View groups' 'view-groups\*.json' {
+    $vd = Join-Path $dir 'view-groups'; New-Item -ItemType Directory -Path $vd -Force | Out-Null
+    $vgs = @(Get-VmsViewGroup | Where-Object { $_ })
+    foreach ($vg in $vgs) { $safe = ($vg.DisplayName -replace '[^A-Za-z0-9 ._-]', '_').Trim(); Export-VmsViewGroup -ViewGroup $vg -Path (Join-Path $vd "$safe.json") -Force | Out-Null }
+    "$($vgs.Count) view groups"
+}
+Step 'Hardware' 'hardware.csv' {
+    $tmp = Join-Path $dir 'hardware-full.csv'
+    Export-VmsHardware -Path $tmp | Out-Null
+    $rows = @(Import-Csv $tmp); Remove-Item $tmp -Force
+    $rows | Select-Object -Property * -ExcludeProperty Password | Export-Csv -Path (Join-Path $dir 'hardware.csv') -NoTypeInformation -Encoding UTF8
+    "$($rows.Count) rows (passwords left out)"
+}
+Step 'Storage' 'storage.csv' {
+    $s = foreach ($r in @(Get-VmsRecordingServer)) { foreach ($x in @(Get-VmsStorage -RecordingServer $r)) {
+        [pscustomobject][ordered]@{ 'Recording server' = $r.Name; Storage = $x.Name; Path = $x.DiskPath; 'Retain minutes' = $x.RetainMinutes; 'Max size MB' = $x.MaxSize; Default = $x.IsDefault } } }
+    @($s) | Export-Csv -Path (Join-Path $dir 'storage.csv') -NoTypeInformation -Encoding UTF8; "$(@($s).Count) storages"
+}
+Step 'Camera report' 'camera-report.csv' {
+    $c = @(Get-VmsCameraReport); $c | Select-Object -Property * -ExcludeProperty Password | Export-Csv -Path (Join-Path $dir 'camera-report.csv') -NoTypeInformation -Encoding UTF8; "$($c.Count) cameras"
+}
+Step 'Basic users' 'basic-users.csv' {
+    $u = @(Get-VmsBasicUser | Where-Object { $_ } | Select-Object Name, Status, IsExternal, CreatedDate, LastModified)
+    $u | Export-Csv -Path (Join-Path $dir 'basic-users.csv') -NoTypeInformation -Encoding UTF8; "$($u.Count) users"
+}
+$zipName = "xprotect-config-backup_$stamp.zip"
+$zip = Join-Path $env:XPA_OUT_DIR $zipName
+Compress-Archive -Path (Join-Path $dir '*') -DestinationPath $zip -Force
+$keep = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'XProtect Assistant\Backups'
+New-Item -ItemType Directory -Path $keep -Force | Out-Null
+Copy-Item $zip (Join-Path $keep $zipName) -Force
+Remove-Item $dir -Recurse -Force
+Show-Table $done
+"Backup saved to: $(Join-Path $keep $zipName) (also offered as a download below)."
+'This is a record of the configuration and a starting point for rebuilding it with the Import- commands. It is not a full system backup: use the Management Server''s own configuration backup and a SQL backup for that.'
+'Hardware passwords are not included.'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# Quick actions. Read-only ones run straight away; ones that change XProtect wait for Approve.
+# Their inputs arrive in $P, built by the app from validated values.
+# ---------------------------------------------------------------------------------------------
+
+SNAPSHOTS_PS = r"""
+$cams = @(if ($P.recorder) { Get-VmsRecordingServer -Id $P.recorder | Get-VmsHardware | Get-VmsCamera } else { Get-VmsCamera })
+$cams = @($cams | Where-Object { $_ } | Sort-Object -Property Name)
+if (-not $cams) { 'No enabled cameras found.'; return }
+$max = 12
+if ($cams.Count -gt $max) { "Showing the first $max of $($cams.Count) cameras (by name). Pick one recording server to narrow it down." }
+$i = 0; $failed = @()
+foreach ($c in ($cams | Select-Object -First $max)) {
+    $i++; $file = 'snapshot_{0:D2}.jpg' -f $i
+    try {
+        $null = Get-Snapshot -Camera $c -Live -Save -Path $env:XPA_OUT_DIR -FileName $file -Width 640 -Height 480 -KeepAspectRatio -LiveTimeoutMS 6000 -ErrorAction Stop
+        if (Test-Path (Join-Path $env:XPA_OUT_DIR $file)) { "XPA_IMAGE|$($c.Name) (live, $('{0:HH:mm:ss}' -f (Get-Date)))|$file" } else { $failed += $c.Name }
+    } catch { $failed += "$($c.Name) ($($_.Exception.Message.Split([Environment]::NewLine)[0]))" }
+}
+"Live snapshots: $($i - $failed.Count) of $i."
+if ($failed) { 'No image from: ' + ($failed -join '; ') }
+"""
+
+PLAYBACK_PS = r"""
+$cam = Get-VmsCamera -Id $P.camera
+$hours = [int]$P.hours; if ($hours -le 0) { $hours = 24 }
+$end = Get-Date; $start = $end.AddHours(-$hours)
+"Camera: $($cam.Name). Window: last $hours hours ($($start.ToString('yyyy-MM-dd HH:mm')) to $($end.ToString('HH:mm')))."
+try {
+    $pi = Get-PlaybackInfo -Device $cam -ErrorAction Stop | Select-Object -First 1
+    if ($pi -and $pi.Begin) { "All recordings: from $(([datetime]$pi.Begin).ToLocalTime().ToString('yyyy-MM-dd HH:mm')) to $(([datetime]$pi.End).ToLocalTime().ToString('yyyy-MM-dd HH:mm'))." }
+} catch { }
+$seqs = @()
+try { $seqs = @(Get-SequenceData -Path $cam.Path -StartTime $start.ToUniversalTime() -EndTime $end.ToUniversalTime() -SequenceType RecordingSequence -CropToTimeSpan -ErrorAction Stop | Where-Object { $_ }) }
+catch { "Could not read recordings: $($_.Exception.Message)"; return }
+$spans = foreach ($s in $seqs) {
+    $ev = if ($s.EventSequence) { $s.EventSequence } else { $s }
+    $a = Pick $ev @('StartDateTime', 'StartTime', 'Start'); $b = Pick $ev @('EndDateTime', 'EndTime', 'End')
+    if ($a -and $b) { [pscustomobject]@{ From = ([datetime]$a).ToLocalTime(); To = ([datetime]$b).ToLocalTime() } }
+}
+$spans = @($spans | Sort-Object -Property From)
+if (-not $spans) { 'No recordings in this window.'; return }
+$total = ($spans | ForEach-Object { ($_.To - $_.From).TotalMinutes } | Measure-Object -Sum).Sum
+"Recorded: $([math]::Round($total, 1)) minutes in $($spans.Count) sequences, $([math]::Round(100 * $total / ($hours * 60), 1))% of the window."
+$gaps = @(); $prev = $start
+foreach ($s in $spans) { if (($s.From - $prev).TotalMinutes -ge 1) { $gaps += [pscustomobject][ordered]@{ 'Gap from' = $prev.ToString('yyyy-MM-dd HH:mm'); 'Gap to' = $s.From.ToString('yyyy-MM-dd HH:mm'); Minutes = [math]::Round(($s.From - $prev).TotalMinutes, 1) } }; if ($s.To -gt $prev) { $prev = $s.To } }
+if (($end - $prev).TotalMinutes -ge 1) { $gaps += [pscustomobject][ordered]@{ 'Gap from' = $prev.ToString('yyyy-MM-dd HH:mm'); 'Gap to' = 'now'; Minutes = [math]::Round(($end - $prev).TotalMinutes, 1) } }
+''
+'Recording sequences'
+Show-Table ($spans | ForEach-Object { [pscustomobject][ordered]@{ From = $_.From.ToString('yyyy-MM-dd HH:mm:ss'); To = $_.To.ToString('yyyy-MM-dd HH:mm:ss'); Minutes = [math]::Round(($_.To - $_.From).TotalMinutes, 1) } }) 200 -Csv 'recording-sequences'
+if ($gaps) { ''; "Gaps of a minute or more ($($gaps.Count))"; Show-Table ($gaps | Sort-Object -Property Minutes -Descending) 50 -Csv 'recording-gaps' }
+# Recorded minutes per hour (or per day for long windows)
+$byDay = $hours -gt 48
+$buckets = [ordered]@{}
+$t = if ($byDay) { $start.Date } else { $start.Date.AddHours($start.Hour) }
+while ($t -lt $end) { $buckets[$t] = 0.0; $t = if ($byDay) { $t.AddDays(1) } else { $t.AddHours(1) } }
+foreach ($s in $spans) {
+    foreach ($k in @($buckets.Keys)) {
+        $kEnd = if ($byDay) { $k.AddDays(1) } else { $k.AddHours(1) }
+        $a = if ($s.From -gt $k) { $s.From } else { $k }; $b = if ($s.To -lt $kEnd) { $s.To } else { $kEnd }
+        if ($b -gt $a) { $buckets[$k] += ($b - $a).TotalMinutes }
+    }
+}
+Save-Chart ([ordered]@{ kind = 'bar'; title = $(if ($byDay) { 'Recorded minutes per day' } else { 'Recorded minutes per hour' }); unit = 'min'
+    items = @($buckets.GetEnumerator() | ForEach-Object { [ordered]@{ label = $(if ($byDay) { $_.Key.ToString('ddd dd MMM') } else { $_.Key.ToString('ddd HH:00') }); value = [math]::Round($_.Value, 1) } }); notes = @() }) '1-minutes'
+"""
+
+UPDATE_HW_PS = r"""
+$h = Get-VmsHardware -Id $P.hardware
+"Updating hardware '$($h.Name)' ($($h.Address)). This reads the device's channels and capabilities again, like Update hardware in the Management Client."
+$task = $h.UpdateHardware()
+$deadline = (Get-Date).AddSeconds(150)
+while ($task -and "$($task.State)" -notin @('Success', 'Error', 'Completed', 'Failed') -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 2
+    try { $task.UpdateState() } catch { break }
+}
+$state = "$($task.State)"
+if ($state -eq 'Success' -or $state -eq 'Completed') { "Done: the hardware was updated." }
+elseif ($state -in @('Error', 'Failed')) { "The update failed: $(Pick $task @('ErrorText', 'ErrorMessage'))" }
+else { "The update is still running on the recording server (state: $state). Check it again in a minute." }
+"""
+
+ENABLE_PS = r"""
+$cam = Get-VmsCamera -Id $P.camera
+$want = ($P.state -eq 'Enable')
+"Camera '$($cam.Name)' is currently $(if ($cam.Enabled) { 'enabled' } else { 'disabled' })."
+if ([bool]$cam.Enabled -eq $want) { "Nothing to change."; return }
+$cam | Set-VmsCamera -Enabled $want
+$after = Get-VmsCamera -Id $P.camera
+"Done: '$($after.Name)' is now $(if ($after.Enabled) { 'enabled' } else { 'disabled' })."
+"""
+
+EVIDENCE_ADD_PS = r"""
+$cam = Get-VmsCamera -Id $P.camera
+$from = [datetime]$P.from; $to = [datetime]$P.to
+if ($to -le $from) { 'The end time must be after the start time.'; return }
+$keep = [int]$P.keepdays
+$lock = Add-EvidenceLock -Header $P.header -Description 'Created from XProtect Assistant' -CameraIds @($cam.Id) -FootageFrom $from -FootageTo $to -RetentionType UserDefined -ExpireDate (Get-Date).AddDays($keep)
+"Done: evidence lock '$($P.header)' added on '$($cam.Name)' for $($from.ToString('yyyy-MM-dd HH:mm')) to $($to.ToString('yyyy-MM-dd HH:mm')), kept for $keep days."
+if ($lock) { $lock | Select-Object -Property * -ExcludeProperty *Password* | Format-List | Out-String -Width 200 }
+"""
+
+EVIDENCE_REMOVE_PS = r"""
+$lock = @(Get-EvidenceLock -PageSize 1000 | Where-Object { $_ -and "$(Pick $_ @('Id', 'ObjectId'))" -eq $P.lock }) | Select-Object -First 1
+if (-not $lock) { 'That evidence lock was not found (it may already be gone).'; return }
+"Removing evidence lock '$(Pick $lock @('Header', 'Name'))'. The footage it protected can then be deleted by normal retention."
+Remove-EvidenceLock -EvidenceLockIds @($P.lock) -Force -Confirm:$false
+'Done: the evidence lock was removed.'
+"""
+
+# ---------------------------------------------------------------------------------------------
+# Pick-list sources for report inputs: each prints XPA_OPT|<id>|<label>
+# ---------------------------------------------------------------------------------------------
+
+OPTION_SCRIPTS: dict[str, str] = {
+    "recorder": r"""
+Get-VmsRecordingServer | Sort-Object Name | ForEach-Object { "XPA_OPT|$($_.Id)|$($_.Name)" }
+""",
+    "camera": r"""
+foreach ($r in @(Get-VmsRecordingServer | Sort-Object Name)) {
+    foreach ($c in @($r | Get-VmsHardware | Get-VmsCamera | Sort-Object Name)) { "XPA_OPT|$($c.Id)|$($c.Name)  ($($r.Name))" }
+}
+""",
+    "camera_all": r"""
+foreach ($r in @(Get-VmsRecordingServer | Sort-Object Name)) {
+    foreach ($h in @($r | Get-VmsHardware -EnableFilter All)) {
+        foreach ($c in @($h | Get-VmsCamera -EnableFilter All | Sort-Object Name)) {
+            "XPA_OPT|$($c.Id)|$($c.Name)  ($($r.Name))$(if (-not $c.Enabled) { '  [disabled]' })"
+        }
+    }
+}
+""",
+    "hardware": r"""
+foreach ($r in @(Get-VmsRecordingServer | Sort-Object Name)) {
+    foreach ($h in @($r | Get-VmsHardware | Sort-Object Name)) { "XPA_OPT|$($h.Id)|$($h.Name)  ($($r.Name))" }
+}
+""",
+    "evidence_lock": r"""
+foreach ($l in @(Get-EvidenceLock -PageSize 1000 | Where-Object { $_ })) {
+    $id = "$(Pick $l @('Id', 'ObjectId'))"
+    $from = Pick $l @('StartTime', 'FootageFrom', 'TimeBegin')
+    if ($id) { "XPA_OPT|$id|$(Pick $l @('Header', 'Name'))$(if ($from -is [datetime]) { '  (' + $from.ToLocalTime().ToString('yyyy-MM-dd HH:mm') + ')' })" }
+}
+""",
+}
+
+# ---------------------------------------------------------------------------------------------
+# Status strip: a quick summary refreshed in the background. Prints one XPA_GLANCE|<json> line.
+# ---------------------------------------------------------------------------------------------
+
+GLANCE_PS = r"""
+$out = [ordered]@{ cameras = 0; cameras_ok = 0; recording = 0; recorders = 0; recorders_up = 0; disk_pct = $null; disk_name = ''; errors = @() }
+foreach ($r in @(Get-VmsRecordingServer)) {
+    $out.recorders++
+    try {
+        $ds = @(Get-VmsDeviceStatus -RecordingServerId $r.Id -DeviceType Camera -ErrorAction Stop | Where-Object { $_ })
+        $out.recorders_up++
+        $out.cameras += $ds.Count
+        $out.cameras_ok += @($ds | Where-Object { "$($_.Started)" -eq 'True' -and "$($_.Error)" -ne 'True' }).Count
+        $out.recording += @($ds | Where-Object { "$($_.Recording)" -eq 'True' }).Count
+    } catch { $out.errors += "$($r.Name): not reachable" }
+    try {
+        $h = [string]$r.HostName
+        $disks = if (Test-IsLocal $h) { Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' }
+                 else { Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' -ComputerName $h -OperationTimeoutSec 15 }
+        foreach ($d in @($disks)) {
+            if ($d.Size -gt 0) {
+                $pct = [math]::Round(100 * ($d.Size - $d.FreeSpace) / $d.Size)
+                if ($null -eq $out.disk_pct -or $pct -gt $out.disk_pct) { $out.disk_pct = $pct; $out.disk_name = "$($d.DeviceID) on $(($h -split '\.')[0])" }
+            }
+        }
+    } catch { }
+}
+'XPA_GLANCE|' + (ConvertTo-Json -InputObject $out -Compress -Depth 3)
+"""
+
+# ---------------------------------------------------------------------------------------------
+# Registry and matching
+# ---------------------------------------------------------------------------------------------
+# Each entry: label, group (section in the "All reports" window), script, timeout (seconds),
+# explanation, and optionally:
+#   params  - inputs the user picks before running (see PARAM TYPES below)
+#   changes - True when the script changes XProtect: it is shown and waits for Approve & Execute
+#   pinned  - True to show the button in the quick bar above the message box
+#
+# PARAM TYPES
+#   recorder, camera, camera_all, hardware, evidence_lock - picked from a list read from XProtect
+#   choice   - one of "choices" [(value, label)], "default" is a value
+#   datetime - a date and time; "default_hours" is an offset from now (for example -1 = an hour ago)
+#   text     - free text up to "max" characters
+# Values reach the script as $P.<name>. The app validates every value (ids must be GUIDs, choices
+# must be listed, dates must parse, text has no line breaks) and writes them as quoted literals.
+
+GROUPS = ["Health", "Storage and recording", "Cameras and devices", "Security and access",
+          "Configuration", "Quick actions"]
+
+_RECORDER_OPT = {"name": "recorder", "type": "recorder", "label": "Recording server", "required": False,
+                 "all_label": "All recording servers"}
+
 REPORTS: dict[str, dict] = {
-    "camera_report": {
-        "label": "Camera report",
-        "script": CAMERA_REPORT_PS,
-        "timeout": 900,
-        "explanation": "Camera report from Get-VmsCameraReport: a summary table here, with the full report "
-                       "(every column) saved as a CSV file in Documents\\XProtect Assistant\\Reports.",
+    # --- Health
+    "health": {
+        "label": "Camera health check", "group": "Health", "pinned": True, "script": HEALTH_PS, "timeout": 600,
+        "params": [_RECORDER_OPT],
+        "explanation": "Cameras that are not responding, have errors or are not sending video, from "
+                       "Get-VmsCameraReport. The full list is a CSV download.",
+    },
+    "recorders": {
+        "label": "Recording servers and failover", "group": "Health", "script": RECORDERS_PS, "timeout": 600,
+        "explanation": "Whether each recording server answers, how many of its cameras are responding and "
+                       "recording, and the failover servers with their assignment.",
     },
     "open_alarms": {
-        "label": "Open alarms",
-        "script": OPEN_ALARMS_PS,
-        "timeout": 180,
+        "label": "Open alarms", "group": "Health", "pinned": True, "script": OPEN_ALARMS_PS, "timeout": 180,
         "explanation": "Alarms that are not closed, newest first, with counts by priority and by state.",
     },
+    "log": {
+        "label": "Recent log entries", "group": "Health", "script": LOG_PS, "timeout": 600,
+        "params": [
+            {"name": "logtype", "type": "choice", "label": "Log", "default": "System",
+             "choices": [["System", "System log"], ["Audit", "Audit log (who did what)"], ["Rules", "Rule log"]]},
+            {"name": "hours", "type": "choice", "label": "Period", "default": "24",
+             "choices": [["1", "Last hour"], ["4", "Last 4 hours"], ["24", "Last 24 hours"],
+                         ["72", "Last 3 days"], ["168", "Last 7 days"]]},
+        ],
+        "explanation": "Entries from the XProtect log server for the period, with errors and warnings first "
+                       "and counts by category and source.",
+    },
+    # --- Storage and recording
     "storage": {
-        "label": "Recorder disk usage",
-        "script": STORAGE_PS,
+        "label": "Recorder disk usage", "group": "Storage and recording", "pinned": True, "script": STORAGE_PS,
         "timeout": 600,
         "explanation": "Storage used against each storage profile's maximum size, then the disks those storages "
                        "are on, grouped by recording server. Bars turn amber above 75% and red above 90%.",
     },
+    "retention": {
+        "label": "Retention check", "group": "Storage and recording", "script": RETENTION_PS, "timeout": 600,
+        "params": [_RECORDER_OPT],
+        "explanation": "Each camera's oldest recording compared with its storage's retention target, and the "
+                       "space each camera uses.",
+    },
+    "evidence": {
+        "label": "Evidence locks and bookmarks", "group": "Storage and recording", "script": EVIDENCE_PS,
+        "timeout": 300,
+        "params": [{"name": "days", "type": "choice", "label": "Bookmarks from", "default": "7",
+                    "choices": [["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"],
+                                ["90", "Last 90 days"]]}],
+        "explanation": "Every evidence lock with its expiry, and recent bookmarks per camera.",
+    },
+    # --- Cameras and devices
+    "camera_report": {
+        "label": "Camera report", "group": "Cameras and devices", "pinned": True, "script": CAMERA_REPORT_PS,
+        "timeout": 900,
+        "explanation": "Camera report from Get-VmsCameraReport: a summary table here, with the full report "
+                       "(every column) as a CSV download and saved in Documents\\XProtect Assistant\\Reports.",
+    },
     "camera_streams": {
-        "label": "Cameras by resolution and FPS",
-        "script": STREAMS_PS,
+        "label": "Cameras by resolution and FPS", "group": "Cameras and devices", "script": STREAMS_PS,
         "timeout": 900,
         "explanation": "Cameras grouped by the resolution, frame rate and codec each camera is actually sending "
                        "(recorded stream, or live if not recording), from Get-VmsCameraReport.",
     },
     "camera_models": {
-        "label": "Cameras by brand and model",
-        "script": MODELS_PS,
-        "timeout": 600,
+        "label": "Cameras by brand and model", "group": "Cameras and devices", "script": MODELS_PS, "timeout": 600,
         "explanation": "Hardware grouped by brand (the driver group) and model, with the number of cameras on each.",
+    },
+    "inventory": {
+        "label": "Hardware inventory", "group": "Cameras and devices", "script": INVENTORY_PS, "timeout": 900,
+        "params": [_RECORDER_OPT],
+        "explanation": "Every hardware device with model, address, MAC, serial number, firmware and driver, "
+                       "ready to hand over as a CSV.",
+    },
+    "licences": {
+        "label": "Licences", "group": "Cameras and devices", "pinned": True, "script": LICENCE_PS, "timeout": 300,
+        "explanation": "Product and care level, licence expiry, licences activated against those owned, and "
+                       "any devices in grace or unlicensed.",
+    },
+    # --- Security and access
+    "access": {
+        "label": "Who has access (roles)", "group": "Security and access", "script": ACCESS_PS, "timeout": 300,
+        "explanation": "Every role and its members, with the Administrators role (full control) listed first.",
+    },
+    "basic_users": {
+        "label": "Basic users", "group": "Security and access", "script": BASIC_USERS_PS, "timeout": 300,
+        "explanation": "Milestone basic users (not Windows accounts), their status and the roles they are in.",
+    },
+    "passwords": {
+        "label": "Hardware password check", "group": "Security and access", "script": PASSWORDS_PS,
+        "timeout": 600,
+        "explanation": "Devices sharing the same password, or using a blank, short or common default password. "
+                       "Passwords are compared on this computer and never shown.",
+    },
+    # --- Configuration
+    "rules": {
+        "label": "Rules", "group": "Configuration", "script": RULES_PS, "timeout": 300,
+        "explanation": "Every rule, whether it is enabled, what starts it and what it does.",
+    },
+    "backup": {
+        "label": "Configuration backup", "group": "Configuration", "script": BACKUP_PS, "timeout": 900,
+        "explanation": "Exports rules, roles, view groups, hardware, storage, the camera report and basic users "
+                       "into one zip file. Nothing in XProtect is changed.",
+    },
+    # --- Quick actions
+    "snapshots": {
+        "label": "Live snapshot wall", "group": "Quick actions", "script": SNAPSHOTS_PS, "timeout": 300,
+        "params": [_RECORDER_OPT],
+        "explanation": "A live image from up to 12 cameras.",
+    },
+    "playback": {
+        "label": "Check recordings on a camera", "group": "Quick actions", "script": PLAYBACK_PS, "timeout": 300,
+        "params": [
+            {"name": "camera", "type": "camera", "label": "Camera", "required": True},
+            {"name": "hours", "type": "choice", "label": "Period", "default": "24",
+             "choices": [["1", "Last hour"], ["4", "Last 4 hours"], ["24", "Last 24 hours"],
+                         ["72", "Last 3 days"], ["168", "Last 7 days"]]},
+        ],
+        "explanation": "How much of the period was recorded, every recording sequence, and the gaps.",
+    },
+    "update_hardware": {
+        "label": "Update hardware", "group": "Quick actions", "script": UPDATE_HW_PS, "timeout": 240,
+        "changes": True,
+        "params": [{"name": "hardware", "type": "hardware", "label": "Hardware", "required": True}],
+        "explanation": "Reads the device's channels and capabilities again (Update hardware in the Management "
+                       "Client), for example after a firmware upgrade.",
+    },
+    "enable_camera": {
+        "label": "Enable or disable a camera", "group": "Quick actions", "script": ENABLE_PS, "timeout": 120,
+        "changes": True,
+        "params": [
+            {"name": "camera", "type": "camera_all", "label": "Camera", "required": True},
+            {"name": "state", "type": "choice", "label": "Change to", "default": "Disable",
+             "choices": [["Disable", "Disabled"], ["Enable", "Enabled"]]},
+        ],
+        "explanation": "Enables or disables one camera, for example for a maintenance window.",
+    },
+    "evidence_add": {
+        "label": "Add an evidence lock", "group": "Quick actions", "script": EVIDENCE_ADD_PS, "timeout": 120,
+        "changes": True,
+        "params": [
+            {"name": "camera", "type": "camera", "label": "Camera", "required": True},
+            {"name": "from", "type": "datetime", "label": "Footage from", "default_hours": -1, "required": True},
+            {"name": "to", "type": "datetime", "label": "Footage to", "default_hours": 0, "required": True},
+            {"name": "header", "type": "text", "label": "Title", "max": 100, "required": True,
+             "placeholder": "Incident 1234, loading dock"},
+            {"name": "keepdays", "type": "choice", "label": "Keep for", "default": "30",
+             "choices": [["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["365", "1 year"]]},
+        ],
+        "explanation": "Protects the footage from one camera for the chosen period so retention does not delete it.",
+    },
+    "evidence_remove": {
+        "label": "Remove an evidence lock", "group": "Quick actions", "script": EVIDENCE_REMOVE_PS, "timeout": 120,
+        "changes": True,
+        "params": [{"name": "lock", "type": "evidence_lock", "label": "Evidence lock", "required": True}],
+        "explanation": "Removes an evidence lock. The footage it protected is then deleted by normal retention.",
     },
 }
 
+OPTION_TYPES = set(OPTION_SCRIPTS)
+
 _EDIT = re.compile(r"\b(set|change|update|modify|increase|decrease|reduce|extend|shorten|delete|remove|rename|move|"
-                   r"enable|disable|create|new|add|send|trigger|acknowledge|close|assign|restart|replace)\b", re.I)
+                   r"enable|disable|create|new|add|send|trigger|acknowledge|close|assign|restart|replace|lock|unlock|"
+                   r"import|restore|reset)\b", re.I)
 _BREAKDOWN = re.compile(r"\b(breakdown|break\s+down|summary|summari[sz]e|count|counts|how\s+many|group|grouped|"
                         r"distribution|split|chart|graph|per|by|each|list|show|report)\b", re.I)
 _CHART = re.compile(r"\b(chart|charts|graph|graphs|plot|visuali[sz]e|visuali[sz]ation|dashboard|how\s+full|"
@@ -533,15 +1451,49 @@ _RECORDER = re.compile(r"\b(recorders?|recording\s+servers?)\b", re.I)
 
 
 def match_report(text: str) -> str | None:
-    """The quick report a chat message asks for, or None. Requests to change anything never match."""
+    """The read-only report a chat message asks for, or None. Requests to change anything never match,
+    and quick actions only run from their buttons."""
     t = text or ""
     if _EDIT.search(t):
         return None
     if re.search(r"\bcameras?\s+report\b|\breport\s+(?:on|of|for)\s+(?:all\s+)?(?:the\s+|my\s+)?cameras\b", t, re.I):
         return "camera_report"
+    if re.search(r"\b(health\s*check|camera\s+health|offline|not\s+responding|not\s+recording|(cameras?|devices?)\s+"
+                 r"(?:that\s+are\s+|which\s+are\s+)?(down|failing|broken|with\s+(?:problems|errors|issues)))\b", t, re.I):
+        return "health"
+    if re.search(r"\bfailover\b", t, re.I) or (_RECORDER.search(t) and re.search(
+            r"\b(status|health|up|down|online|offline|reachable|running|responding)\b", t, re.I)):
+        return "recorders"
     if re.search(r"\balarms?\b", t, re.I) and re.search(
             r"\b(open|active|current|outstanding|unacknowledged|unresolved|pending|list|show|any|which)\b", t, re.I):
         return "open_alarms"
+    if re.search(r"\b(audit|system|rule)\s+logs?\b|\blog\s+(entries|errors|messages)\b|\b(recent|latest)\s+(errors|"
+                 r"warnings)\b|\bwho\s+(logged|signed)\s+in\b", t, re.I):
+        return "log"
+    if re.search(r"\bretention\b", t, re.I) and re.search(
+            r"\b(check|actual|really|met|meet|meets|meeting|short|enough|kept|keeping|oldest|how\s+(?:many|long|far))\b",
+            t, re.I):
+        return "retention"
+    if re.search(r"\bevidence\s+locks?\b|\bbookmarks?\b", t, re.I):
+        return "evidence"
+    if re.search(r"\blicen[cs]es?\b|\blicen[cs]ing\b|\bcare\s+plus\b|\bSUP\b", t, re.I):
+        return "licences"
+    if re.search(r"\bwho\s+(has|have|can)\s+(access|admin|rights|permission)|\broles?\b.*\bmembers?\b|"
+                 r"\bmembers?\b.*\broles?\b|\baccess\s+review\b|\bwho\s+(?:is|are)\s+(?:an?\s+)?admins?\b", t, re.I):
+        return "access"
+    if re.search(r"\bbasic\s+users?\b", t, re.I):
+        return "basic_users"
+    if re.search(r"\b(default|shared|weak|same|duplicate|blank)\s+(hardware\s+|camera\s+|device\s+)?passwords?\b|"
+                 r"\bpassword\s+(check|audit|review)\b", t, re.I):
+        return "passwords"
+    if re.search(r"\b(hardware|device|camera)\s+(inventory|list)\b|\bfirmware\b|\bmac\s+address(es)?\b|"
+                 r"\bserial\s+numbers?\b", t, re.I):
+        return "inventory"
+    if re.search(r"\b(back\s*up|backup)\b.*\b(config|configuration|settings)\b|\bexport\b.*\b(config|configuration)\b",
+                 t, re.I):
+        return "backup"
+    if re.search(r"\brules?\b", t, re.I) and _BREAKDOWN.search(t):
+        return "rules"
     if re.search(r"\b(resolutions?|frame\s?rates?|fps|codecs?)\b", t, re.I) and (
             re.search(r"\bcameras?\b", t, re.I) and _BREAKDOWN.search(t)):
         return "camera_streams"

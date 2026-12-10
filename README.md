@@ -92,36 +92,91 @@ How credentials are handled:
 - The page is served from localhost over plain HTTP, so keep `HOST=127.0.0.1`.
 - Profiles belong to a Windows user. Run the app as the same user each time.
 
-The quick reports below work without any AI model, so the app is useful even on a machine that cannot
+The reports and quick actions below work without any AI model, so the app is useful even on a machine that cannot
 run one.
 
-## Quick reports
+## Reports and quick actions
 
-Five common reports run from the **Quick reports** buttons above the message box, or when a message asks
-for them in plain words (for example "show open alarms" or "cameras by brand"). They are fixed, read-only
-scripts in `reports.py`: no AI model is involved, so they are faster and always give the same answer.
+23 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
+on a machine that cannot run a model. The most used ones are buttons above the message box; the rest are
+under **All reports and actions…**, grouped by job. Most read-only reports also run when a message asks
+for them in plain words ("which cameras are offline", "show the audit log", "licence status").
 
-| Report | What it shows |
-|---|---|
-| Camera report | `Get-VmsCameraReport` summary table; the full report (every column) is saved as a CSV in Documents\XProtect Assistant\Reports |
-| Open alarms | Alarms that are not closed, newest first, with charts by priority and by state |
-| Recorder disk usage | Storage used against each storage profile's maximum size, then the recorder disks those storages are on |
-| Cameras by resolution and FPS | Resolution, frame rate and codec each camera is actually sending (from `Get-VmsCameraReport`), with counts |
-| Cameras by brand and model | Hardware by brand (driver group) and model, with the number of cameras on each |
+| Group | Report | What it shows |
+|---|---|---|
+| Health | Camera health check | Cameras not responding, with errors or no live video (optionally one recording server) |
+| Health | Recording servers and failover | Whether each recorder answers, cameras responding and recording, failover servers and their assignment |
+| Health | Open alarms | Alarms that are not closed, by priority and state |
+| Health | Recent log entries | System, audit or rule log for a chosen period, errors first, counts by category, user and source |
+| Storage and recording | Recorder disk usage | Storage used against each storage's maximum, then the recorder disks |
+| Storage and recording | Retention check | Each camera's oldest recording against its retention target, and space used per camera |
+| Storage and recording | Evidence locks and bookmarks | Every evidence lock and its expiry; bookmarks for a chosen period |
+| Cameras and devices | Camera report | `Get-VmsCameraReport` summary; full report as a CSV (the password column is left out) |
+| Cameras and devices | Cameras by resolution and FPS | What each camera is actually sending: resolution, frame rate, codec |
+| Cameras and devices | Cameras by brand and model | Hardware by driver group and model |
+| Cameras and devices | Hardware inventory | Model, address, MAC, serial number, firmware and driver for every device |
+| Cameras and devices | Licences | Product, care level, expiry, licences activated against owned, devices in grace |
+| Security and access | Who has access (roles) | Every role and its members, Administrators first |
+| Security and access | Basic users | Milestone basic users, status and roles |
+| Security and access | Hardware password check | Devices sharing a password or using a blank, short or common default one. Passwords are compared inside PowerShell on this computer and never shown |
+| Configuration | Rules | Every rule, enabled or not, what starts it and what it does |
+| Configuration | Configuration backup | Rules, roles, view groups, hardware (no passwords), storage, camera report and basic users in one zip, also kept in Documents\XProtect Assistant\Backups |
+
+Quick actions:
+
+| Action | Approval | What it does |
+|---|---|---|
+| Live snapshot wall | No (read-only) | Live images from up to 12 cameras, optionally one recording server |
+| Check recordings on a camera | No (read-only) | Coverage for a period, every recording sequence and the gaps |
+| Update hardware | Yes | Reads a device's channels and capabilities again (Update hardware in the Management Client) |
+| Enable or disable a camera | Yes | For maintenance windows |
+| Add an evidence lock | Yes | Protects one camera's footage for a period, kept 7 days to 1 year |
+| Remove an evidence lock | Yes | The footage then follows normal retention |
+
+Reports with inputs open a short form first; recording servers, cameras, hardware and evidence locks are
+picked from lists read from XProtect, so there is nothing to type. Every input is checked by the app
+(ids must be real ids, choices must be on the list, dates must be dates, text is one line) before it goes
+into the script. Actions that change XProtect show their script and only run after **Approve & Execute**.
+
+### Status strip
+
+A line under the header shows cameras OK, cameras recording, recording servers up and the fullest
+recorder disk, refreshed in the background every 5 minutes while connected (`GLANCE_MINUTES` in `.env`;
+0 turns it off). Amber and red mark problems. Click a figure to open the matching report, or **Refresh**
+to check now. The disk figure needs WinRM access to the recording servers, like the disk usage report.
+
+### Scheduled reports
+
+Any read-only report can run on a schedule through Windows Task Scheduler and save `report.html`
+(printable, with the charts), `output.txt` and its CSV or zip files to
+Documents\XProtect Assistant\Reports\Scheduled:
+
+```powershell
+.\schedule_report.ps1 -Report health -At 07:30 -Every Weekdays
+.\schedule_report.ps1 -Report retention -At 06:00 -Every Weekly
+.\schedule_report.ps1 -Report log -Param logtype=Audit,hours=24 -At 08:00
+.\schedule_report.ps1 -List
+.\schedule_report.ps1 -Report health -Remove
+```
+
+The task runs `run_report.py` as you, while you are signed in, because the saved connection profile is
+encrypted for your Windows account: connect once in the app first. `python run_report.py --list` shows the
+report ids and their inputs. Quick actions that change XProtect cannot be scheduled. Scheduling needs the
+source install (`install.bat` or `start.bat`), not the single-file exe.
 
 ### Downloading results
 
-- **CSV files**: every report saves its tables as CSV files, shown as download links under the output
-  (the camera report also includes the full report with every column). Scripts the assistant writes can do
-  the same: any `.csv` saved into `$env:XPA_OUT_DIR` becomes a download. Links last 24 hours.
+- **CSV and zip files**: every report saves its tables as CSV files, shown as download links under the
+  output (the configuration backup is a zip). Scripts the assistant writes can do the same: any `.csv`,
+  `.zip` or `.json` saved into `$env:XPA_OUT_DIR` becomes a download. Links last 24 hours.
 - **Charts**: each chart has **PNG** (an image in a light style, ready for a document or email) and
   **CSV** (the numbers behind it) buttons. Both are made in the browser, so they work offline.
 - **Save as PDF**: opens a clean, light print view of the whole result (charts and text). Pick
   "Save as PDF" or "Microsoft Print to PDF" as the printer.
 
-Requests to change anything (set, change, acknowledge, close ...) never trigger a report; they go to the
-model and wait for Approve as usual. The disk part of the storage report reads each recording server's
-drives remotely, which needs WinRM access to that server.
+Typed requests to change anything (set, change, acknowledge, close ...) never trigger a report; they go to
+the model and wait for Approve as usual, and quick actions only run from their buttons. The disk part of
+the storage report reads each recording server's drives remotely, which needs WinRM access to that server.
 
 ## Command reference
 

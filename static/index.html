@@ -217,6 +217,33 @@
   .downloads a small { color: var(--muted); margin-left: 6px; }
   .downloads .mini { margin-left: auto; color: var(--text); padding: 3px 10px; }
 
+  /* status strip */
+  .glance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 7px 24px; font-size: 13px;
+            color: var(--muted); border-bottom: 1px solid var(--line); background: var(--sunken); }
+  .glance b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .glance .warn b { color: var(--change); } .glance .bad b { color: var(--error); }
+  .glance button { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; }
+  .glance button:hover { color: var(--text); }
+  .glance .g-item { cursor: pointer; } .glance .g-item:hover { color: var(--text); }
+  .glance .g-age { margin-left: auto; }
+
+  /* all reports window */
+  #repDlg { width: min(720px, 94vw); }
+  .rep-group { margin: 0 0 16px; }
+  .rep-group h3 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 8px; }
+  .rep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+  .rep-item { text-align: left; font: inherit; color: var(--text); background: var(--base); border: 1px solid var(--line);
+              border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+  .rep-item:hover { border-color: var(--accent); }
+  .rep-item small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.4; }
+  .rep-item .tag-change { color: var(--change); font-size: 12px; font-weight: 600; }
+  .rep-form .field select, .rep-form .field input {
+    display: block; width: 100%; margin-top: 5px; font: inherit; color: var(--text); color-scheme: dark;
+    background: var(--base); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+  .rep-form .field select:focus, .rep-form .field input:focus { outline: none; border-color: var(--accent); }
+  .rep-form .changes-note { color: var(--change); font-size: 13.5px; margin: 0 0 14px; }
+  .quick button.more { border-style: dashed; }
+
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 600px) {
     header { padding: 12px 16px; flex-direction: column; gap: 2px; }
@@ -233,6 +260,7 @@
   <div id="status">Checking setup…</div>
 </header>
 
+<div class="glance" id="glance" hidden></div>
 <main id="scroller"><div id="chat"></div></main>
 
 <footer>
@@ -282,6 +310,26 @@
     <div class="dlg-actions">
       <button type="button" class="discard" id="connCancel" hidden>Cancel</button>
       <button type="submit" class="send" id="connGo">Connect</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="repDlg" aria-labelledby="repTitle">
+  <div id="repList">
+    <h2 id="repTitle">Reports and actions</h2>
+    <p class="hint">Built-in scripts that run without the AI model. Actions that change XProtect show the script and wait for Approve &amp; Execute. To run a report on a schedule, use schedule_report.ps1 (see the README).</p>
+    <div id="repGroups"></div>
+    <div class="dlg-actions"><button type="button" class="discard" id="repClose">Close</button></div>
+  </div>
+  <form id="repForm" class="rep-form" hidden autocomplete="off">
+    <h2 id="repFormTitle"></h2>
+    <p class="hint" id="repFormHint"></p>
+    <div id="repFields"></div>
+    <p class="changes-note" id="repChanges" hidden>This changes XProtect. You will see the script first and it only runs after you click Approve &amp; Execute.</p>
+    <div class="conn-error" id="repError" hidden></div>
+    <div class="dlg-actions">
+      <button type="button" class="discard" id="repBack">Back</button>
+      <button type="submit" class="send" id="repGo">Run</button>
     </div>
   </form>
 </dialog>
@@ -419,6 +467,7 @@ async function doConnect(payload) {
     dlg.close();
     await loadStatus();
     renderRecent(body.recent);
+    setTimeout(loadGlance, 3000);
     input.focus();
   } catch (e) {
     connError.textContent = String(e.message || e);
@@ -442,8 +491,51 @@ connForm.addEventListener('submit', e => {
   });
 });
 
+// ---- status strip (refreshed by the server every few minutes)
+const glanceEl = document.getElementById('glance');
+let glanceTimer = null;
+function reportById(id) { return REPORT_LIST.find(r => r.id === id); }
+function glanceItem(label, value, cls, reportId, tip) {
+  const s = el('span', 'g-item' + (cls ? ' ' + cls : ''));
+  s.append(document.createTextNode(label + ' '));
+  s.append(el('b', null, value));
+  if (tip) s.title = tip;
+  if (reportId) s.onclick = () => { const r = reportById(reportId); if (r) startReport(r); };
+  return s;
+}
+async function loadGlance() {
+  let g;
+  try { g = await fetch('/api/glance').then(r => r.json()); } catch { return; }
+  glanceEl.textContent = '';
+  if (!g.enabled || !g.connected) { glanceEl.hidden = true; return; }
+  glanceEl.hidden = false;
+  const d = g.data;
+  if (!d) {
+    glanceEl.append(el('span', null, g.running ? 'Checking system status…' : (g.error ? 'Status not available: ' + g.error : 'Status will appear shortly…')));
+    return;
+  }
+  const camCls = d.cameras_ok < d.cameras ? (d.cameras_ok < d.cameras * 0.9 ? 'bad' : 'warn') : '';
+  glanceEl.append(glanceItem('Cameras OK', `${d.cameras_ok}/${d.cameras}`, camCls, 'health', 'Cameras started and without errors. Click for the camera health check.'));
+  glanceEl.append(glanceItem('Recording', `${d.recording}`, '', 'health', 'Cameras recording right now (cameras that record on motion only show while there is motion)'));
+  glanceEl.append(glanceItem('Recording servers up', `${d.recorders_up}/${d.recorders}`, d.recorders_up < d.recorders ? 'bad' : '', 'recorders', (d.errors || []).join('\n') || 'Click for recording servers and failover'));
+  if (d.disk_pct !== null && d.disk_pct !== undefined) {
+    glanceEl.append(glanceItem('Fullest disk', `${d.disk_pct}%`, d.disk_pct >= 90 ? 'bad' : d.disk_pct >= 75 ? 'warn' : '', 'storage', `${d.disk_name}. Click for recorder disk usage.`));
+  }
+  const age = el('span', 'g-age', g.running ? 'updating…' : (g.age < 90 ? 'updated just now' : `updated ${Math.round(g.age / 60)} min ago`));
+  glanceEl.append(age);
+  const btn = el('button', null, 'Refresh');
+  btn.type = 'button'; btn.title = 'Check again now';
+  btn.onclick = async () => { btn.disabled = true; await fetch('/api/glance/refresh', { method: 'POST' }); setTimeout(loadGlance, 1500); };
+  glanceEl.append(btn);
+}
+function startGlance() {
+  loadGlance();
+  if (!glanceTimer) glanceTimer = setInterval(loadGlance, 30000);
+}
+
 async function init() {
   loadReports();
+  startGlance();
   const c = await loadStatus();
   renderRecent(c ? c.recent : []);
   if (c && c.recent && c.recent.length) prefill(c.recent[0]);
@@ -478,8 +570,11 @@ function outputBlock(r, title) {
   files.forEach(f => {
     const a = el('a', null, f.name);
     a.href = f.url; a.download = f.name;
-    a.title = 'CSV file (opens in Excel)';
-    a.append(el('small', null, `${f.rows.toLocaleString()} row${f.rows === 1 ? '' : 's'}`));
+    const ext = f.name.split('.').pop().toLowerCase();
+    a.title = ext === 'csv' ? 'CSV file (opens in Excel)' : ext === 'zip' ? 'Zip file' : 'JSON file';
+    a.append(el('small', null, f.rows !== null && f.rows !== undefined
+      ? `${f.rows.toLocaleString()} row${f.rows === 1 ? '' : 's'}`
+      : (f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB')));
     bar.append(a);
   });
   if (out || (r.charts || []).length) {
@@ -810,7 +905,7 @@ function setBusy(on) {
   document.querySelectorAll('#quick button').forEach(b => b.disabled = on);
 }
 
-async function sendChat(targetToken, reportId) {
+async function sendChat(targetToken, reportId, params) {
   setBusy(true);
   const running = el('div', 'running');
   running.append(el('span', 'dot'), document.createTextNode('Working…'));
@@ -819,7 +914,8 @@ async function sendChat(targetToken, reportId) {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: history, target_token: targetToken || null, report: reportId || null }),
+      body: JSON.stringify({ messages: history, target_token: targetToken || null, report: reportId || null,
+                             params: params || null }),
     });
     const body = await res.json();
     running.remove();
@@ -836,28 +932,149 @@ async function sendChat(targetToken, reportId) {
 }
 
 // Quick reports: fixed read-only scripts that run without the AI model
+let REPORT_LIST = [], REPORT_GROUPS = [];
 async function loadReports() {
-  let list = [];
-  try { list = (await fetch('/api/reports').then(r => r.json())).reports || []; } catch { return; }
+  try {
+    const d = await fetch('/api/reports').then(r => r.json());
+    REPORT_LIST = d.reports || []; REPORT_GROUPS = d.groups || [];
+  } catch { return; }
   const bar = document.getElementById('quick');
-  list.forEach(rep => {
+  REPORT_LIST.filter(r => r.pinned).forEach(rep => {
     const b = el('button', null, rep.label);
     b.type = 'button';
-    b.title = 'Runs a built-in read-only report (no AI)';
-    b.onclick = () => runReport(rep);
+    b.title = rep.explanation + (rep.params.length ? '' : ' (runs without the AI model)');
+    b.onclick = () => startReport(rep);
     bar.append(b);
   });
-  bar.hidden = !list.length;
+  const more = el('button', 'more', 'All reports and actions…');
+  more.type = 'button';
+  more.onclick = openReports;
+  bar.append(more);
+  bar.hidden = !REPORT_LIST.length;
+  renderReportGroups();
 }
 
-async function runReport(rep) {
+const repDlg = document.getElementById('repDlg');
+const repForm = document.getElementById('repForm');
+const repList = document.getElementById('repList');
+document.getElementById('repClose').onclick = () => repDlg.close();
+document.getElementById('repBack').onclick = () => { repForm.hidden = true; repList.hidden = false; };
+
+function renderReportGroups() {
+  const box = document.getElementById('repGroups');
+  box.textContent = '';
+  REPORT_GROUPS.forEach(g => {
+    const items = REPORT_LIST.filter(r => r.group === g);
+    if (!items.length) return;
+    const sec = el('section', 'rep-group');
+    sec.append(el('h3', null, g));
+    const grid = el('div', 'rep-grid');
+    items.forEach(rep => {
+      const b = el('button', 'rep-item');
+      b.type = 'button';
+      b.append(document.createTextNode(rep.label));
+      if (rep.changes) { b.append(document.createTextNode(' ')); b.append(el('span', 'tag-change', 'needs approval')); }
+      b.append(el('small', null, rep.explanation));
+      b.onclick = () => startReport(rep);
+      grid.append(b);
+    });
+    sec.append(grid);
+    box.append(sec);
+  });
+}
+
+function openReports() {
+  if (!connected) { openConn(); return; }
+  repForm.hidden = true; repList.hidden = false;
+  if (!repDlg.open) repDlg.showModal();
+}
+
+// A report with inputs opens its form; one without runs straight away.
+function startReport(rep) {
+  if (!connected) { openConn(); return; }
+  if (busy) return;
+  if (!rep.params.length) { if (repDlg.open) repDlg.close(); runReport(rep, {}, []); return; }
+  openReportForm(rep);
+}
+
+async function openReportForm(rep) {
+  repList.hidden = true; repForm.hidden = false;
+  if (!repDlg.open) repDlg.showModal();
+  document.getElementById('repFormTitle').textContent = rep.label;
+  document.getElementById('repFormHint').textContent = rep.explanation;
+  document.getElementById('repChanges').hidden = !rep.changes;
+  const err = document.getElementById('repError'); err.hidden = true;
+  const go = document.getElementById('repGo');
+  go.textContent = rep.changes ? 'Prepare' : 'Run';
+  const fields = document.getElementById('repFields');
+  fields.textContent = '';
+  const inputs = [];
+  for (const p of rep.params) {
+    const lab = el('label', 'field', p.label + (p.required || p.type === 'choice' ? '' : ' (optional)'));
+    let ctl;
+    if (p.type === 'choice') {
+      ctl = document.createElement('select');
+      p.choices.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (v === p.default) o.selected = true; ctl.append(o); });
+    } else if (p.type === 'datetime') {
+      ctl = document.createElement('input'); ctl.type = 'datetime-local'; ctl.value = p.default || '';
+    } else if (p.type === 'text') {
+      ctl = document.createElement('input'); ctl.type = 'text'; ctl.maxLength = p.max || 100;
+      ctl.placeholder = p.placeholder || '';
+    } else {
+      ctl = document.createElement('select');
+      const first = el('option', null, 'Loading…'); first.value = ''; ctl.append(first);
+      ctl.disabled = true;
+      loadOptions(p, ctl, err);
+    }
+    ctl.name = p.name;
+    if (p.required && p.type !== 'choice') ctl.required = true;
+    lab.append(ctl);
+    fields.append(lab);
+    inputs.push([p, ctl]);
+  }
+  repForm.onsubmit = ev => {
+    ev.preventDefault();
+    const params = {}, shown = [];
+    for (const [p, ctl] of inputs) {
+      const v = (ctl.value || '').trim();
+      if (p.required && !v) { err.textContent = `${p.label} is required.`; err.hidden = false; ctl.focus(); return; }
+      params[p.name] = v;
+      if (ctl.tagName === 'SELECT' && ctl.selectedIndex >= 0) {
+        const t = ctl.options[ctl.selectedIndex].textContent;
+        params[p.name + '__label'] = t;
+        if (v || p.type !== 'choice') shown.push(`${p.label}: ${t}`);
+      } else if (v) shown.push(`${p.label}: ${p.type === 'datetime' ? v.replace('T', ' ') : v}`);
+    }
+    repDlg.close();
+    runReport(rep, params, shown);
+  };
+  setTimeout(() => (inputs[0] && inputs[0][1]).focus(), 50);
+}
+
+async function loadOptions(p, ctl, err) {
+  try {
+    const res = await fetch('/api/options/' + p.type);
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail || res.statusText);
+    ctl.textContent = '';
+    if (!p.required) { const o = el('option', null, p.all_label || '(any)'); o.value = ''; ctl.append(o); }
+    else { const o = el('option', null, body.options.length ? 'Choose…' : 'Nothing to choose from'); o.value = ''; ctl.append(o); }
+    body.options.forEach(x => { const o = el('option', null, x.label); o.value = x.value; ctl.append(o); });
+    ctl.disabled = false;
+  } catch (e) {
+    ctl.textContent = ''; const o = el('option', null, 'Could not load the list'); o.value = ''; ctl.append(o);
+    err.textContent = String(e.message || e); err.hidden = false;
+  }
+}
+async function runReport(rep, params, shown) {
   if (!connected) { openConn(); return; }
   if (busy) return;
   disableChoose();
   chat.querySelector('.empty')?.remove();
-  chat.append(el('div', 'msg-user report', rep.label));
-  history.push({ role: 'user', content: rep.label });
-  await sendChat(null, rep.id);
+  const text = rep.label + (shown && shown.length ? ' (' + shown.join(', ') + ')' : '');
+  chat.append(el('div', 'msg-user report', text));
+  history.push({ role: 'user', content: text });
+  await sendChat(null, rep.id, params);
 }
 
 async function submit() {
