@@ -70,7 +70,11 @@ if ($List) {
     if (-not $tasks) { 'No scheduled reports.'; return }
     $tasks | ForEach-Object {
         $info = $_ | Get-ScheduledTaskInfo
-        [pscustomobject]@{ Task = $_.TaskName; State = $_.State; 'Last run' = $info.LastRunTime; 'Last result' = $info.LastTaskResult; 'Next run' = $info.NextRunTime }
+        $never = $info.LastTaskResult -eq 267011 -or $info.LastRunTime.Year -lt 2000   # Windows' "has not run yet"
+        [pscustomobject]@{ Report = $_.TaskName.Substring($prefix.Length); State = $_.State
+            'Last run' = $(if ($never) { 'not run yet' } else { $info.LastRunTime })
+            'Last result' = $(if ($never) { '' } elseif ($info.LastTaskResult -eq 0) { 'OK' } else { "error $($info.LastTaskResult)" })
+            'Next run' = $info.NextRunTime }
     } | Format-Table -AutoSize
     return
 }
