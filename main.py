@@ -93,7 +93,13 @@ marked @version need that module version or newer; prefer older commands when bo
 4. Scripts must be non-interactive: no Read-Host, no prompts, no GUI dialogs.
 5. Be conservative. Prefer scoping changes with a filter, and use -WhatIf only when the \
 cmdlet supports it and the user asked for a preview.
-6. If the request is ambiguous or risky (for example "delete old cameras"), return an \
+6. Changes must really be saved. Pass the new value as a parameter of the Set- cmdlet, for example \
+Get-VmsCamera -Name 'Corridor' | Set-VmsCamera -Description 'text', or change the property and call \
+$item.Save(). Setting a property and then piping the object to a Set- cmdlet with no value parameters \
+saves nothing. After a change, read the item again from the server (for example \
+Get-VmsCamera -Id $cam.Id) and print the saved value, never the value held in your variable, so the \
+output proves the change happened.
+7. If the request is ambiguous or risky (for example "delete old cameras"), return an \
 empty powershell_code and use explanation to ask one clarifying question. If the user is \
 just asking a question that needs no script, answer in explanation with empty \
 powershell_code.
@@ -186,7 +192,6 @@ READ_ONLY_CMDLETS = {
     "write-output", "write-host", "test-path", "join-path", "split-path",
 }
 CMDLET_RE = re.compile(r"\b([A-Za-z]+)-([A-Za-z]\w*)\b")
-SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
 
 # Static members that cannot change anything on the system (pure functions, constants, reflection reads).
 SAFE_STATIC_RE = re.compile(
@@ -207,11 +212,62 @@ DANGER_PATTERNS = [
 ]
 
 
+FUNCTION_DEF_RE = re.compile(r"\b(?:function|filter)\s+([A-Za-z]+-[A-Za-z]\w*)", re.IGNORECASE)
+
+
+def strip_literals(code: str) -> str:
+    """Remove comments and blank out single-quoted strings, walking the script like PowerShell does.
+
+    A regex cannot do this safely: an apostrophe in a comment ("# the camera's name") would start a fake
+    string that hides the real code after it from the safety check. Double-quoted strings are kept because
+    "$(...)" inside them runs code."""
+    out: list[str] = []
+    i, n = 0, len(code)
+    while i < n:
+        c = code[i]
+        two = code[i:i + 2]
+        if two == "<#":  # block comment
+            end = code.find("#>", i + 2)
+            i = n if end < 0 else end + 2
+            out.append(" ")
+        elif c == "#":  # line comment
+            end = code.find("\n", i)
+            i = n if end < 0 else end
+        elif two == "@'" and code[i + 2:i + 3] in ("\n", "\r"):  # single-quoted here-string: literal
+            end = code.find("\n'@", i + 2)
+            i = n if end < 0 else end + 3
+            out.append("''")
+        elif c == "'":  # single-quoted string, '' is an escaped quote
+            j = i + 1
+            while j < n:
+                if code[j] == "'":
+                    if code[j + 1:j + 2] == "'":
+                        j += 2
+                        continue
+                    break
+                j += 1
+            i = j + 1
+            out.append("''")
+        elif c == '"':  # double-quoted: keep the text (subexpressions can run code), skip escaped quotes
+            j = i + 1
+            while j < n and code[j] != '"':
+                j += 2 if code[j] == "`" else 1
+            out.append(code[i:j + 1])
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
 def classify_script(code: str) -> list[str]:
     """Return reasons the script is NOT provably read-only. Empty list = looks read-only."""
     reasons: list[str] = []
-    scan = SINGLE_QUOTED_RE.sub("''", code)  # literal strings cannot execute anything
+    scan = strip_literals(code)  # comments and literal strings cannot execute anything
     scan = SAFE_STATIC_RE.sub("SAFESTATIC", scan)
+    # Helper functions the script defines itself are not commands from outside; their bodies are still
+    # part of the scan, so anything they do is checked like the rest of the script.
+    own_functions = {m.lower() for m in FUNCTION_DEF_RE.findall(scan)}
 
     seen: set[str] = set()
     for verb, noun in CMDLET_RE.findall(scan):
@@ -225,7 +281,7 @@ def classify_script(code: str) -> list[str]:
             continue
         if verb.lower() == "get" or key in READ_ONLY_CMDLETS:
             continue
-        if key in READ_ONLY_INDEX:
+        if key in READ_ONLY_INDEX or key in own_functions:
             continue
         reasons.append(f"uses {name}")
 
@@ -379,7 +435,7 @@ def find_unknown_commands(code: str) -> list[str]:
     """Vms-style cmdlets that are not in the official index (likely hallucinated)."""
     if not COMMANDS:
         return []
-    scan = SINGLE_QUOTED_RE.sub("''", code)
+    scan = strip_literals(code)
     bad: list[str] = []
     for verb, noun in CMDLET_RE.findall(scan):
         name = f"{verb}-{noun}"

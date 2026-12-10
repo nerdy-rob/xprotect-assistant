@@ -27,6 +27,16 @@ when Windows requires them; the task runs as you, not elevated).
 **App icon**: a camera lens in a chat bubble, in the Milestone palette (`static/icon.svg`, `static/icon.ico`), used for
 the desktop shortcut, the browser tab, the page header and the built .exe.
 
+**Safety check fix**: the read-only check now reads scripts the way PowerShell does (comments, single- and
+double-quoted strings, here-strings). Before, an apostrophe in a comment ("# the camera's name") could hide
+the code after it, so a script that changed a camera ran without asking (found on the lab; the change failed
+for another reason). Helper functions a script defines itself are no longer flagged; their bodies are still
+checked.
+
+**Changes must prove they saved**: the model is told to pass new values as Set- cmdlet parameters (or call
+Save()), and to re-read the item from the server afterwards. On the lab a script reported "Description
+updated" when nothing had been saved.
+
 **Local models on CPU**: Ollama is called through its own API, so "thinking" is switched off for
 models that support it; the answer is streamed, the wait (`LOCAL_TIMEOUT`, default 600 s) only runs out if
 the model goes quiet, the model stays loaded for 30 minutes, and the request is not silently retried 3 times
