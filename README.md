@@ -87,6 +87,24 @@ How credentials are handled:
 - The page is served from localhost over plain HTTP, so keep `HOST=127.0.0.1`.
 - Profiles belong to a Windows user. Run the app as the same user each time.
 
+## Quick reports
+
+Five common reports run from the **Quick reports** buttons above the message box, or when a message asks
+for them in plain words (for example "show open alarms" or "cameras by brand"). They are fixed, read-only
+scripts in `reports.py`: no AI model is involved, so they are faster and always give the same answer.
+
+| Report | What it shows |
+|---|---|
+| Camera report | `Get-VmsCameraReport` summary table; the full report (every column) is saved as a CSV in Documents\XProtect Assistant\Reports |
+| Open alarms | Alarms that are not closed, newest first, with charts by priority and by state |
+| Recorder disk usage | Storage used against each storage profile's maximum size, then the recorder disks those storages are on |
+| Cameras by resolution and FPS | Resolution, frame rate and codec of each camera's recorded stream, with counts |
+| Cameras by brand and model | Hardware by brand (driver group) and model, with the number of cameras on each |
+
+Requests to change anything (set, change, acknowledge, close ...) never trigger a report; they go to the
+model and wait for Approve as usual. The disk part of the storage report reads each recording server's
+drives remotely, which needs WinRM access to that server.
+
 ## Command reference
 
 `data/commands_index.json` lists all 291 MilestonePSTools commands (with the version each

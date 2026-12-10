@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+from reports import COMMON_PS, REPORTS, match_report
 import time
 import uuid
 from pathlib import Path
@@ -106,7 +108,7 @@ $env:XPA_OUT_DIR, for example with ConvertTo-Json -Depth 6 and Set-Content -Enco
 {"kind":"bar","title":"...","unit":"cameras","items":[{"label":"REC1","value":42}]} for counts, and \
 {"kind":"capacity","title":"...","unit":"GB","items":[{"label":"...","group":"...","used":12.5,"total":100}]} \
 for used against total. Use chart files only when the user asks for a chart, graph or visual. Still print a \
-short text table as well. Storage usage charts are built in, so do not write scripts for those.
+short text table as well.
 
 Using the MIP SDK directly: connecting loads Milestone's MIP SDK (the VideoOS.Platform .NET \
 assemblies) into the PowerShell session, so a script can use SDK types when no cmdlet does the job. \
@@ -790,6 +792,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     target_token: str | None = None
+    report: str | None = None   # id from /api/reports: run that quick report, no model
 
 
 class ExecuteRequest(BaseModel):
@@ -915,156 +918,23 @@ def prune_choices() -> None:
 
 
 # --------------------------------------------------------------------------
-# Storage usage chart (built-in, read-only; the model does not write this script)
+# Quick reports (reports.py): fixed read-only scripts that skip the model
 # --------------------------------------------------------------------------
 
-CHART_WORDS_RE = re.compile(
-    r"\b(chart|charts|graph|graphs|plot|visuali[sz]e|visuali[sz]ation|dashboard|how full|"
-    r"used\s+(?:vs\.?|versus|against|and)|usage|free\s+space|space\s+left)\b", re.I)
-STORAGE_SPACE_RE = re.compile(r"\b(storage|storages|disk|disks|space|capacity|full|archive|archives)\b", re.I)
-EDIT_WORDS_RE = re.compile(r"\b(set|change|update|modify|increase|decrease|reduce|extend|shorten|lengthen|"
-                           r"delete|remove|rename|move|enable|disable)\b", re.I)
-
-STORAGE_CHART_PS = r"""
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-$UsedNames = 'UsedSpace', 'UsedSpaceInBytes', 'UsedSpaceBytes', 'UsedSpaceMB', 'UsedSpaceInMB', 'UsedSize', 'Used', 'UsedStorage'
-$script:Diag = $null
-
-function Get-Num($o, [string[]]$names) {
-    foreach ($n in $names) {
-        $p = $o.PSObject.Properties[$n]
-        if ($p -and $null -ne $p.Value -and "$($p.Value)" -match '^\s*[\d.]+\s*$') { return @{ name = $p.Name; value = [double]$p.Value } }
-    }
-    return $null
-}
-
-# Used space in MB plus where it came from. Tries, in order: a used-space property on the storage, the
-# storage information the Configuration API exposes (Read*/Get*StorageInformation, or a StorageInformation
-# property), then the size of the storage folder measured on the recording server.
-function Get-UsedMB($item, [double]$capMB, [string]$rsHost) {
-    $sources = @(@{ obj = $item; via = '' })
-    foreach ($m in @($item.PSObject.Methods | Where-Object { $_.Name -match '^(Read|Get)\w*StorageInformation$' })) {
-        if (-not ($m.OverloadDefinitions -match '\(\)')) { continue }
-        try { foreach ($r in @($item.($m.Name)())) { if ($r) { $sources += @{ obj = $r; via = "$($m.Name)()." } } } } catch { }
-    }
-    foreach ($p in @($item.PSObject.Properties | Where-Object { $_.Name -match 'StorageInformation' })) {
-        try { foreach ($r in @($p.Value)) { if ($r) { $sources += @{ obj = $r; via = "$($p.Name)." } } } } catch { }
-    }
-    foreach ($s in $sources) {
-        $hit = Get-Num $s.obj $UsedNames
-        if (-not $hit) { continue }
-        $v = $hit.value
-        if ($hit.name -match 'Bytes') { return @{ mb = $v / 1MB; source = "$($s.via)$($hit.name) (bytes)" } }
-        if ($hit.name -match 'MB$') { return @{ mb = $v; source = "$($s.via)$($hit.name) (MB)" } }
-        # Unit not in the name: a used value far above the storage's maximum size can only be bytes.
-        if ($capMB -gt 0 -and $v -gt $capMB * 1.5) { return @{ mb = $v / 1MB; source = "$($s.via)$($hit.name) (read as bytes)" } }
-        return @{ mb = $v; source = "$($s.via)$($hit.name) (read as MB)" }
-    }
-
-    # Fallback: measure the folder on the recording server (needs remote PowerShell to that server).
-    $path = $item.DiskPath
-    if (-not $path) { $path = $item.Path }
-    if ($path) {
-        $measure = { param($p) if (Test-Path -LiteralPath $p) { [double](Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } }
-        try {
-            $local = @($env:COMPUTERNAME, 'localhost', '127.0.0.1') + ([System.Net.Dns]::GetHostEntry('').HostName)
-            $isLocal = (-not $rsHost) -or ($local | Where-Object { $_ -and ($_ -ieq $rsHost -or $_ -ieq ($rsHost -split '\.')[0]) })
-            $bytes = if ($isLocal) { & $measure $path } else { Invoke-Command -ComputerName $rsHost -ScriptBlock $measure -ArgumentList $path -ErrorAction Stop }
-            if ($null -ne $bytes) { return @{ mb = [double]$bytes / 1MB; source = "folder size of $path" } }
-        } catch {
-            if (-not $script:Diag) { $script:Diag = "Could not measure $path on ${rsHost}: $($_.Exception.Message)" }
-        }
-    }
-    if (-not $script:Diag) {
-        $names = @($item.PSObject.Properties.Name) + @($item.PSObject.Methods.Name) | Where-Object { $_ -match 'used|space|size|info|capacity' } | Sort-Object -Unique
-        $script:Diag = "No used-space value found. Storage members with size or space in the name: $($names -join ', ')"
-    }
-    return @{ mb = $null; source = 'not available' }
-}
-
-function Get-CapMB($item) {
-    $hit = Get-Num $item @('MaxSize', 'MaxSizeMB', 'MaxSizeInMB', 'Capacity')
-    if ($hit) { return $hit.value }
-    return $null
-}
-
-function Add-Row($rows, $item, [string]$rsName, [string]$rsHost, [string]$kind) {
-    $cap = Get-CapMB $item
-    $used = Get-UsedMB $item ([double]$(if ($cap) { $cap } else { 0 })) $rsHost
-    $days = $null
-    $rm = Get-Num $item @('RetainMinutes')
-    if ($rm) { $days = [math]::Round($rm.value / 1440, 1) }
-    $detailParts = @($kind)
-    if ($null -ne $days) { $detailParts += "keeps $days days" }
-    if ($item.DiskPath) { $detailParts += [string]$item.DiskPath }
-    $rows.Add([ordered]@{
-        label  = [string]$item.Name
-        group  = $rsName
-        used   = if ($null -ne $used.mb) { [math]::Round($used.mb / 1024, 2) } else { $null }
-        total  = if ($null -ne $cap) { [math]::Round($cap / 1024, 2) } else { $null }
-        detail = ($detailParts -join ' | ')
-        source = $used.source
-    }) | Out-Null
-}
-
-$rows = New-Object System.Collections.ArrayList
-foreach ($rs in @(Get-VmsRecordingServer)) {
-    $storages = @()
-    try { $storages = @($rs.StorageFolder.Storages) } catch { }
-    if (-not $storages) { try { $storages = @(Get-VmsStorage -RecordingServer $rs) } catch { } }
-    foreach ($st in $storages) {
-        Add-Row $rows $st ([string]$rs.Name) ([string]$rs.HostName) $(if ($st.IsDefault) { 'Live (default)' } else { 'Live' })
-        $archives = @()
-        try { $archives = @($st.ArchiveStorageFolder.ArchiveStorages) } catch { }
-        if (-not $archives) { try { $archives = @($st | Get-VmsArchiveStorage) } catch { } }
-        foreach ($ar in $archives) {
-            if (-not $ar) { continue }
-            Add-Row $rows $ar ([string]$rs.Name) ([string]$rs.HostName) "Archive of $($st.Name)"
-        }
-    }
-}
-
-$notes = @('Maximum size is the storage limit set in XProtect (MaxSize, read as MB), not the size of the disk.')
-$sources = @($rows | ForEach-Object { $_.source } | Where-Object { $_ -ne 'not available' } | Sort-Object -Unique)
-if ($sources) { $notes += "Used space from: $($sources -join '; '). Check one value against the Management Client the first time." }
-if ($script:Diag) { $notes += $script:Diag }
-
-$chart = [ordered]@{ kind = 'capacity'; title = 'Storage used vs maximum size'; unit = 'GB'; items = @($rows); notes = $notes }
-$json = ConvertTo-Json -InputObject $chart -Depth 6 -Compress
-[System.IO.File]::WriteAllText((Join-Path $env:XPA_OUT_DIR 'storage.chart.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
-
-# Text version, for the chat history and for copying
-$rows | ForEach-Object {
-    $pct = if ($_.used -ne $null -and $_.total) { '{0:N0}%' -f (100 * $_.used / $_.total) } else { '-' }
-    [pscustomobject]@{ 'Recording server' = $_.group; Storage = $_.label; Type = ($_.detail -split ' \| ')[0]
-        'Used GB' = $_.used; 'Max GB' = $_.total; Used = $pct }
-} | Format-Table -AutoSize | Out-String -Width 220
-$notes | ForEach-Object { "Note: $_" }
-"""
-
-
-def wants_storage_chart(text: str) -> bool:
-    """A request to see storage usage as a chart, not to change anything."""
-    return bool(CHART_WORDS_RE.search(text) and STORAGE_SPACE_RE.search(text) and not EDIT_WORDS_RE.search(text))
-
-
-def storage_chart_response() -> dict:
-    code = current_preamble() + "\n" + STORAGE_CHART_PS.strip()
-    result = run_powershell(code, timeout=max(SCRIPT_TIMEOUT, 300))
-    ok = bool(result.get("charts"))
-    explanation = ("Storage used against each storage profile's maximum size, grouped by recording server. "
-                   "Bars turn amber above 75% and red above 90%." if ok else
-                   "I could not build the storage chart. The script output below says why.")
+def run_report(report_id: str) -> dict:
+    rep = REPORTS[report_id]
+    code = current_preamble() + "\n" + COMMON_PS.strip() + "\n" + rep["script"].strip()
+    result = run_powershell(code, timeout=max(SCRIPT_TIMEOUT, rep["timeout"]))
+    ok = result.get("exit_code") == 0 and not result.get("timed_out")
+    explanation = rep["explanation"] if ok else f"The {rep['label'].lower()} did not finish. The output below says why."
     return {"explanation": explanation, "powershell_code": code, "requires_approval": False,
             "model_requires_approval": False, "forced_reasons": [], "warnings": [], "target": None,
-            "approval_id": None, "result": result}
+            "approval_id": None, "result": result, "report": report_id}
 
 
-@app.post("/api/charts/storage")
-async def chart_storage():
-    """Built-in read-only storage report (also used by the chat when asked for a storage chart)."""
-    return await asyncio.to_thread(storage_chart_response)
+@app.get("/api/reports")
+async def list_reports():
+    return {"reports": [{"id": k, "label": v["label"]} for k, v in REPORTS.items()]}
 
 
 # --------------------------------------------------------------------------
@@ -1209,12 +1079,6 @@ def find_bad_properties(code: str) -> tuple[list[str], list[str]]:
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
-    if PROVIDER not in {"anthropic", "openai", "local"}:
-        raise HTTPException(500, "AI_PROVIDER must be 'anthropic', 'openai' or 'local'.")
-    if not key_configured():
-        what = "LOCAL_MODEL" if PROVIDER == "local" else f"an API key for {PROVIDER}"
-        raise HTTPException(500, f"No {what} found. Add it to your .env file and restart.")
-
     if not CONN["connected"]:
         raise HTTPException(409, "Not connected to an XProtect server. Use Connect in the header first.")
 
@@ -1224,15 +1088,28 @@ async def chat(req: ChatRequest):
     if not msgs or msgs[-1]["role"] != "user":
         raise HTTPException(400, "The last message must come from the user.")
 
+    # Quick reports: picked by button, or by wording; answered by fixed scripts without the model.
+    if req.report:
+        if req.report not in REPORTS:
+            raise HTTPException(400, "Unknown report.")
+        return await asyncio.to_thread(run_report, req.report)
+    if not req.target_token:
+        report_id = match_report(msgs[-1]["content"])
+        if report_id:
+            return await asyncio.to_thread(run_report, report_id)
+
+    if PROVIDER not in {"anthropic", "openai", "local"}:
+        raise HTTPException(500, "AI_PROVIDER must be 'anthropic', 'openai' or 'local'.")
+    if not key_configured():
+        what = "LOCAL_MODEL" if PROVIDER == "local" else f"an API key for {PROVIDER}"
+        raise HTTPException(500, f"No {what} found. Add it to your .env file and restart.")
+
     target = None
     if req.target_token:
         prune_choices()
         target = CHOICES.get(req.target_token)
         if not target:
             raise HTTPException(410, "That choice expired. Send your request again.")
-    elif wants_storage_chart(msgs[-1]["content"]):
-        # Answered by the app's own read-only script: no model involved, so no guessed property names.
-        return await asyncio.to_thread(storage_chart_response)
     elif wants_storage_change(msgs[-1]["content"]):
         rows, err = await asyncio.to_thread(discover_storages)
         if not rows:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.0
+- Quick reports (reports.py): camera report (with full CSV), open alarms, recorder disk usage, cameras by resolution and FPS, cameras by brand and model. Fixed read-only scripts that skip the AI model, run from buttons above the message box or from plain wording. They also work when no model is configured.
+- The storage chart is now the "Recorder disk usage" report and also shows the disks each storage sits on.
+- Bar charts say "1 device", not "1 devices"; the report buttons scroll sideways on narrow screens.
+
 ## 1.10.0
 - Bundled the MilestonePSTools command reference (data/commands_docs.json: synopsis, every syntax form and examples for all 291 commands), so the model sees real parameters and examples for the commands that match each request. Refresh it any time with `python scrape_docs.py`.
 - Better command matching: ignores filler words such as "settings", understands synonyms (retention means storage, recorder means recording server) and prefers the verb asked for (import, create, remove ...).

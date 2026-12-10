@@ -112,7 +112,18 @@
   @keyframes pulse { 50% { opacity: .25; } }
 
   footer { border-top: 1px solid var(--line); background: var(--base); }
-  footer form { max-width: 860px; margin: 0 auto; padding: 14px 20px 18px; display: flex; gap: 10px; align-items: flex-end; }
+  footer form { max-width: 860px; margin: 0 auto; padding: 8px 20px 18px; display: flex; gap: 10px; align-items: flex-end; }
+  .quick { max-width: 860px; margin: 0 auto; padding: 12px 20px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .quick-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+  .quick button { font: inherit; font-size: 13px; color: var(--text); background: transparent; border: 1px solid var(--line);
+    border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+  .quick button:hover:not(:disabled) { border-color: var(--read); color: var(--read); }
+  .quick button:disabled { opacity: .5; cursor: default; }
+  .msg-user.report { font-style: italic; }
+  @media (max-width: 640px) {
+    .quick { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+    .quick button, .quick-label { flex: none; }
+  }
   textarea {
     flex: 1; resize: none; max-height: 200px; font: inherit; color: var(--text);
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px;
@@ -204,6 +215,7 @@
 <main id="scroller"><div id="chat"></div></main>
 
 <footer>
+  <div class="quick" id="quick" hidden><span class="quick-label">Quick reports</span></div>
   <form id="form">
     <textarea id="input" rows="1" placeholder="Describe what you want to do in XProtect" autofocus></textarea>
     <button class="send" id="send" type="submit">Send</button>
@@ -269,7 +281,6 @@ const EXAMPLES = [
   'Show the status of all recording servers',
   'Disable all cameras whose name starts with "Test"',
   'Show a live snapshot from the first three cameras',
-  'Chart storage used vs capacity',
 ];
 
 function el(tag, cls, text) {
@@ -411,6 +422,7 @@ connForm.addEventListener('submit', e => {
 });
 
 async function init() {
+  loadReports();
   const c = await loadStatus();
   renderRecent(c ? c.recent : []);
   if (c && c.recent && c.recent.length) prefill(c.recent[0]);
@@ -490,7 +502,7 @@ function chartBlock(c) {
       }
     } else {
       fill.style.width = (100 * Math.max(0, i.value) / max).toFixed(1) + '%';
-      val.textContent = fmtNum(i.value) + unit;
+      val.textContent = fmtNum(i.value) + (i.value === 1 ? unit.replace(/s$/, '') : unit);
       track.append(fill);
     }
     track.setAttribute('role', 'img');
@@ -618,8 +630,13 @@ function renderChoose(c) {
   chat.append(card);
 }
 
-async function sendChat(targetToken) {
-  busy = true; sendBtn.disabled = true;
+function setBusy(on) {
+  busy = on; sendBtn.disabled = on;
+  document.querySelectorAll('#quick button').forEach(b => b.disabled = on);
+}
+
+async function sendChat(targetToken, reportId) {
+  setBusy(true);
   const running = el('div', 'running');
   running.append(el('span', 'dot'), document.createTextNode('Working…'));
   chat.append(running);
@@ -627,7 +644,7 @@ async function sendChat(targetToken) {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: history, target_token: targetToken || null }),
+      body: JSON.stringify({ messages: history, target_token: targetToken || null, report: reportId || null }),
     });
     const body = await res.json();
     running.remove();
@@ -639,8 +656,33 @@ async function sendChat(targetToken) {
     history.pop(); // let the user retry the same message
     disableChoose();
   }
-  busy = false; sendBtn.disabled = false;
+  setBusy(false);
   toBottom(); input.focus();
+}
+
+// Quick reports: fixed read-only scripts that run without the AI model
+async function loadReports() {
+  let list = [];
+  try { list = (await fetch('/api/reports').then(r => r.json())).reports || []; } catch { return; }
+  const bar = document.getElementById('quick');
+  list.forEach(rep => {
+    const b = el('button', null, rep.label);
+    b.type = 'button';
+    b.title = 'Runs a built-in read-only report (no AI)';
+    b.onclick = () => runReport(rep);
+    bar.append(b);
+  });
+  bar.hidden = !list.length;
+}
+
+async function runReport(rep) {
+  if (!connected) { openConn(); return; }
+  if (busy) return;
+  disableChoose();
+  chat.querySelector('.empty')?.remove();
+  chat.append(el('div', 'msg-user report', rep.label));
+  history.push({ role: 'user', content: rep.label });
+  await sendChat(null, rep.id);
 }
 
 async function submit() {
