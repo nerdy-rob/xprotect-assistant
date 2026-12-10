@@ -1016,7 +1016,9 @@ async function openReportForm(rep) {
       ctl = document.createElement('select');
       p.choices.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (v === p.default) o.selected = true; ctl.append(o); });
     } else if (p.type === 'datetime') {
-      ctl = document.createElement('input'); ctl.type = 'datetime-local'; ctl.value = p.default || '';
+      ctl = document.createElement('input'); ctl.type = 'datetime-local';
+      const d = new Date(Date.now() + (p.default_hours || 0) * 3600000), z = n => String(n).padStart(2, '0');
+      ctl.value = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
     } else if (p.type === 'text') {
       ctl = document.createElement('input'); ctl.type = 'text'; ctl.maxLength = p.max || 100;
       ctl.placeholder = p.placeholder || '';

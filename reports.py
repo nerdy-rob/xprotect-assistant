@@ -18,6 +18,7 @@ import re
 COMMON_PS = r"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$WarningPreference = 'SilentlyContinue'   # MilestonePSTools warns per camera with no recordings; reports say it themselves
 
 # First non-empty property out of a list of possible names (property names differ between versions)
 function Pick($o, [string[]]$names) {
@@ -628,12 +629,14 @@ RETENTION_PS = r"""
 $rs = @(Get-ScopeRecorders)
 $all = @(if ($rs) { Get-VmsCameraReport -RecordingServer $rs -IncludeRetentionInfo } else { Get-VmsCameraReport -IncludeRetentionInfo })
 if (-not $all) { 'No cameras were returned.'; return }
-$now = Get-Date
+# MediaDatabaseBegin is in UTC (checked on XProtect 2025 R2), so compare it with UTC now
+$nowUtc = (Get-Date).ToUniversalTime()
 $rows = foreach ($c in $all) {
     $target = 0.0; [double]::TryParse("$($c.ExpectedRetentionDays)", [ref]$target) | Out-Null
     $begin = $c.MediaDatabaseBegin
     if (-not ($begin -is [datetime])) { $d = [datetime]::MinValue; if ([datetime]::TryParse("$begin", [ref]$d)) { $begin = $d } else { $begin = $null } }
-    $days = if ($begin) { [math]::Round(($now - $begin).TotalDays, 1) } else { $null }
+    if ($begin) { $begin = [datetime]::SpecifyKind($begin, [DateTimeKind]::Utc) }
+    $days = if ($begin) { [math]::Max(0, [math]::Round(($nowUtc - $begin).TotalDays, 2)) } else { $null }
     $used = 0.0; [double]::TryParse("$($c.UsedSpaceInGB)", [ref]$used) | Out-Null
     $status = if ($null -eq $days) { 'No recordings' } elseif ($target -le 0) { 'No target' } elseif ($days -ge $target * 0.98) { 'Meets target' } else { 'Short of target' }
     [pscustomobject][ordered]@{
@@ -641,7 +644,7 @@ $rows = foreach ($c in $all) {
         'Recording server' = $c.RecorderName
         Storage            = $c.RecordingStorageName
         'Target days'      = $target
-        'Oldest recording' = $(if ($begin) { $begin.ToString('yyyy-MM-dd HH:mm') } else { '' })
+        'Oldest recording' = $(if ($begin) { $begin.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } else { '' })
         'Days kept'        = $days
         'Used GB'          = [math]::Round($used, 2)
         Status             = $status
@@ -1147,21 +1150,6 @@ Save-Chart ([ordered]@{ kind = 'bar'; title = $(if ($byDay) { 'Recorded minutes 
     items = @($buckets.GetEnumerator() | ForEach-Object { [ordered]@{ label = $(if ($byDay) { $_.Key.ToString('ddd dd MMM') } else { $_.Key.ToString('ddd HH:00') }); value = [math]::Round($_.Value, 1) } }); notes = @() }) '1-minutes'
 """
 
-UPDATE_HW_PS = r"""
-$h = Get-VmsHardware -Id $P.hardware
-"Updating hardware '$($h.Name)' ($($h.Address)). This reads the device's channels and capabilities again, like Update hardware in the Management Client."
-$task = $h.UpdateHardware()
-$deadline = (Get-Date).AddSeconds(150)
-while ($task -and "$($task.State)" -notin @('Success', 'Error', 'Completed', 'Failed') -and (Get-Date) -lt $deadline) {
-    Start-Sleep -Seconds 2
-    try { $task.UpdateState() } catch { break }
-}
-$state = "$($task.State)"
-if ($state -eq 'Success' -or $state -eq 'Completed') { "Done: the hardware was updated." }
-elseif ($state -in @('Error', 'Failed')) { "The update failed: $(Pick $task @('ErrorText', 'ErrorMessage'))" }
-else { "The update is still running on the recording server (state: $state). Check it again in a minute." }
-"""
-
 ENABLE_PS = r"""
 $cam = Get-VmsCamera -Id $P.camera
 $want = ($P.state -eq 'Enable')
@@ -1179,7 +1167,7 @@ if ($to -le $from) { 'The end time must be after the start time.'; return }
 $keep = [int]$P.keepdays
 $lock = Add-EvidenceLock -Header $P.header -Description 'Created from XProtect Assistant' -CameraIds @($cam.Id) -FootageFrom $from -FootageTo $to -RetentionType UserDefined -ExpireDate (Get-Date).AddDays($keep)
 "Done: evidence lock '$($P.header)' added on '$($cam.Name)' for $($from.ToString('yyyy-MM-dd HH:mm')) to $($to.ToString('yyyy-MM-dd HH:mm')), kept for $keep days."
-if ($lock) { $lock | Select-Object -Property * -ExcludeProperty *Password* | Format-List | Out-String -Width 200 }
+if ($lock) { "Result: $(Pick $lock @('Status'))$(if (@($lock.FaultDevices).Count) { '. Devices that could not be locked: ' + (@($lock.FaultDevices) -join ', ') })" }
 """
 
 EVIDENCE_REMOVE_PS = r"""
@@ -1397,13 +1385,6 @@ REPORTS: dict[str, dict] = {
                          ["72", "Last 3 days"], ["168", "Last 7 days"]]},
         ],
         "explanation": "How much of the period was recorded, every recording sequence, and the gaps.",
-    },
-    "update_hardware": {
-        "label": "Update hardware", "group": "Quick actions", "script": UPDATE_HW_PS, "timeout": 240,
-        "changes": True,
-        "params": [{"name": "hardware", "type": "hardware", "label": "Hardware", "required": True}],
-        "explanation": "Reads the device's channels and capabilities again (Update hardware in the Management "
-                       "Client), for example after a firmware upgrade.",
     },
     "enable_camera": {
         "label": "Enable or disable a camera", "group": "Quick actions", "script": ENABLE_PS, "timeout": 120,

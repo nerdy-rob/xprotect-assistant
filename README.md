@@ -128,7 +128,6 @@ Quick actions:
 |---|---|---|
 | Live snapshot wall | No (read-only) | Live images from up to 12 cameras, optionally one recording server |
 | Check recordings on a camera | No (read-only) | Coverage for a period, every recording sequence and the gaps |
-| Update hardware | Yes | Reads a device's channels and capabilities again (Update hardware in the Management Client) |
 | Enable or disable a camera | Yes | For maintenance windows |
 | Add an evidence lock | Yes | Protects one camera's footage for a period, kept 7 days to 1 year |
 | Remove an evidence lock | Yes | The footage then follows normal retention |

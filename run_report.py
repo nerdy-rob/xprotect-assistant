@@ -87,6 +87,8 @@ def page_html(title: str, explanation: str, server: str, when: datetime, result:
     e = html.escape
     charts = "".join(chart_html(c) for c in result.get("charts") or [])
     files = "".join(f"<li>{e(f['name'])}</li>" for f in result.get("files") or [])
+    images = "".join(f'<figure class="img"><img src="data:{e(i["mime"])};base64,{i["data"]}" alt="{e(i["label"])}">'
+                     f'<figcaption>{e(i["label"])}</figcaption></figure>' for i in result.get("images") or [])
     text = (result.get("stdout") or "").strip()
     err = (result.get("stderr") or "").strip()
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{e(title)} {when:%Y-%m-%d %H:%M}</title>
@@ -106,11 +108,15 @@ h1 {{ font-size: 22px; margin: 0 0 4px; border-top: 4px solid #0c62ad; padding-t
 pre {{ white-space: pre-wrap; word-break: break-word; font: 11px/1.45 Consolas, monospace; background: #f7f7f7;
       border: 1px solid #ced3d7; border-radius: 4px; padding: 10px 12px; }}
 pre.err {{ color: #b0172f; }}
+.imgs {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }}
+.img {{ margin: 0; break-inside: avoid; }} .img img {{ width: 100%; border: 1px solid #ced3d7; border-radius: 4px; }}
+.img figcaption {{ font-size: 12px; color: #56636b; }}
 </style></head><body>
 <h1>{e(title)}</h1>
 <p class="meta">{e(server)} &middot; {when:%Y-%m-%d %H:%M} &middot; XProtect Assistant {e(APP_VERSION)}</p>
 <p class="lead">{e(explanation)}</p>
 {charts}
+{f'<div class="imgs">{images}</div>' if images else ""}
 {f"<p>Files saved with this report:</p><ul>{files}</ul>" if files else ""}
 {f"<pre>{e(text)}</pre>" if text else ""}
 {f'<pre class="err">{e(err)}</pre>' if err else ""}
@@ -167,6 +173,11 @@ def main_cli() -> int:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "output.txt").write_text((result.get("stdout") or "") + ("\nERRORS:\n" + result["stderr"] if result.get("stderr") else ""),
                                        encoding="utf-8")
+    import base64
+    for n, im in enumerate(result.get("images") or [], 1):
+        ext = ".png" if "png" in im.get("mime", "") else ".jpg"
+        safe = "".join(ch if ch.isalnum() or ch in " ._-()" else "_" for ch in im.get("label", ""))[:80].strip()
+        (folder / f"image_{n:02d}{(' ' + safe) if safe else ''}{ext}").write_bytes(base64.b64decode(im["data"]))
     for f in result.get("files") or []:
         fid = f["url"].split("/")[3]
         src = DOWNLOAD_DIR / fid / f["name"]

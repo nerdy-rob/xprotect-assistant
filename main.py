@@ -732,7 +732,8 @@ def collect_files(out_dir: str) -> list[dict]:
     """CSV, zip and JSON files a script wrote into its XPA_OUT_DIR, moved to the download store."""
     try:
         entries = sorted((e for e in os.scandir(out_dir) if e.is_file(follow_symlinks=False)
-                          and Path(e.name).suffix.lower() in DOWNLOAD_TYPES), key=lambda e: e.name.lower())
+                          and Path(e.name).suffix.lower() in DOWNLOAD_TYPES
+                          and not e.name.lower().endswith(".chart.json")), key=lambda e: e.name.lower())
     except OSError:
         return []
     entries = [e for e in entries if DOWNLOAD_NAME_RE.match(e.name)
@@ -1079,7 +1080,7 @@ def _public_param(spec: dict) -> dict:
     out = {k: spec[k] for k in ("name", "type", "label", "required", "choices", "default", "all_label",
                                 "max", "placeholder") if k in spec}
     if spec["type"] == "datetime":
-        out["default"] = (datetime.now() + timedelta(hours=spec.get("default_hours", 0))).strftime("%Y-%m-%dT%H:%M")
+        out["default_hours"] = spec.get("default_hours", 0)   # the page works out the time when the form opens
     return out
 
 
@@ -1112,8 +1113,8 @@ async def list_options(kind: str, refresh: bool = False):
     r = await asyncio.to_thread(run_powershell, code, None, None, 180)
     if r.get("exit_code") != 0 and not OPTION_RE.search(r.get("stdout") or ""):
         raise HTTPException(502, "Could not read the list from XProtect: " + (r.get("stderr") or "").strip()[:300])
-    opts = [{"value": m.group(1).strip(), "label": m.group(2).strip()[:160]}
-            for m in OPTION_RE.finditer(r.get("stdout") or "")][:2000]
+    opts = sorted(({"value": m.group(1).strip(), "label": m.group(2).strip()[:160]}
+                   for m in OPTION_RE.finditer(r.get("stdout") or "")), key=lambda o: o["label"].lower())[:2000]
     OPTION_CACHE[key] = (time.time(), opts)
     return {"options": opts}
 
@@ -1473,7 +1474,9 @@ async def execute(req: ExecuteRequest):
     item = PENDING.pop(req.approval_id, None)
     if not item:
         raise HTTPException(404, "This approval expired or was already used. Ask again to get a fresh script.")
-    return await asyncio.to_thread(run_powershell, item["code"], None, None, item.get("timeout"))
+    result = await asyncio.to_thread(run_powershell, item["code"], None, None, item.get("timeout"))
+    OPTION_CACHE.clear()   # an approved change can rename, enable or remove items in the pick-lists
+    return result
 
 
 

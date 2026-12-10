@@ -8,8 +8,9 @@ licences, who has access (roles), basic users, hardware password check (shared, 
 default passwords, never shown), rules, and configuration backup (one zip of rules, roles, view groups,
 hardware without passwords, storage, camera report and basic users).
 
-**Quick actions**: live snapshot wall and recording check (read-only); update hardware, enable or disable a
-camera, add or remove an evidence lock (wait for Approve & Execute).
+**Quick actions**: live snapshot wall and recording check (read-only); enable or disable a camera, add or
+remove an evidence lock (wait for Approve & Execute). Tested on the lab: disable and re-enable a camera,
+add and remove an evidence lock.
 
 **Inputs**: reports and actions with inputs open a short form; recording servers, cameras, hardware and
 evidence locks are picked from lists read from XProtect. Every value is validated before it reaches a script.
@@ -22,7 +23,8 @@ refreshed every 5 minutes (`GLANCE_MINUTES`).
 **Scheduled reports**: `run_report.py` runs any read-only report and saves report.html, output.txt and its
 files; `schedule_report.ps1` registers it in Windows Task Scheduler.
 
-Also: downloads can be zip and JSON files as well as CSV; the camera report CSV leaves out the password column.
+Also: downloads can be zip and JSON files as well as CSV; the camera report CSV leaves out the password column;
+pick-lists refresh after an approved change; report scripts no longer print MilestonePSTools warnings.
 
 ## 1.0.0
 
