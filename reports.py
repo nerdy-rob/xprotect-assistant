@@ -498,49 +498,69 @@ Save-Chart (New-CountChart 'Hardware devices by model' 'devices' @($rows | ForEa
 # ---------------------------------------------------------------------------------------------
 
 HEALTH_PS = r"""
-$rs = @(Get-ScopeRecorders)
-$all = @(if ($rs) { Get-VmsCameraReport -RecordingServer $rs } else { Get-VmsCameraReport })
-if (-not $all) { 'No cameras were returned.'; return }
-$disabled = 0
-try { $disabled = @(Get-VmsCamera -EnableFilter Disabled -ErrorAction Stop | Where-Object { $_ }).Count } catch { }
+# Findings come from each recording server (Get-VmsDeviceStatus): it is what the recorder itself reports,
+# matches the Management Client, and is fast. The camera report's State column is the Event Server's view
+# and can go stale (seen on 2025 R2: 'Communication Stopped' while the recorder had every camera running),
+# so it is only shown as a note when the two disagree.
+$recs = @(Get-ScopeRecorders); if (-not $recs) { $recs = @(Get-VmsRecordingServer) }
+$info = @{}
+try {
+    foreach ($c in @(Get-VmsCameraReport -RecordingServer $recs)) { $info["$($c.Id)".ToLower()] = $c }
+} catch { "Note: the camera report could not be read ($($_.Exception.Message)); names and addresses may be missing." }
 
-$rows = foreach ($c in $all) {
-    $issues = @()
-    if ("$($c.State)" -and "$($c.State)" -ne 'Responding') { $issues += "$($c.State)" }
-    if ("$($c.ErrorNoConnection)" -eq 'True') { $issues += 'No connection' }
-    if ("$($c.ErrorNotLicensed)" -eq 'True') { $issues += 'Not licensed' }
-    if ("$($c.ErrorWritingGOP)" -eq 'True') { $issues += 'Error writing video' }
-    if ("$($c.IsInOverflow)" -eq 'True') { $issues += 'Database overflow' }
-    if ("$($c.IsInDbRepair)" -eq 'True') { $issues += 'Database repair' }
-    if ("$($c.CurrentLiveResolution)" -eq 'Unavailable') { $issues += 'No live video' }
-    [pscustomobject][ordered]@{
-        Camera             = $c.Name
-        'Recording server' = $c.RecorderName
-        State              = $c.State
-        'Recording now'    = $c.IsRecording
-        Issues             = $(if ($issues) { ($issues | Select-Object -Unique) -join '; ' } else { '' })
-        Address            = $c.Address
+$rows = @(); $unreachable = @()
+foreach ($r in $recs) {
+    $ds = $null
+    try { $ds = @(Get-VmsDeviceStatus -RecordingServerId $r.Id -DeviceType Camera -ErrorAction Stop | Where-Object { $_ }) }
+    catch { $unreachable += "$($r.Name): $($_.Exception.Message.Split([Environment]::NewLine)[0])"; continue }
+    foreach ($d in $ds) {
+        $id = "$(Pick $d @('DeviceId', 'Id'))".ToLower()
+        $c = $info[$id]
+        $issues = @()
+        if ("$($d.Started)" -ne 'True') { $issues += 'Not started' }
+        if ("$($d.ErrorNoConnection)" -eq 'True') { $issues += 'No connection' }
+        elseif ("$($d.Error)" -eq 'True') { $issues += 'Error' }
+        if ("$($d.ErrorNotLicensed)" -eq 'True') { $issues += 'Not licensed' }
+        if ("$($d.ErrorWritingGop)" -eq 'True') { $issues += 'Error writing video' }
+        if ("$($d.ErrorOverflow)" -eq 'True') { $issues += 'Database overflow' }
+        if ("$($d.DbRepairInProgress)" -eq 'True') { $issues += 'Database repair' }
+        if ("$($d.DbMoveInProgress)" -eq 'True') { $issues += 'Database move' }
+        $rows += [pscustomobject][ordered]@{
+            Camera             = $(if ($c) { $c.Name } else { Pick $d @('DeviceName', 'Name') })
+            'Recording server' = $r.Name
+            Status             = $(if ($issues) { ($issues -join '; ') } else { 'OK' })
+            'Recording now'    = $d.Recording
+            'Motion now'       = $d.Motion
+            'Event Server state' = $(if ($c) { $c.State } else { '' })
+            Address            = $(if ($c) { $c.Address } else { '' })
+        }
     }
 }
-$rows = @($rows)
-$bad = @($rows | Where-Object { $_.Issues })
+$disabled = 0
+try { $disabled = @(Get-VmsCamera -EnableFilter Disabled -ErrorAction Stop | Where-Object { $_ }).Count } catch { }
+$bad = @($rows | Where-Object { $_.Status -ne 'OK' })
 $rec = @($rows | Where-Object { "$($_.'Recording now')" -eq 'True' }).Count
-
-"Cameras checked: $($rows.Count). With problems: $($bad.Count). Recording right now: $rec."
-"Cameras that record on motion only show as recording while there is motion, so 'Recording now' is not a fault on its own."
+"Cameras checked: $($rows.Count) on $($recs.Count - $unreachable.Count) of $($recs.Count) recording servers. With problems: $($bad.Count). Recording right now: $rec."
+'Status is what each recording server reports. Cameras that record on motion only show as recording while there is motion.'
 if ($disabled) { "Disabled cameras (not checked): $disabled" }
+foreach ($u in $unreachable) { "Recording server not reachable, its cameras were not checked: $u" }
 Save-Csv $rows 'camera-health-all'
 if ($bad) {
     ''
     'Cameras with problems'
-    Show-Table ($bad | Sort-Object -Property 'Recording server', Camera) -Csv 'camera-health-problems'
-} else {
+    Show-Table ($bad | Sort-Object -Property 'Recording server', Camera | Select-Object Camera, 'Recording server', Status, 'Recording now', Address) -Csv 'camera-health-problems'
+} elseif ($rows) {
     ''
-    'No problems found: every camera is responding and sending video.'
+    'No problems found: every camera is started and without errors on its recording server.'
 }
-
-$status = @($rows | ForEach-Object { if ($_.Issues) { ($_.Issues -split '; ') } else { 'OK' } })
-Save-Chart (New-CountChart 'Camera status' 'cameras' $status) '1-status'
+$disagree = @($rows | Where-Object { $_.Status -eq 'OK' -and $_.'Event Server state' -and $_.'Event Server state' -ne 'Responding' })
+if ($disagree) {
+    ''
+    "Note: the Event Server shows $($disagree.Count) of these cameras as '$(@($disagree | ForEach-Object { $_.'Event Server state' } | Select-Object -Unique) -join "', '")', but their recording servers report them running normally. This usually means the Event Server has lost its status connection to that recording server; alarms and rules based on device status may be affected. Restarting the Event Server service, or checking the connection between it and the recording server, normally clears it."
+    Show-Table ($disagree | Group-Object -Property 'Recording server', 'Event Server state' | ForEach-Object {
+        [pscustomobject][ordered]@{ 'Recording server' = $_.Group[0].'Recording server'; 'Event Server state' = $_.Group[0].'Event Server state'; Cameras = $_.Count } })
+}
+Save-Chart (New-CountChart 'Camera status (from the recording servers)' 'cameras' @($rows | ForEach-Object { $_.Status -split '; ' })) '1-status'
 if ($bad) {
     Save-Chart (New-CountChart 'Cameras with problems per recording server' 'cameras' @($bad | ForEach-Object { $_.'Recording server' })) '2-problems-per-recorder'
 }
@@ -1272,8 +1292,9 @@ REPORTS: dict[str, dict] = {
     "health": {
         "label": "Camera health check", "group": "Health", "pinned": True, "script": HEALTH_PS, "timeout": 600,
         "params": [_RECORDER_OPT],
-        "explanation": "Cameras that are not responding, have errors or are not sending video, from "
-                       "Get-VmsCameraReport. The full list is a CSV download.",
+        "explanation": "Cameras that are not started or have errors, as reported by each recording server "
+                       "(the same view as the Management Client), with a note if the Event Server disagrees. "
+                       "The full list is a CSV download.",
     },
     "recorders": {
         "label": "Recording servers and failover", "group": "Health", "script": RECORDERS_PS, "timeout": 600,

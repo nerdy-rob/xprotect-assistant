@@ -26,7 +26,9 @@ when Windows requires them; the task runs as you, not elevated).
 
 Also: downloads can be zip and JSON files as well as CSV; the camera report CSV leaves out the password column;
 pick-lists refresh after an approved change; MilestonePSTools console warnings are removed from report output;
-retention days are worked out in UTC (XProtect stores recording times in UTC).
+retention days are worked out in UTC (XProtect stores recording times in UTC); the camera health check
+uses each recording server's own device status (the camera report's State is the Event Server's view, which
+was seen showing 'Communication Stopped' for cameras that were running).
 
 ## 1.0.0
 

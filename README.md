@@ -104,7 +104,7 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 
 | Group | Report | What it shows |
 |---|---|---|
-| Health | Camera health check | Cameras not responding, with errors or no live video (optionally one recording server) |
+| Health | Camera health check | Cameras not started or with errors, as each recording server reports them (the Management Client's view), with a note when the Event Server disagrees (optionally one recording server) |
 | Health | Recording servers and failover | Whether each recorder answers, cameras responding and recording, failover servers and their assignment |
 | Health | Open alarms | Alarms that are not closed, by priority and state |
 | Health | Recent log entries | System, audit or rule log for a chosen period, errors first, counts by category, user and source |
