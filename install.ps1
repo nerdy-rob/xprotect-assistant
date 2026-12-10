@@ -6,8 +6,9 @@
     Installs whatever is missing, then prepares the app:
       1. Python 3.13 (python.org installer, all users, added to PATH)
       2. MilestonePSTools PowerShell module (PowerShell Gallery)
-      3. Ollama, with a 16k context window, and the local model: qwen3.5:4b with 8 GB of RAM or more,
-         qwen3.5:2b with 4 to 8 GB, none below 4 GB (choose another with -Model)
+      3. Ollama, with a 16k context window, and the local model: qwen3.5:9b with an NVIDIA GPU that has
+         10 GB of memory or more, otherwise qwen3.5:4b with 8 GB of RAM or more, qwen3.5:2b with 4 to 8 GB,
+         none below 4 GB (choose another with -Model)
       4. The app's Python environment (.venv) and packages from requirements.txt
       5. .env set up for the local model (an existing .env is only filled in, never overwritten)
       6. Unblocks the downloaded app files and adds a desktop shortcut
@@ -32,11 +33,12 @@ param(
     [switch]$NoShortcut,
     [double]$MinFreeGB = 8,
     [double]$MinRamGB = 4,               # below this no local model is installed
-    [double]$LargeModelRamGB = 8         # from this much RAM the default model is qwen3.5:4b, below it qwen3.5:2b
+    [double]$LargeModelRamGB = 8,        # from this much RAM the default model is qwen3.5:4b, below it qwen3.5:2b
+    [double]$GpuModelVramGB = 10         # an NVIDIA GPU with this much memory gets qwen3.5:9b (it peaks near 7 GB)
 )
-# The models the installer picks by itself. An .env that names one of these follows the RAM choice;
+# The models the installer picks by itself. An .env that names one of these follows the installer's choice;
 # any other model name in .env was chosen by someone and is left alone.
-$AutoModels = @('qwen3.5:4b', 'qwen3.5:2b')
+$AutoModels = @('qwen3.5:9b', 'qwen3.5:4b', 'qwen3.5:2b')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far faster without the progress bar
@@ -233,10 +235,33 @@ if ($have -and $m.Version -le $have.Version) { throw "MilestonePSTools $($have.V
 # ---------------------------------------------------------------- 3. Ollama, context length, model
 function Get-FreeGB { [math]::Round((Get-PSDrive -Name (Split-Path $env:USERPROFILE -Qualifier).TrimEnd(':')).Free / 1GB, 1) }
 $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+
+# Memory of the largest NVIDIA GPU in GB, or 0 when there is none (or the driver tools are missing).
+function Get-NvidiaGpuGB {
+    $smi = @(
+        (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source),
+        (Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'),
+        (Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe')
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    If (-not $smi) { return 0 }
+    Try {
+        $mib = & $smi --query-gpu=memory.total --format=csv,noheader,nounits 2>$null |
+               ForEach-Object { [double]("$_".Trim()) } | Measure-Object -Maximum
+        If ($mib.Count) { return [math]::Round($mib.Maximum / 1024, 1) }
+    }
+    Catch { }
+    return 0
+}
+$gpuGB = Get-NvidiaGpuGB
+
 $autoModel = -not $Model
 If ($autoModel) {
-    # qwen3.5:4b gives better scripts; qwen3.5:2b is about half the size and fits machines with less memory.
-    $Model = If ($ramGB -ge $LargeModelRamGB) { 'qwen3.5:4b' } Else { 'qwen3.5:2b' }
+    # qwen3.5:9b writes noticeably better scripts but is only quick on a GPU (see docs\PERFORMANCE.md).
+    # Without one, qwen3.5:4b gives better scripts than qwen3.5:2b, which is about half the size and fits
+    # machines with less memory.
+    $Model = If ($gpuGB -ge $GpuModelVramGB -and $ramGB -ge $LargeModelRamGB) { 'qwen3.5:9b' }
+             ElseIf ($ramGB -ge $LargeModelRamGB) { 'qwen3.5:4b' }
+             Else { 'qwen3.5:2b' }
 }
 # Ollama (about 3.5 GB) plus the model (about 3.5 GB) need room and memory. Do not start on a machine that
 # cannot run them: on a lab management server this filled the system drive.
@@ -307,8 +332,16 @@ Else {
         If (-not (Test-OllamaServer)) { throw 'Ollama did not start (nothing answering on http://127.0.0.1:11434).' }
         Ok 'Ollama is running'
         If ($autoModel -and $ramGB -ge $MinRamGB) {
-            Note ("Model: $Model (picked for $ramGB GB RAM; " +
-                  $(If ($Model -eq 'qwen3.5:2b') { "machines with $LargeModelRamGB GB or more get qwen3.5:4b, which writes better scripts)" } Else { 'smaller machines get qwen3.5:2b)' }))
+            # The 9B is about 7 GB on disk; with too little room, use the 4B rather than fill the drive.
+            If ($Model -eq 'qwen3.5:9b' -and (Get-FreeGB) -lt ($MinFreeGB + 4)) {
+                Note "Not enough free disk for qwen3.5:9b ($(Get-FreeGB) GB, needs $($MinFreeGB + 4)); using qwen3.5:4b"
+                $Model = 'qwen3.5:4b'
+            }
+            Note ("Model: $Model " + $(Switch ($Model) {
+                'qwen3.5:9b' { "(picked for the NVIDIA GPU with $gpuGB GB; machines without one get qwen3.5:4b)" }
+                'qwen3.5:4b' { "(picked for $ramGB GB RAM; an NVIDIA GPU with $GpuModelVramGB GB or more gets qwen3.5:9b, smaller machines get qwen3.5:2b)" }
+                Default      { "(picked for $ramGB GB RAM; machines with $LargeModelRamGB GB or more get qwen3.5:4b, which writes better scripts)" }
+            }))
         }
 
         # The model needs several GB of disk and RAM. On a small server (a management server in a lab, for

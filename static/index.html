@@ -1083,7 +1083,7 @@ async function openReportForm(rep) {
       ctl.value = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
     } else if (p.type === 'text') {
       ctl = document.createElement('input'); ctl.type = 'text'; ctl.maxLength = p.max || 100;
-      ctl.placeholder = p.placeholder || '';
+      ctl.placeholder = p.placeholder || ''; ctl.value = p.default || ''; ctl.spellcheck = false;
     } else {
       ctl = document.createElement('select');
       const first = el('option', null, 'Loading…'); first.value = ''; ctl.append(first);

@@ -4,6 +4,14 @@
 
 Fixes from testing the AI model against a live system.
 
+**Smart Client view**: a new quick action, "Add the assistant to Smart Client", creates a view group and a
+1x1 view whose tile shows the app as a web page (Smart Client's Edge engine). It waits for approval like any
+change, and stops without changing anything if a view of that name already exists.
+
+**Bigger model on GPUs**: on a machine with an NVIDIA GPU that has 10 GB of memory or more, `install.bat`
+now downloads `qwen3.5:9b`, which wrote better scripts than `qwen3.5:4b` in testing and still answers in about
+15 seconds on a Tesla T4. Machines without such a GPU get `qwen3.5:4b` or `qwen3.5:2b` as before.
+
 **Exe first run**: the exe now opens its new `.env` in Notepad. Before, Windows showed "can't open this type
 of file" because nothing is set to open `.env` files. The first-run message now also explains the local-model
 settings, and `build_exe.bat` waits for a key at the end so a double-click shows whether the build worked.

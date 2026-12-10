@@ -617,8 +617,8 @@ def _ollama_chat(root: str, body: dict) -> tuple[str, str]:
     return "".join(parts).strip(), reason
 
 
-AUTO_MODELS = ("qwen3.5:4b", "qwen3.5:2b")  # the two models install.ps1 picks between
-LOCAL_MODEL_ACTIVE = LOCAL_MODEL  # switches to the other installer model if only that one is downloaded
+AUTO_MODELS = ("qwen3.5:9b", "qwen3.5:4b", "qwen3.5:2b")  # the models install.ps1 picks between, best first
+LOCAL_MODEL_ACTIVE = LOCAL_MODEL  # switches to another installer model if only that one is downloaded
 
 
 def _ollama_installed_alternative(root: str, wanted: str) -> str | None:
@@ -1496,6 +1496,8 @@ def report_inputs(report_id: str, raw: dict | None) -> tuple[str, list[str]]:
             val = dt.strftime("%Y-%m-%dT%H:%M:%S")
             label = dt.strftime("%Y-%m-%d %H:%M")
         elif kind == "text":
+            if not val:
+                val = app_url() if spec.get("default_app_url") else str(spec.get("default", ""))
             if any(ord(ch) < 32 for ch in val):
                 raise HTTPException(400, f"{spec['label']}: use a single line of text.")
             val = val[: int(spec.get("max", 100))]
@@ -1571,9 +1573,19 @@ def run_report(report_id: str, raw: dict | None = None) -> dict:
     return {**base, "explanation": explanation, "requires_approval": False, "approval_id": None, "result": result}
 
 
+def app_url() -> str:
+    """This app's own address, as a browser on this PC reaches it."""
+    host = os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1"
+    if host in ("0.0.0.0", "::", "localhost"):
+        host = "127.0.0.1"
+    return f"http://{host}:{int(os.getenv('PORT', '8000'))}"
+
+
 def _public_param(spec: dict) -> dict:
     out = {k: spec[k] for k in ("name", "type", "label", "required", "choices", "default", "all_label",
                                 "max", "placeholder") if k in spec}
+    if spec.get("default_app_url"):
+        out["default"] = app_url()
     if spec["type"] == "datetime":
         out["default_hours"] = spec.get("default_hours", 0)   # the page works out the time when the form opens
     return out

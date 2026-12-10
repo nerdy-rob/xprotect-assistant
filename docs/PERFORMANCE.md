@@ -90,9 +90,9 @@ injected instruction. The app's checks, not the model, are what keep changes beh
 - **No graphics card**: usable for occasional questions if you can wait 2 to 5 minutes. Quick reports are the
   practical way to use the app on such machines; a cloud model (`AI_PROVIDER=anthropic` or `openai`) answers
   in seconds.
-- **NVIDIA GPU with 8 GB or more**: `qwen3.5:4b` answers in about 10 seconds.
-- **NVIDIA GPU with 12 to 16 GB**: `qwen3.5:9b` (the `qwen3.5` default tag) answers in about 15 seconds with
-  better scripts; set `LOCAL_MODEL=qwen3.5:9b` in `.env` after `ollama pull qwen3.5:9b`.
+- **NVIDIA GPU with 8 GB**: `qwen3.5:4b` answers in about 10 seconds.
+- **NVIDIA GPU with 10 GB or more**: `qwen3.5:9b` (the `qwen3.5` default tag) answers in about 15 seconds with
+  better scripts. `install.bat` picks it by itself on such a machine (`-GpuModelVramGB` changes the threshold).
 - Keep the whole model on the GPU. When a model does not fit, Ollama splits it between GPU and CPU and the
   speed falls towards the CPU numbers.
 
