@@ -28,6 +28,18 @@ variable set only from it. Writing anywhere else still needs approval.
 Save()), and to re-read the item from the server afterwards. On the lab a script reported "Description
 updated" when nothing had been saved.
 
+**Automatic retry for failed read-only scripts**: when a read-only script errors (for example a property that
+does not exist), the error goes back to the model once and the corrected script runs automatically, but only
+if it is still read-only and passes every check. Anything that would change XProtect still waits for approval.
+
+**Smaller fixes from the 9B tests**: chart files are read whatever the case of their field names (PowerShell
+writes Label and Value); a double-quoted path into the output folder ("$env:XPA_OUT_DIR\x.chart.json") no
+longer needs approval; Write-Error and Write-Warning are recognised as harmless; the connection line is no
+longer added twice when the model's copy lacks the final semicolon.
+
+**Performance**: `tools\benchmark.py` measures the local model with and without the GPU using the app's real
+prompts; results and sizing advice are in `docs\PERFORMANCE.md`.
+
 **Local models on CPU**: Ollama is called through its own API, so "thinking" is switched off for
 models that support it; the answer is streamed, the wait (`LOCAL_TIMEOUT`, default 600 s) only runs out if
 the model goes quiet, the model stays loaded for 30 minutes, and the request is not silently retried 3 times

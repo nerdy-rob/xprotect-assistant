@@ -189,7 +189,8 @@ READ_ONLY_CMDLETS = {
     "group-object", "foreach-object", "compare-object",
     "format-table", "format-list", "out-string", "out-host", "out-null",
     "convertto-json", "convertfrom-json", "convertto-csv",
-    "write-output", "write-host", "test-path", "join-path", "split-path",
+    "write-output", "write-host", "write-error", "write-warning", "write-verbose", "write-information",
+    "write-debug", "write-progress", "test-path", "join-path", "split-path",
 }
 CMDLET_RE = re.compile(r"\b([A-Za-z]+)-([A-Za-z]\w*)\b")
 
@@ -277,6 +278,8 @@ def strip_literals(code: str, blank_double: bool = False) -> str:
     return "".join(out)
 
 
+OUT_DIR_STRING_RE = re.compile(r'((?:-(?:Path|LiteralPath|FilePath)\s+)|(?:=\s*))"\$env:XPA_OUT_DIR(?:[\\/][^"$`]*)?"',
+                               re.IGNORECASE)
 OUT_WRITERS = {"export-csv", "set-content", "out-file", "add-content", "export-clixml"}
 OUT_DIR_VAR_RE = re.compile(r"\$(\w+)\s*=\s*\(?\s*(?:Join-Path\s+(?:-Path\s+)?)?\$env:XPA_OUT_DIR\b", re.IGNORECASE)
 WRITER_RE = re.compile(r"\b(Export-Csv|Set-Content|Out-File|Add-Content|Export-Clixml)\b([^\n;|]*)", re.IGNORECASE)
@@ -309,6 +312,9 @@ def writes_only_to_out_dir(scan: str) -> set[str]:
 def classify_script(code: str) -> list[str]:
     """Return reasons the script is NOT provably read-only. Empty list = looks read-only."""
     reasons: list[str] = []
+    # "$env:XPA_OUT_DIR\file.csv" (nothing else expanded in the string) is the output folder: keep it visible
+    # to the output-folder rule, which only sees variables once strings are blanked.
+    code = OUT_DIR_STRING_RE.sub(r"\1$env:XPA_OUT_DIR", code)
     scan = strip_literals(code)  # comments and literal strings cannot execute anything
     scan = SAFE_STATIC_RE.sub("SAFESTATIC", scan)
     # Helper functions the script defines itself are not commands from outside; their bodies are still
@@ -499,7 +505,7 @@ def ensure_preamble(code: str) -> str:
     if not code:
         return ""
     preamble = current_preamble()
-    norm = lambda s: re.sub(r"\s+", " ", s).strip().lower()
+    norm = lambda s: re.sub(r"\s+", " ", s).strip().rstrip(";").strip().lower()
     if norm(code).startswith(norm(preamble)):
         return code
     return f"{preamble}\n{code}"
@@ -907,12 +913,19 @@ def _num(v) -> float | None:
 
 def _normalize_chart(c: dict) -> dict | None:
     """Keep only the fields the page draws, so a script cannot inject markup or huge payloads."""
-    if not isinstance(c, dict) or c.get("kind") not in CHART_KINDS:
+    if not isinstance(c, dict):
+        return None
+    # PowerShell objects serialise with capitalised names (Label, Value); accept any case.
+    c = {str(k).lower(): v for k, v in c.items()}
+    if isinstance(c.get("kind"), str):
+        c["kind"] = c["kind"].lower()
+    if c.get("kind") not in CHART_KINDS:
         return None
     items = []
     for it in (c.get("items") or [])[:300]:
         if not isinstance(it, dict):
             continue
+        it = {str(k).lower(): v for k, v in it.items()}
         row = {"label": _clean(it.get("label"), 80) or "(unnamed)", "group": _clean(it.get("group"), 80),
                "detail": _clean(it.get("detail"), 120), "source": _clean(it.get("source"), 120)}
         if c["kind"] == "capacity":
@@ -1733,6 +1746,48 @@ def find_bad_properties(code: str) -> tuple[list[str], list[str]]:
     return [], []
 
 
+def script_failed(result: dict | None) -> bool:
+    """A run that errored: non-zero exit, or error text and no output at all."""
+    if not result:
+        return False
+    out, err = (result.get("stdout") or "").strip(), (result.get("stderr") or "").strip()
+    return result.get("exit_code", 0) != 0 or bool(err and not out)
+
+
+def first_line(text: str | None, limit: int = 160) -> str:
+    line = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
+    return line[:limit] + ("..." if len(line) > limit else "")
+
+
+async def auto_fix_read_only(msgs, system, ask, data, code, result) -> dict | None:
+    """One automatic retry for a read-only script that failed. The fix runs only if it is still provably
+    read-only (no approval needed) and passes the same checks as the first script; otherwise None and the
+    original failure is shown."""
+    try:
+        retry = msgs + [
+            {"role": "assistant", "content": json.dumps(data)},
+            {"role": "user", "content": (
+                "Your read-only script ran but failed.\nErrors:\n" + (result.get("stderr") or "")[:1500] +
+                "\nOutput:\n" + (result.get("stdout") or "")[:600] +
+                "\nFix the script. If you are not sure a property exists, use one you know exists or discover it "
+                "with Get-Member. Keep it read-only.")},
+        ]
+        data2 = await ask(retry, system)
+        code2 = ensure_preamble(str(data2.get("powershell_code", "")))
+        if not code2 or code2 == code or bool(data2.get("requires_approval", True)):
+            return None
+        if find_unknown_commands(code2) or classify_script(code2):
+            return None
+        if await asyncio.to_thread(find_syntax_errors, code2):
+            return None
+        if await asyncio.to_thread(find_bad_parameters, code2):
+            return None
+        result2 = await asyncio.to_thread(run_powershell, code2)
+        return {"data": data2, "code": code2, "result": result2}
+    except Exception:
+        return None
+
+
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
     if not CONN["connected"]:
@@ -1899,6 +1954,14 @@ async def chat(req: ChatRequest):
         PENDING[approval_id] = {"code": code, "ts": time.time()}
     elif code:
         result = await asyncio.to_thread(run_powershell, code)
+        if script_failed(result):
+            fixed = await auto_fix_read_only(msgs, system, ask, data, code, result)
+            if fixed:
+                data, first_error = fixed["data"], first_line(result.get("stderr"))
+                code, result = fixed["code"], fixed["result"]
+                explanation = str(data.get("explanation", "")).strip() or explanation
+                warnings.append("The first read-only script failed (" + first_error + "), so it was corrected and "
+                                "run again automatically. The script shown is the corrected one.")
 
     return {
         "explanation": explanation,

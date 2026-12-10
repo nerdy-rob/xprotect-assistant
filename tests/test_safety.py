@@ -30,6 +30,12 @@ CASES = [
     ("backtick-escaped quote, then Save", 'Write-Host "say `"hi`" it\'s"; $c.Save()', True),
     ("CSV into the output folder", "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\nGet-VmsCamera | Export-Csv -Path $p", False),
     ("CSV anywhere else", "Get-VmsCamera | Export-Csv -Path 'C:\\x.csv'", True),
+    ("chart file into the output folder, double-quoted path (found on the lab)",
+     'Set-Content -Path "$env:XPA_OUT_DIR\\cameras_per_port.chart.json" -Value $j -Encoding UTF8', False),
+    ("double-quoted output path with a subexpression",
+     'Set-Content -Path "$env:XPA_OUT_DIR\\$(Remove-VmsCamera -Camera $c)" -Value 1', True),
+    ("double-quoted path elsewhere", 'Set-Content -Path "C:\\Windows\\x.txt" -Value 1', True),
+    ("variable from double-quoted output path", '$p = "$env:XPA_OUT_DIR\\a.csv"\nGet-VmsCamera | Export-Csv -Path $p', False),
     ("output-folder variable reassigned elsewhere",
      "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\n$p = 'C:\\Windows\\a.csv'\nGet-VmsCamera | Export-Csv -Path $p", True),
 ]
