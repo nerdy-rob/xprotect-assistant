@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.1
+Installer fixes from the first real install (XT lab management server, Windows Server 2019, PowerShell 5.1):
+- Upgrades MilestonePSTools when commands the app needs are missing (the lab had 22.3.0, which has no Connect-Vms); the version check also showed "version :" because the inner script lost its quotes (now passed base64-encoded).
+- No longer hangs after installing Ollama: it waited for the Ollama app the setup launches; it now waits for the installer process only.
+- Checks disk space and RAM before installing Ollama and before downloading the model (default: 12 GB free for both, 8 GB free for the model alone, 8 GB RAM); skips with a clear reason instead of filling the system drive.
+- Writes .env through a temporary file, so a failed write can no longer leave it empty.
+
 ## 1.11.0
 - Quick reports (reports.py): camera report (with full CSV), open alarms, recorder disk usage, cameras by resolution and FPS, cameras by brand and model. Fixed read-only scripts that skip the AI model, run from buttons above the message box or from plain wording. They also work when no model is configured.
 - The storage chart is now the "Recorder disk usage" report and also shows the disks each storage sits on.

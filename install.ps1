@@ -28,7 +28,9 @@ param(
     [switch]$SkipPSTools,
     [switch]$SkipOllama,
     [switch]$SkipModel,
-    [switch]$NoShortcut
+    [switch]$NoShortcut,
+    [double]$MinFreeGB = 8,
+    [double]$MinRamGB = 8
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,6 +74,14 @@ function Invoke-Native([scriptblock]$Block) {
 
 function Update-SessionPath {
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+}
+
+# Start an installer and wait for that process only. Start-Process -Wait also waits for every process the
+# installer starts, so it never returns when a setup launches its app at the end (Ollama does).
+function Invoke-Installer([string]$Path, [string[]]$Arguments) {
+    $p = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
+    $p.WaitForExit()
+    return $p.ExitCode
 }
 
 function Get-VerifiedDownload {
@@ -146,8 +156,8 @@ Else {
     Step "Installing Python $PythonVersion"
     Try {
         $installer = Get-VerifiedDownload -Url $PythonUrl -FileName "python-$PythonVersion-amd64.exe" -ExpectedSigner 'Python Software Foundation'
-        $p = Start-Process -FilePath $installer -ArgumentList '/quiet', 'InstallAllUsers=1', 'PrependPath=1', 'Include_test=0', 'Include_launcher=1' -Wait -PassThru
-        If ($p.ExitCode -ne 0) { throw "Python installer exit code $($p.ExitCode)" }
+        $code = Invoke-Installer $installer @('/quiet', 'InstallAllUsers=1', 'PrependPath=1', 'Include_test=0', 'Include_launcher=1')
+        If ($code -ne 0) { throw "Python installer exit code $code" }
         Update-SessionPath
         $python = Find-Python
         If (-not $python) { throw 'Python installed but python.exe was not found afterwards.' }
@@ -169,24 +179,49 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $have = Get-Module -ListAvailable MilestonePSTools | Sort-Object Version -Descending | Select-Object -First 1
-if ($have) { "FOUND $($have.Version)"; return }
+# An old version is not enough: the app needs these commands (22.x, for example, has no Connect-Vms).
+$needed = 'Connect-Vms', 'Get-VmsCameraReport', 'Get-VmsCameraStream', 'Get-VmsHardwareDriver', 'Get-VmsStorage'
+$missing = @()
+if ($have) {
+    Import-Module MilestonePSTools -RequiredVersion $have.Version -ErrorAction SilentlyContinue
+    $missing = @($needed | Where-Object { -not (Get-Command $_ -Module MilestonePSTools -ErrorAction SilentlyContinue) })
+    if (-not $missing) { "FOUND $($have.Version)"; return }
+    "OLD $($have.Version) lacks $($missing -join ', '); installing the latest version"
+}
 if (-not (Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue | Where-Object { $_.Version -ge [version]'2.8.5.201' })) {
     $null = Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope AllUsers
 }
 Install-Module -Name MilestonePSTools -Repository PSGallery -Scope AllUsers -Force -AllowClobber -SkipPublisherCheck
 $m = Get-Module -ListAvailable MilestonePSTools | Sort-Object Version -Descending | Select-Object -First 1
+if ($have -and $m.Version -le $have.Version) { throw "MilestonePSTools $($have.Version) is too old and the update did not install a newer version." }
 "INSTALLED $($m.Version)"
 '@
-        $out = Invoke-Native { & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command $psScript 2>&1 }
+        # FIX: pass the script base64-encoded. Windows PowerShell 5.1 strips the double quotes from a script
+        # given to another powershell.exe with -Command, which broke the version check ("version :").
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($psScript))
+        $out = Invoke-Native { & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded 2>&1 }
         $line = ($out | Where-Object { "$_" -match '^(FOUND|INSTALLED) ' } | Select-Object -Last 1)
         If (-not $line) { throw (($out | Out-String).Trim()) }
+        $old = $out | Where-Object { "$_" -match '^OLD ' } | Select-Object -First 1
+        If ($old) { Note ("Version " + ("$old" -replace '^OLD ', '')) }
         If ("$line" -like 'FOUND*') { Ok "Already installed (version $("$line".Split(' ')[1]))" } Else { Ok "Installed version $("$line".Split(' ')[1])" }
     }
     Catch { Problem "MilestonePSTools: $($_.Exception.Message)" }
 }
 
 # ---------------------------------------------------------------- 3. Ollama, context length, model
-If ($SkipOllama) {
+function Get-FreeGB { [math]::Round((Get-PSDrive -Name (Split-Path $env:USERPROFILE -Qualifier).TrimEnd(':')).Free / 1GB, 1) }
+$ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+# Ollama (about 3.5 GB) plus the model (about 3.5 GB) need room and memory. Do not start on a machine that
+# cannot run them: on a lab management server this filled the system drive.
+If (-not $SkipOllama -and -not (Find-Ollama) -and ((Get-FreeGB) -lt ($MinFreeGB + 4) -or $ramGB -lt $MinRamGB)) {
+    Step 'Ollama (skipped)'
+    Problem ("Ollama not installed: this machine has $(Get-FreeGB) GB free disk (needs $($MinFreeGB + 4)) and $ramGB GB RAM " +
+             "(needs $MinRamGB). Run Ollama on a bigger machine and set LOCAL_BASE_URL in .env, or use a cloud " +
+             "provider. Quick reports work without a model.")
+    $SkipOllama = $true
+}
+ElseIf ($SkipOllama) {
     Step 'Ollama (skipped)'
 }
 Else {
@@ -198,8 +233,8 @@ Else {
         }
         Else {
             $installer = Get-VerifiedDownload -Url $OllamaUrl -FileName 'OllamaSetup.exe' -ExpectedSigner 'Ollama'
-            $p = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
-            If ($p.ExitCode -ne 0) { throw "Ollama installer exit code $($p.ExitCode)" }
+            $code = Invoke-Installer $installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+            If ($code -ne 0) { throw "Ollama installer exit code $code" }
             Update-SessionPath
             $ollama = Find-Ollama
             If (-not $ollama) { throw 'Ollama installed but ollama.exe was not found afterwards.' }
@@ -235,6 +270,15 @@ Else {
         If (-not (Test-OllamaServer)) { throw 'Ollama did not start (nothing answering on http://127.0.0.1:11434).' }
         Ok 'Ollama is running'
 
+        # The model needs several GB of disk and RAM. On a small server (a management server in a lab, for
+        # example) downloading it can fill the system drive, so check first and skip with a clear reason.
+        $freeGB = Get-FreeGB
+        If (-not $SkipModel -and ($freeGB -lt $MinFreeGB -or $ramGB -lt $MinRamGB)) {
+            Problem ("Model not downloaded: this machine has $freeGB GB free disk (needs $MinFreeGB) and $ramGB GB RAM " +
+                     "(needs $MinRamGB). Run Ollama on a bigger machine and set LOCAL_BASE_URL in .env, or use a cloud " +
+                     "provider. Quick reports work without a model.")
+            $SkipModel = $true
+        }
         If ($SkipModel) {
             Note 'Model download skipped'
         }
@@ -306,8 +350,14 @@ Try {
     If ($PSBoundParameters.ContainsKey('Model')) { Set-EnvValue 'LOCAL_MODEL' $Model }   # an explicit -Model wins
     Else { Set-EnvValue 'LOCAL_MODEL' $Model -OnlyIfEmpty }
     Set-EnvValue 'LOCAL_API_KEY' 'ollama' -OnlyIfEmpty
-    # UTF-8 without a byte-order mark (Set-Content -Encoding UTF8 adds one in Windows PowerShell)
-    [System.IO.File]::WriteAllLines($envPath, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+    # UTF-8 without a byte-order mark (Set-Content -Encoding UTF8 adds one in Windows PowerShell).
+    # FIX: write a temporary copy and swap it in, so a failed write (a full disk, for example) leaves the
+    # existing .env untouched instead of empty. Skip the write when nothing changed.
+    If (-not (Test-Path $envPath) -or (@(Get-Content $envPath) -join "`n") -ne ($lines -join "`n")) {
+        $tmp = "$envPath.new"
+        [System.IO.File]::WriteAllLines($tmp, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $tmp -Destination $envPath -Force
+    }
     Ok ".env ready ($envPath)"
 }
 Catch { Problem ".env: $($_.Exception.Message)" }
