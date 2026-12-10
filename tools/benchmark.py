@@ -190,6 +190,8 @@ def main() -> int:
         print(f"Ollama is not answering at {root} ({e}). Start Ollama and try again.")
         return 1
     model = args.model or app.LOCAL_MODEL_ACTIVE or app.LOCAL_MODEL
+    if ":" not in model and f"{model}:latest" in installed:  # "qwen3.5" means the default tag
+        model = f"{model}:latest"
     if model not in installed:
         alt = next((m for m in app.AUTO_MODELS if m in installed), None)
         if not alt:
@@ -218,7 +220,8 @@ def main() -> int:
             sys_prompt = app.build_system_prompt(questions[0])
             cold = ask(root, model, sys_prompt, questions[0], cpu, app.RESPONSE_SCHEMA)
             processor = loaded_processor(root, model)
-            print(f"  cold start (load + first answer): {cold['wall_s']} s, load {cold['load_s']} s  [{processor}]")
+            print(f"  cold start (load + first answer): {cold['wall_s']} s, load {cold['load_s']} s, prompt "
+                  f"{cold['prompt_tok_s']} tok/s, answer {cold['answer_tok_s']} tok/s  [{processor}]")
             for qi, q in enumerate(questions, 1):
                 sys_prompt = app.build_system_prompt(q)
                 for r in range(args.runs):
@@ -228,8 +231,17 @@ def main() -> int:
                     print(f"  Q{qi} run {r + 1}: {res['wall_s']:>7} s  | prompt {res['prompt_tokens']} tok "
                           f"@ {res['prompt_tok_s']} tok/s | answer {res['answer_tokens']} tok "
                           f"@ {res['answer_tok_s']} tok/s | {'valid' if res['valid_json'] else 'INVALID'}")
+        # Ollama reuses the work on a prompt it has just seen. Run 1 of each later question is a new question
+        # (as in real use); run 2 repeats it exactly and is mostly cached, so it is reported apart.
+        new_q = [r for r in rows if r["run"] == 1 and r["question"] > 1]
+        repeat = [r for r in rows if r["run"] > 1]
         results[mode] = {
             "processor": processor, "cold": cold, "runs": rows,
+            "new_question_wall_s": median([r["wall_s"] for r in new_q]),
+            "new_question_prompt_tok_s": median([r["prompt_tok_s"] for r in new_q]),
+            "repeat_wall_s": median([r["wall_s"] for r in repeat]),
+            "cold_wall_s": cold["wall_s"],
+            "cold_prompt_tok_s": cold["prompt_tok_s"],
             "median_wall_s": median([r["wall_s"] for r in rows]),
             "median_prompt_tok_s": median([r["prompt_tok_s"] for r in rows]),
             "median_answer_tok_s": median([r["answer_tok_s"] for r in rows]),
@@ -255,7 +267,7 @@ def main() -> int:
              f"- GPU: {info['gpu']}",
              f"- {len(questions)} questions x {args.runs} runs per mode, the app's real system prompt, "
              "thinking off, JSON format, 16k context", "",
-             "| Measure (median) | " + " | ".join(m.upper() for m in results) + (" | GPU uplift |" if len(results) == 2 else " |"),
+             "| Measure (medians) | " + " | ".join(m.upper() for m in results) + (" | GPU uplift |" if len(results) == 2 else " |"),
              "|---|" + "---|" * len(results) + ("---|" if len(results) == 2 else "")]
 
     def row(label, key, unit, higher_is_better):
@@ -268,13 +280,11 @@ def main() -> int:
             up = f" {factor:.1f}x |"
         return f"| {label} | " + " | ".join(cells) + (" |" + up if up else " |")
 
-    lines += [row("Time per answer", "median_wall_s", "s", False),
-              row("Reading the prompt", "median_prompt_s", "s", False),
-              row("Prompt speed", "median_prompt_tok_s", "tok/s", True),
-              row("Writing the answer", "median_answer_s", "s", False),
-              row("Answer speed", "median_answer_tok_s", "tok/s", True)]
-    cold_cells = [f"{results[m]['cold']['wall_s']} s" for m in results]
-    lines.append("| Cold start (load + first answer) | " + " | ".join(cold_cells) + (" | |" if len(results) == 2 else " |"))
+    lines += [row("First answer (model load + uncached prompt)", "cold_wall_s", "s", False),
+              row("New question (typical use)", "new_question_wall_s", "s", False),
+              row("Exact repeat (prompt reused)", "repeat_wall_s", "s", False),
+              row("Prompt reading speed, uncached", "cold_prompt_tok_s", "tok/s", True),
+              row("Answer writing speed", "median_answer_tok_s", "tok/s", True)]
     lines.append("| Where the model ran | " + " | ".join(results[m]["processor"] for m in results) + (" | |" if len(results) == 2 else " |"))
     lines.append("| Valid replies | " + " | ".join(f"{results[m]['valid']}/{results[m]['total']}" for m in results) + (" | |" if len(results) == 2 else " |"))
     if "gpu" in results and results["gpu"]["gpu_util_peak"] is not None:
