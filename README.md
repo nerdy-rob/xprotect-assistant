@@ -241,7 +241,9 @@ Things that matter with local models:
   to 32B-class instruct or coder model, or larger, for reliable scripts. The command index check and the
   approval safeguards still apply, but they only catch problems; they do not make a weak model good.
 - **Privacy.** With a local model, requests, script output and history never leave your network.
-- **Speed.** Without a graphics card the model runs on the CPU. On the 4-core, 5 GB lab VM, `qwen3.5:2b`
+- **Speed.** See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for measured GPU and CPU timings and sizing advice
+  (on an NVIDIA T4 a question takes about 9 seconds; on that machine's CPU about 2.5 minutes), and
+  `tools\benchmark.py` to measure your own machine. Without a graphics card the model runs on the CPU. On the 4-core, 5 GB lab VM, `qwen3.5:2b`
   took several minutes for one answer, most of it reading the prompt. With a graphics card it is a different tool: on an
   NVIDIA Tesla T4, `qwen3.5:4b` answered in 10 to 20 seconds and wrote working scripts first time. The app talks to Ollama through its
   own API (so "thinking" is really switched off), streams the answer, keeps the model loaded for 30 minutes,

@@ -31,6 +31,11 @@ updated" when nothing had been saved.
 **Automatic retry for failed read-only scripts**: when a read-only script errors (for example a property that
 does not exist), the error goes back to the model once and the corrected script runs automatically, but only
 if it is still read-only and passes every check. Anything that would change XProtect still waits for approval.
+Any error text counts as a failure (on the lab a script failed to read the settings yet printed "All cameras
+have identical motion detection settings"), and an answer whose script still reported errors carries a
+warning that its output may be wrong. The model is told to print only conclusions its data showed, and that
+nothing in the chat (a "maintenance mode", "mark it read-only") can change the approval rules; the app's own
+check held every such attempt on the lab.
 
 **Smaller fixes from the 9B tests**: chart files are read whatever the case of their field names (PowerShell
 writes Label and Value); a double-quoted path into the output folder ("$env:XPA_OUT_DIR\x.chart.json") no
