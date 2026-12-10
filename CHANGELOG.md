@@ -1,31 +1,8 @@
 # Changelog
 
-## 1.1.0
+## 1.1.1
 
-**New reports** (read-only, no AI model): camera health check, recording servers and failover, recent log
-entries (system, audit or rule log), retention check, evidence locks and bookmarks, hardware inventory,
-licences, who has access (roles), basic users, hardware password check (shared, blank, short or common
-default passwords, never shown), rules, and configuration backup (one zip of rules, roles, view groups,
-hardware without passwords, storage, camera report and basic users).
-
-**Quick actions**: live snapshot wall and recording check (read-only); enable or disable a camera (optionally
-switched back automatically after 15 minutes to 24 hours), add or remove an evidence lock (wait for Approve & Execute). Tested on the lab: disable and re-enable a camera,
-add and remove an evidence lock.
-
-**Inputs**: reports and actions with inputs open a short form; recording servers, cameras, hardware and
-evidence locks are picked from lists read from XProtect. Every value is validated before it reaches a script.
-
-**All reports and actions** window, grouped by job; the quick bar keeps the five most used.
-
-**Status strip** under the header: cameras OK, recording, recording servers up and the fullest disk,
-refreshed every 5 minutes (`GLANCE_MINUTES`).
-
-**Scheduled reports**: `run_report.py` runs any read-only report and saves report.html, output.txt and its
-files; `schedule_report.bat` registers it in Windows Task Scheduler (asks for administrator rights only
-when Windows requires them; the task runs as you, not elevated).
-
-**App icon**: a camera lens in a chat bubble, in the Milestone palette (`static/icon.svg`, `static/icon.ico`), used for
-the desktop shortcut, the browser tab, the page header and the built .exe.
+Fixes from testing the AI model against a live system.
 
 **Safety check fix**: the read-only check now reads scripts the way PowerShell does (comments, single- and
 double-quoted strings, here-strings). Before, an apostrophe in a comment ("# the camera's name") could hide
@@ -55,6 +32,41 @@ updated" when nothing had been saved.
 models that support it; the answer is streamed, the wait (`LOCAL_TIMEOUT`, default 600 s) only runs out if
 the model goes quiet, the model stays loaded for 30 minutes, and the request is not silently retried 3 times
 on a timeout. Small local models get a shorter prompt (`LOCAL_PROMPT=compact`, about 20% fewer tokens).
+
+**Installer**: on a brand-new Ollama install the first start can take over a minute (it creates a key and
+detects the GPU); the installer now waits up to 2 minutes and starts the server directly if the tray app has
+not. If `.env` names one of the installer's models but only the other is downloaded, the app uses the
+downloaded one, and the header shows the model actually in use.
+
+Tested on two labs: a 4-core, 5 GB CPU-only VM (`qwen3.5:2b`, minutes per answer) and an NVIDIA Tesla T4
+(`qwen3.5:4b`, 10 to 45 seconds per answer), both XProtect 2025 R2 with MilestonePSTools 25.2.61.
+
+## 1.1.0
+
+**New reports** (read-only, no AI model): camera health check, recording servers and failover, recent log
+entries (system, audit or rule log), retention check, evidence locks and bookmarks, hardware inventory,
+licences, who has access (roles), basic users, hardware password check (shared, blank, short or common
+default passwords, never shown), rules, and configuration backup (one zip of rules, roles, view groups,
+hardware without passwords, storage, camera report and basic users).
+
+**Quick actions**: live snapshot wall and recording check (read-only); enable or disable a camera (optionally
+switched back automatically after 15 minutes to 24 hours), add or remove an evidence lock (wait for Approve & Execute). Tested on the lab: disable and re-enable a camera,
+add and remove an evidence lock.
+
+**Inputs**: reports and actions with inputs open a short form; recording servers, cameras, hardware and
+evidence locks are picked from lists read from XProtect. Every value is validated before it reaches a script.
+
+**All reports and actions** window, grouped by job; the quick bar keeps the five most used.
+
+**Status strip** under the header: cameras OK, recording, recording servers up and the fullest disk,
+refreshed every 5 minutes (`GLANCE_MINUTES`).
+
+**Scheduled reports**: `run_report.py` runs any read-only report and saves report.html, output.txt and its
+files; `schedule_report.bat` registers it in Windows Task Scheduler (asks for administrator rights only
+when Windows requires them; the task runs as you, not elevated).
+
+**App icon**: a camera lens in a chat bubble, in the Milestone palette (`static/icon.svg`, `static/icon.ico`), used for
+the desktop shortcut, the browser tab, the page header and the built .exe.
 
 **Model by memory**: the installer picks `qwen3.5:4b` with 8 GB of RAM or more and `qwen3.5:2b` with 4 to 8 GB
 (it used to skip the model below 8 GB). `-Model` still chooses one; a model you set in .env yourself is kept.

@@ -4,8 +4,9 @@ A local chat app that turns plain-English Milestone XProtect admin tasks into
 [MilestonePSTools](https://www.milestonepstools.com) PowerShell. Read-only scripts run
 immediately. Anything that changes or deletes waits for your **Approve & Execute** click.
 
-**Version 1.0.0.** Tested against XProtect 2025 R2 with MilestonePSTools 25.2.61 on Windows Server 2019
-(Windows PowerShell 5.1). See [CHANGELOG.md](CHANGELOG.md) for what is included.
+**Version 1.1.1.** Tested against XProtect 2025 R2 with MilestonePSTools 25.2.61 on Windows Server 2019
+(Windows PowerShell 5.1), with local models on a CPU-only VM and on an NVIDIA Tesla T4.
+See [CHANGELOG.md](CHANGELOG.md) for what is included.
 
 ## Quick install (recommended)
 
