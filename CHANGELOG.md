@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.0
+- New colours from the Milestone Systems palette (milestonesys.com design system), still dark: Midnight Blue backgrounds, Cobalt Blue for the Send button and header accent, Milestone Blue for read-only items, links, focus and chart bars, Sunny Yellow for anything that needs approval, Danger Red for errors.
+- Chart images and the PDF view use the same palette in a light style (Cobalt Blue bars).
+
 ## 1.12.0
 - Download report results: each report saves its tables as CSV files, offered as download links under the output (the camera report includes the full report with every column). Any .csv a script writes to $env:XPA_OUT_DIR becomes a download, so the assistant's own scripts can offer exports too. Files are kept for 24 hours.
 - Every chart has PNG and CSV buttons. The PNG is drawn in a light style for documents and email; both are made in the browser and work offline.

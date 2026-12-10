@@ -7,16 +7,22 @@
 <style>
   :root {
     color-scheme: dark;
-    --base: #0e131a;
-    --panel: #151c26;
-    --raised: #1b2431;
-    --line: #263243;
-    --text: #dbe3ed;
-    --muted: #8795a8;
-    --read: #4db6a6;      /* read-only, ran on its own */
-    --change: #e3a53d;    /* changes something, needs a click */
-    --error: #ef7b72;
-    --user: #22344a;
+    /* Milestone Systems palette (milestonesys.com design system), dark mode */
+    --base: #081927;      /* Midnight Blue */
+    --panel: #0f2233;     /* between Midnight Blue and Midnight Blue Light */
+    --raised: #1c2b38;    /* Midnight Blue Light */
+    --line: #22384a;
+    --line-hover: #33506a;
+    --text: #eceef0;      /* Misty Gray */
+    --muted: #9dadb0;     /* Stone Gray */
+    --brand: #0c62ad;     /* Cobalt Blue, Milestone's primary */
+    --accent: #0099da;    /* Milestone Blue */
+    --link: #4cc0f0;      /* Milestone Blue, lifted for small text on dark */
+    --read: #0099da;      /* read-only, ran on its own */
+    --change: #ffe700;    /* Sunny Yellow: changes something, needs a click */
+    --error: #ff5770;     /* Danger Red (#e52343), lifted for text on dark */
+    --user: #023852;      /* Dark Blue */
+    --sunken: #06121d;
     --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
     --mono: "Cascadia Code", "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
   }
@@ -32,6 +38,7 @@
   header {
     display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
     padding: 14px 24px; border-bottom: 1px solid var(--line);
+    background: var(--panel); box-shadow: inset 0 3px 0 var(--brand);
   }
   header h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: .01em; }
   #status { font-size: 13px; color: var(--muted); text-align: right; }
@@ -48,7 +55,7 @@
     font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
     border-radius: 8px; padding: 9px 14px; cursor: pointer; text-align: left;
   }
-  .chip:hover { border-color: #3a4b62; background: var(--raised); }
+  .chip:hover { border-color: var(--accent); background: var(--raised); }
 
   .msg-user {
     align-self: flex-end; max-width: 80%; background: var(--user);
@@ -79,7 +86,7 @@
 
   .actions { display: flex; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--raised); }
   button.approve {
-    font: inherit; font-weight: 600; color: #1b1405; background: var(--change); border: 0;
+    font: inherit; font-weight: 600; color: var(--base); background: var(--change); border: 0;
     border-radius: 6px; padding: 8px 16px; cursor: pointer;
   }
   button.approve:hover:not(:disabled) { filter: brightness(1.08); }
@@ -87,10 +94,10 @@
     font: inherit; color: var(--text); background: none; border: 1px solid var(--line);
     border-radius: 6px; padding: 8px 14px; cursor: pointer;
   }
-  button.discard:hover:not(:disabled) { border-color: #3a4b62; }
+  button.discard:hover:not(:disabled) { border-color: var(--line-hover); }
   button:disabled { opacity: .5; cursor: default; }
 
-  .output { background: #0a0e13; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .output { background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .output .out-head { padding: 7px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
   .output pre.stderr { color: var(--error); border-top: 1px solid var(--line); }
   .output pre.empty-out { color: var(--muted); font-family: var(--sans); }
@@ -102,7 +109,7 @@
   .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 12px; border-top: 1px solid var(--line); }
   .shots.has-open { grid-template-columns: 1fr; }
   .shot { margin: 0; }
-  .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #05080c; cursor: zoom-in; }
+  .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); cursor: zoom-in; }
   .shot.open img { cursor: zoom-out; }
   .shot figcaption { font-size: 13px; color: var(--muted); margin-top: 5px; overflow-wrap: anywhere; }
   .shot:not(.open) { max-width: 360px; }
@@ -111,7 +118,7 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--read); animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .25; } }
 
-  footer { border-top: 1px solid var(--line); background: var(--base); }
+  footer { border-top: 1px solid var(--line); background: var(--panel); }
   footer form { max-width: 860px; margin: 0 auto; padding: 8px 20px 18px; display: flex; gap: 10px; align-items: flex-end; }
   .quick { max-width: 860px; margin: 0 auto; padding: 12px 20px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .quick-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
@@ -129,22 +136,22 @@
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px;
   }
   textarea::placeholder { color: var(--muted); }
-  textarea:focus { outline: none; border-color: #4a6a93; }
+  textarea:focus { outline: none; border-color: var(--accent); }
   button.send {
-    font: inherit; font-weight: 600; color: var(--base); background: var(--text); border: 0;
+    font: inherit; font-weight: 600; color: #fff; background: var(--brand); border: 0;
     border-radius: 10px; padding: 11px 20px; cursor: pointer;
   }
-  button.send:hover:not(:disabled) { background: #fff; }
+  button.send:hover:not(:disabled) { background: var(--accent); }
 
 
-  .linkbtn { font: inherit; font-size: inherit; color: #7fb0ec; background: none; border: 0; padding: 0; margin-left: 6px; cursor: pointer; text-decoration: underline; }
-  .linkbtn:hover { color: #a9c9f2; }
+  .linkbtn { font: inherit; font-size: inherit; color: var(--link); background: none; border: 0; padding: 0; margin-left: 6px; cursor: pointer; text-decoration: underline; }
+  .linkbtn:hover { color: #d4edfc; }
 
   dialog {
     width: min(480px, 92vw); max-height: 92vh; overflow-y: auto; padding: 26px 26px 22px;
     background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
   }
-  dialog::backdrop { background: rgba(5, 8, 12, .72); }
+  dialog::backdrop { background: rgba(4, 12, 20, .75); }
   dialog form { display: block; padding: 0; margin: 0; max-width: none; }
   dialog { overflow-x: hidden; }
   dialog h2 { font-size: 20px; font-weight: 600; margin: 0 0 4px; letter-spacing: -.01em; }
@@ -154,7 +161,7 @@
     display: block; width: 100%; margin-top: 5px; font: inherit; color: var(--text);
     background: var(--base); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
   }
-  .field input:focus { outline: none; border-color: #4a6a93; }
+  .field input:focus { outline: none; border-color: var(--accent); }
   fieldset.auth { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 14px; padding: 10px 14px 6px; }
   fieldset.auth legend { padding: 0 6px; font-size: 14px; color: var(--muted); }
   fieldset.auth label, .checks label { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; cursor: pointer; }
@@ -167,7 +174,7 @@
     display: block; width: 100%; text-align: left; font: inherit; color: var(--text); background: var(--base);
     border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; margin-bottom: 6px; cursor: pointer;
   }
-  .recent-item:hover:not(:disabled) { border-color: #4a6a93; }
+  .recent-item:hover:not(:disabled) { border-color: var(--accent); }
   .recent-item small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 
   /* charts */
@@ -210,7 +217,7 @@
   .downloads a small { color: var(--muted); margin-left: 6px; }
   .downloads .mini { margin-left: auto; color: var(--text); padding: 3px 10px; }
 
-  :focus-visible { outline: 2px solid #7fb0ec; outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 600px) {
     header { padding: 12px 16px; flex-direction: column; gap: 2px; }
     #status { text-align: left; }
@@ -520,7 +527,7 @@ function chartCsv(c) {
 function chartPng(c) {
   const S = 2, W = 960, pad = 24, rowH = 30, groupH = 28, labelW = 300, valW = 190;
   const unit = c.unit ? ' ' + c.unit : '';
-  const col = { text: '#1b1f24', muted: '#57606a', line: '#d0d7de', track: '#f1f3f5', ok: '#2f9e8f', warn: '#d48d1c', full: '#d9534f' };
+  const col = { text: '#081927', muted: '#56636b', line: '#ced3d7', track: '#f7f7f7', ok: '#0c62ad', warn: '#f2b600', full: '#e52343' };
   const groups = new Set(c.items.map(i => i.group).filter(Boolean)).size;
   const notes = (c.notes || []);
   const H = pad * 2 + 40 + (c.kind === 'capacity' ? 24 : 0) + c.items.length * rowH + groups * groupH + notes.length * 20 + 24;
@@ -582,13 +589,14 @@ function printResult(r, title) {
   const w = window.open('', '_blank');
   if (!w) { alert('The print view was blocked. Allow pop-ups for this page and try again.'); return; }
   const css = document.querySelector('style').textContent + `
-    :root { --base:#fff; --panel:#fff; --raised:#f4f6f8; --line:#d0d7de; --text:#1b1f24; --muted:#57606a;
-            --read:#2f9e8f; --change:#d48d1c; --error:#d9534f; }
+    :root { --base:#fff; --panel:#fff; --raised:#f7f7f7; --line:#ced3d7; --text:#081927; --muted:#56636b;
+            --read:#0c62ad; --accent:#0099da; --change:#f2b600; --error:#e52343; --sunken:#f7f7f7; }
+    h1 { border-top: 4px solid #0c62ad; padding-top: 10px; }
     html, body { height: auto; background: #fff; color: var(--text); }
     body { display: block; padding: 28px 32px; font-size: 13px; }
     h1 { font-size: 20px; margin: 0 0 4px; } .meta { color: var(--muted); margin: 0 0 4px; }
     .lead { margin: 10px 0 16px; }
-    pre { white-space: pre-wrap; word-break: break-word; font: 10.5px/1.45 var(--mono); background: #f6f8fa;
+    pre { white-space: pre-wrap; word-break: break-word; font: 10.5px/1.45 var(--mono); background: #f7f7f7;
           border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; margin: 12px 0; }
     .chart { border: 1px solid var(--line); border-radius: 6px; margin: 14px 0; break-inside: avoid; }
     .chart-tools, .mini { display: none !important; }
