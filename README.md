@@ -8,6 +8,17 @@ immediately. Anything that changes or deletes waits for your **Approve & Execute
 (Windows PowerShell 5.1), with local models on a CPU-only VM and on an NVIDIA Tesla T4.
 See [CHANGELOG.md](CHANGELOG.md) for what is included.
 
+## Getting it
+
+On GitHub, click **Code > Download ZIP** (or clone the repository), then follow the quick install below on
+the Windows machine that will run the app. It needs network access to your XProtect management server and an
+XProtect user with the rights for what you ask it to do.
+
+**Try it in a lab or test system first.** It is an experimental tool. Read-only questions run straight away,
+and every change waits for your approval, but always read a script before you approve it; the AI model can
+be wrong. Answers from small local models in particular need checking (see
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
+
 ## Quick install (recommended)
 
 1. Unzip the pack. Optional: right-click the zip > Properties > tick **Unblock** first.
