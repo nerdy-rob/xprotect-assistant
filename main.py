@@ -113,7 +113,12 @@ and the maximum size; for other new items, their required settings. Return an em
 explanation to ask the user for the missing values as a short numbered list of questions, each with a \
 suggested value they can accept (for example "Retention time? Suggest 7 days"). If a name the user gave does \
 not match exactly (a camera, a recording server), say the closest real name and ask them to confirm it.
-10. If the request is ambiguous or risky (for example "delete old cameras"), return an \
+10. In a script that changes more than one thing, look up everything it needs first (the exact camera, \
+recording server or storage, matched by name; names the user types may differ slightly, so match loosely and \
+print what matched) and stop with a clear message before any change if something is missing or matches more \
+than one item, so a change is never left half done. Change only the recording server the user named, or the \
+only one there is; never loop over every recording server unless the user asked for all of them.
+11. If the request is ambiguous or risky (for example "delete old cameras"), return an \
 empty powershell_code and use explanation to ask one clarifying question. If the user is \
 just asking a question that needs no script, answer in explanation with empty \
 powershell_code.
