@@ -464,7 +464,19 @@ async def call_local(messages: list[dict], system: str) -> dict:
                 think_off = None  # this server does not accept the thinking switch; stop sending it
                 resp = await client.chat.completions.create(**base, **kwargs)
         except Exception as e:
-            notes.append(f"{label}: error {str(e)[:120]}")
+            err = str(e)
+            low = err.lower()
+            # No point trying other formats when the server or the model is missing
+            if "not found" in low and "model" in low:
+                raise BadReply(
+                    f"The local model '{LOCAL_MODEL}' is not downloaded in Ollama. Run: ollama pull {LOCAL_MODEL} "
+                    "(about 3.5 GB of disk; it needs 8 GB of RAM to run well). Or set AI_PROVIDER to anthropic or "
+                    "openai in .env. Quick reports still work without a model.")
+            if any(k in low for k in ("connection error", "connect error", "connection refused", "actively refused")):
+                raise BadReply(
+                    f"Could not reach the local model server at {LOCAL_BASE_URL}. Start Ollama (or your local server), "
+                    "or set AI_PROVIDER to anthropic or openai in .env. Quick reports still work without a model.")
+            notes.append(f"{label}: error {err[:120]}")
             continue
         choice = resp.choices[0]
         msg = choice.message
@@ -1283,6 +1295,20 @@ def normalize_server(raw: str) -> str:
     return server
 
 
+def connect_hint(text: str, mode: str) -> str:
+    """A plain-English first sentence for the common connection failures."""
+    t = text.lower()
+    if "vmo61008" in t or "sufficient permissions" in t:
+        who = "This Windows account" if mode in {"windows", "profile"} else "That account"
+        return (f"{who} reached the server but is not in an XProtect role. Sign in with an account in the "
+                "Administrators role (choose 'Windows or Active Directory account'). Details: ")
+    if "vmo61002" in t or "invalid credentials" in t or "logon failure" in t or "unknown user name" in t:
+        return "The user name or password was not accepted. Details: "
+    if "could not be resolved" in t or "no such host" in t or "unable to connect" in t or "timed out" in t:
+        return "The management server could not be reached. Check the name and that the server is running. Details: "
+    return ""
+
+
 def profile_for(server: str) -> str:
     host = urlparse(server).hostname or "server"
     return "XProtectAssistant-" + re.sub(r"[^A-Za-z0-9.\-]", "-", host)[:40]
@@ -1359,6 +1385,7 @@ async def connect(req: ConnectRequest):
         text = (result["stderr"] or result["stdout"]).strip()
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()][:4]
         detail = " ".join(lines)[:600] or "Could not connect."
+        detail = connect_hint(text, req.mode) + detail
         if req.mode == "profile":
             detail += " (If this profile no longer exists, connect again with the server address.)"
         raise HTTPException(401, detail)
@@ -1394,4 +1421,4 @@ if __name__ == "__main__":
         print(f"Warning: {PROVIDER} is not configured. Copy .env.example to .env and fill it in.", file=sys.stderr)
     host, port = os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "8000"))
     print(f"XProtect Assistant: http://{host}:{port}")
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(app, host=host, port=port, use_colors=False)

@@ -346,9 +346,6 @@ if ($diskRows.Count) {
 # ---------------------------------------------------------------------------------------------
 
 STREAMS_PS = r"""
-$cams = @(Get-VmsCamera)
-if (-not $cams) { 'No enabled cameras found.'; return }
-
 function Norm([string]$v) {
     if (-not $v) { return $null }
     $v = $v.Trim()
@@ -358,40 +355,70 @@ function Norm([string]$v) {
     }
     return $v
 }
-
-# Stream setting names depend on the camera driver, so look for the likely keys
-function Find-Key($keys, [string]$exact, [string]$loose, [string]$skip = '^$') {
-    $k = @($keys | Where-Object { $_ -match $exact }) + @($keys | Where-Object { $_ -match $loose -and $_ -notmatch $skip })
-    return ($k | Select-Object -First 1)
+function First($o, [string[]]$names) {
+    # The report says "Unavailable" when the server is not getting video right now
+    foreach ($n in $names) { $v = Pick $o @($n); if ($v -and "$v".Trim() -and "$v".Trim() -ne 'Unavailable') { return "$v".Trim() } }
+    return $null
 }
 
-$rows = foreach ($cam in $cams) {
-    $streams = @()
-    try { $streams = @(Get-VmsCameraStream -Camera $cam -Enabled) } catch { }
-    $s = $streams | Where-Object { $_.Recorded } | Select-Object -First 1
-    $use = 'recorded'
-    if (-not $s) { $s = $streams | Where-Object { $_.LiveDefault } | Select-Object -First 1; $use = 'live' }
-    if (-not $s) { $s = $streams | Select-Object -First 1; $use = 'first' }
-    $res = $null; $fps = $null; $codec = $null
-    if ($s -and $s.Settings) {
-        $keys = @($s.Settings.Keys)
-        $rk = Find-Key $keys '^resolution$' 'resolution'
-        $fk = Find-Key $keys '^(fps|framerate|frame ?rate)$' 'fps|frame ?rate' 'mode|keyframe|between|interval'
-        $ck = Find-Key $keys '^codec$' 'codec|encoding'
-        if ($rk) { $res = [string]$s.Settings[$rk] }
-        if ($fk) { $fps = Norm ([string]$s.Settings[$fk]) }
-        if ($ck) { $codec = [string]$s.Settings[$ck] }
+# Main source: Get-VmsCameraReport. "Current" values are what the recording server is actually receiving
+# (every driver reports them); "Configured" values are only filled in by drivers that expose the setting.
+$report = @()
+try { $report = @(Get-VmsCameraReport) } catch { "Note: Get-VmsCameraReport failed ($($_.Exception.Message)); reading stream settings instead." }
+
+$rows = @()
+if ($report) {
+    $rows = foreach ($r in $report) {
+        $source = 'recorded'
+        $res = First $r @('CurrentRecordedResolution', 'ConfiguredRecordedResolution')
+        $fps = First $r @('CurrentRecordedFPS', 'ConfiguredRecordedFPS')
+        $codec = First $r @('CurrentRecordedCodec', 'ConfiguredRecordedCodec')
+        if (-not ($res -or $fps -or $codec)) {
+            $source = 'live'
+            $res = First $r @('CurrentLiveResolution', 'ConfiguredLiveResolution')
+            $fps = First $r @('CurrentLiveFPS', 'ConfiguredLiveFPS')
+            $codec = First $r @('CurrentLiveCodec', 'ConfiguredLiveCodec')
+        }
+        $cfg = First $r @('ConfiguredRecordedResolution', 'ConfiguredLiveResolution')
+        [pscustomobject][ordered]@{
+            Camera       = First $r @('Name')
+            Stream       = $source
+            Resolution   = $res
+            FPS          = Norm $fps
+            Codec        = $codec
+            'Set to'     = $(if ($cfg -and $cfg -ne $res) { $cfg } else { '' })
+        }
     }
-    [pscustomobject][ordered]@{
-        Camera     = $cam.Name
-        Stream     = $(if ($s) { "$($s.DisplayName) ($use)" } else { '(no stream)' })
-        Resolution = $res
-        FPS        = $fps
-        Codec      = $codec
+    "Cameras: $(@($rows).Count). Values are what each camera is actually sending (recorded stream, or live if not recording). 'Set to' shows the configured resolution where it differs."
+}
+else {
+    $cams = @(Get-VmsCamera)
+    if (-not $cams) { 'No enabled cameras found.'; return }
+    function Find-Key($keys, [string]$exact, [string]$loose, [string]$skip = '^$') {
+        $k = @($keys | Where-Object { $_ -match $exact }) + @($keys | Where-Object { $_ -match $loose -and $_ -notmatch $skip })
+        return ($k | Select-Object -First 1)
     }
+    $rows = foreach ($cam in $cams) {
+        $streams = @()
+        try { $streams = @(Get-VmsCameraStream -Camera $cam -Enabled) } catch { }
+        $st = $streams | Where-Object { $_.Recorded } | Select-Object -First 1
+        $use = 'recorded'
+        if (-not $st) { $st = $streams | Where-Object { $_.LiveDefault } | Select-Object -First 1; $use = 'live' }
+        $res = $null; $fps = $null; $codec = $null
+        if ($st -and $st.Settings) {
+            $keys = @($st.Settings.Keys)
+            $rk = Find-Key $keys '^resolution$' 'resolution'
+            $fk = Find-Key $keys '^(fps|framerate|frame ?rate)$' 'fps|frame ?rate' 'mode|keyframe|between|interval'
+            $ck = Find-Key $keys '^codec$' 'codec|encoding'
+            if ($rk) { $res = [string]$st.Settings[$rk] }
+            if ($fk) { $fps = Norm ([string]$st.Settings[$fk]) }
+            if ($ck) { $codec = [string]$st.Settings[$ck] }
+        }
+        [pscustomobject][ordered]@{ Camera = $cam.Name; Stream = $use; Resolution = $res; FPS = $fps; Codec = $codec }
+    }
+    "Cameras: $(@($rows).Count). Values are the configured stream settings (FPS and codec only where the driver exposes them)."
 }
 
-"Cameras: $(@($rows).Count). Each camera's recorded stream is used, or its default live stream if none is recorded."
 'Breakdown'
 Show-Table (@($rows) | Group-Object -Property Resolution, FPS | Sort-Object -Property Count -Descending | ForEach-Object {
     [pscustomobject][ordered]@{ Resolution = $_.Group[0].Resolution; FPS = $_.Group[0].FPS; Cameras = $_.Count }
@@ -473,8 +500,8 @@ REPORTS: dict[str, dict] = {
         "label": "Cameras by resolution and FPS",
         "script": STREAMS_PS,
         "timeout": 900,
-        "explanation": "Cameras grouped by the resolution and frame rate of the stream they record (or their "
-                       "default live stream).",
+        "explanation": "Cameras grouped by the resolution, frame rate and codec each camera is actually sending "
+                       "(recorded stream, or live if not recording), from Get-VmsCameraReport.",
     },
     "camera_models": {
         "label": "Cameras by brand and model",

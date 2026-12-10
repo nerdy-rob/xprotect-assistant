@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.2
+Fixes from the second lab (XProtect 2025 R2, MilestonePSTools 25.2.61, Windows Server 2019, 5 GB RAM). All five quick reports ran against the live system.
+- Cameras by resolution and FPS now uses Get-VmsCameraReport, so FPS and codec show what each camera actually sends. Stream settings only hold FPS and codec for some drivers, so 31 of 32 lab cameras showed "unknown". "Unavailable" values fall back to the configured setting.
+- Clear message when the local model is not downloaded or Ollama is not running, instead of advice about context length.
+- Connect errors start with a plain-English reason (for example: the account is not in an XProtect role).
+- Installer: notes before the slow MilestonePSTools and Python package steps; stops waiting for the Ollama installer once Ollama is in place (it can stay open), with a 15-minute limit on any installer.
+- The app window no longer prints raw colour codes on older Windows consoles.
+- Checked on the lab: storage MaxSize is in MB (1,024,000 = 1,000 GB) and RetainMinutes in minutes; storage has no used-space property, so the folder size is the right source; reading recorder disks remotely works.
+
 ## 1.11.1
 Installer fixes from the first real install (XT lab management server, Windows Server 2019, PowerShell 5.1):
 - Upgrades MilestonePSTools when commands the app needs are missing (the lab had 22.3.0, which has no Connect-Vms); the version check also showed "version :" because the inner script lost its quotes (now passed base64-encoded).

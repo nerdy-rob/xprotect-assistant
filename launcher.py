@@ -79,7 +79,7 @@ def main() -> int:
 
     print(f"XProtect Assistant {APP_VERSION} running at http://{host}:{port}  (close this window or press Ctrl+C to stop)")
     threading.Thread(target=wait_and_open, args=(host, port), daemon=True).start()
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    uvicorn.run(app, host=host, port=port, log_level="info", use_colors=False)  # old consoles print raw colour codes
     return 0
 
 

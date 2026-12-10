@@ -78,9 +78,24 @@ function Update-SessionPath {
 
 # Start an installer and wait for that process only. Start-Process -Wait also waits for every process the
 # installer starts, so it never returns when a setup launches its app at the end (Ollama does).
-function Invoke-Installer([string]$Path, [string[]]$Arguments) {
+# With -DoneCheck, stops waiting once the check has passed for
+# -GraceSeconds while the installer is still open (OllamaSetup can stay running after the files are in
+# place). The installer is left alone, not killed. Gives up after -TimeoutMinutes.
+function Invoke-Installer {
+    param([string]$Path, [string[]]$Arguments, [scriptblock]$DoneCheck, [int]$GraceSeconds = 45, [int]$TimeoutMinutes = 15)
     $p = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
-    $p.WaitForExit()
+    $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+    $doneSince = $null
+    while (-not $p.WaitForExit(5000)) {
+        If ($DoneCheck -and (& $DoneCheck)) {
+            If (-not $doneSince) { $doneSince = Get-Date }
+            ElseIf (((Get-Date) - $doneSince).TotalSeconds -ge $GraceSeconds) {
+                Note "Files are in place; not waiting for $(Split-Path $Path -Leaf) to close."
+                return 0
+            }
+        }
+        If ((Get-Date) -gt $deadline) { throw "$(Split-Path $Path -Leaf) did not finish within $TimeoutMinutes minutes." }
+    }
     return $p.ExitCode
 }
 
@@ -198,6 +213,7 @@ if ($have -and $m.Version -le $have.Version) { throw "MilestonePSTools $($have.V
 '@
         # FIX: pass the script base64-encoded. Windows PowerShell 5.1 strips the double quotes from a script
         # given to another powershell.exe with -Command, which broke the version check ("version :").
+        Note 'Checking the PowerShell Gallery. A first install downloads about 200 MB and can take 5-10 minutes.'
         $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($psScript))
         $out = Invoke-Native { & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded 2>&1 }
         $line = ($out | Where-Object { "$_" -match '^(FOUND|INSTALLED) ' } | Select-Object -Last 1)
@@ -233,7 +249,7 @@ Else {
         }
         Else {
             $installer = Get-VerifiedDownload -Url $OllamaUrl -FileName 'OllamaSetup.exe' -ExpectedSigner 'Ollama'
-            $code = Invoke-Installer $installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+            $code = Invoke-Installer -Path $installer -Arguments @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -DoneCheck { [bool](Find-Ollama) }
             If ($code -ne 0) { throw "Ollama installer exit code $code" }
             Update-SessionPath
             $ollama = Find-Ollama
@@ -311,6 +327,7 @@ Else {
             Invoke-Native { & $python -m venv (Join-Path $AppDir '.venv') }
             If ($LASTEXITCODE -ne 0) { throw 'Could not create .venv' }
         }
+        Note 'Installing Python packages (a few minutes on a first run)...'
         Invoke-Native { & $venvPy -m pip install --upgrade pip --quiet --disable-pip-version-check }
         Invoke-Native { & $venvPy -m pip install -r (Join-Path $AppDir 'requirements.txt') --quiet --disable-pip-version-check }
         If ($LASTEXITCODE -ne 0) { throw 'pip install -r requirements.txt failed' }
