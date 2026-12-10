@@ -1174,10 +1174,14 @@ ENABLE_PS = r"""
 $cam = Get-VmsCamera -Id $P.camera
 $want = ($P.state -eq 'Enable')
 "Camera '$($cam.Name)' is currently $(if ($cam.Enabled) { 'enabled' } else { 'disabled' })."
-if ([bool]$cam.Enabled -eq $want) { "Nothing to change."; return }
+if ([bool]$cam.Enabled -eq $want) { "Nothing to change$(if ([int]$P.undo -gt 0) { ', so nothing will be switched back either' })."; return }
 $cam | Set-VmsCamera -Enabled $want
 $after = Get-VmsCamera -Id $P.camera
 "Done: '$($after.Name)' is now $(if ($after.Enabled) { 'enabled' } else { 'disabled' })."
+# Tells the app to switch it back later (only read from this action, never from other scripts)
+if ([int]$P.undo -gt 0 -and [bool]$after.Enabled -eq $want) {
+    "XPA_UNDO|$($cam.Id)|$(if ($want) { 'Disable' } else { 'Enable' })|$([int]$P.undo)|$($cam.Name)"
+}
 """
 
 EVIDENCE_ADD_PS = r"""
@@ -1414,8 +1418,12 @@ REPORTS: dict[str, dict] = {
             {"name": "camera", "type": "camera_all", "label": "Camera", "required": True},
             {"name": "state", "type": "choice", "label": "Change to", "default": "Disable",
              "choices": [["Disable", "Disabled"], ["Enable", "Enabled"]]},
+            {"name": "undo", "type": "choice", "label": "Switch back after", "default": "0",
+             "choices": [["0", "Don't switch back"], ["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"],
+                         ["120", "2 hours"], ["240", "4 hours"], ["480", "8 hours"], ["1440", "24 hours"]]},
         ],
-        "explanation": "Enables or disables one camera, for example for a maintenance window.",
+        "explanation": "Enables or disables one camera, for example for a maintenance window. It can switch the "
+                       "camera back automatically after a set time.",
     },
     "evidence_add": {
         "label": "Add an evidence lock", "group": "Quick actions", "script": EVIDENCE_ADD_PS, "timeout": 120,

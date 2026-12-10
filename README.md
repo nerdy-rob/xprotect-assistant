@@ -128,9 +128,16 @@ Quick actions:
 |---|---|---|
 | Live snapshot wall | No (read-only) | Live images from up to 12 cameras, optionally one recording server |
 | Check recordings on a camera | No (read-only) | Coverage for a period, every recording sequence and the gaps |
-| Enable or disable a camera | Yes | For maintenance windows |
+| Enable or disable a camera | Yes | For maintenance windows. Optionally switches the camera back after 15 minutes to 24 hours (see below) |
 | Add an evidence lock | Yes | Protects one camera's footage for a period, kept 7 days to 1 year |
 | Remove an evidence lock | Yes | The footage then follows normal retention |
+
+**Switching a camera back automatically.** The enable/disable action has a "Switch back after" choice.
+Approving the change also approves switching it back. The app does the undo itself (no Windows scheduled
+task, so no administrator rights), keeps it in `scheduled_undo.json` so it survives a restart, and runs an
+undo that fell due while it was closed as soon as it starts again. A bar under the header shows each
+pending undo with **Do it now** and **Cancel**, and the result for an hour afterwards. Nothing is switched
+back if the change itself did not happen (for example, the camera was already in that state).
 
 Reports with inputs open a short form first; recording servers, cameras, hardware and evidence locks are
 picked from lists read from XProtect, so there is nothing to type. Every input is checked by the app

@@ -4,3 +4,4 @@ build/
 dist/
 *.spec
 install.log
+scheduled_undo.json

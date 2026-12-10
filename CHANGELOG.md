@@ -8,8 +8,8 @@ licences, who has access (roles), basic users, hardware password check (shared, 
 default passwords, never shown), rules, and configuration backup (one zip of rules, roles, view groups,
 hardware without passwords, storage, camera report and basic users).
 
-**Quick actions**: live snapshot wall and recording check (read-only); enable or disable a camera, add or
-remove an evidence lock (wait for Approve & Execute). Tested on the lab: disable and re-enable a camera,
+**Quick actions**: live snapshot wall and recording check (read-only); enable or disable a camera (optionally
+switched back automatically after 15 minutes to 24 hours), add or remove an evidence lock (wait for Approve & Execute). Tested on the lab: disable and re-enable a camera,
 add and remove an evidence lock.
 
 **Inputs**: reports and actions with inputs open a short form; recording servers, cameras, hardware and

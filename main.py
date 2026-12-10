@@ -994,6 +994,117 @@ def prune_choices() -> None:
 # Quick reports (reports.py): fixed read-only scripts that skip the model
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Scheduled undo for "Enable or disable a camera": switch the camera back after a set time.
+# Kept in scheduled_undo.json next to the app so it survives a restart; an undo that falls due while the
+# app is closed runs when it next starts. It uses the connection profile the change was made with.
+# --------------------------------------------------------------------------
+UNDO_FILE = APP_DIR / "scheduled_undo.json"
+UNDO_MARK_RE = re.compile(r"^XPA_UNDO\|([0-9a-fA-F-]{36})\|(Enable|Disable)\|(\d{1,5})\|(.*)$", re.M)
+UNDO: dict = {"pending": [], "done": []}
+UNDO_LOCK = asyncio.Lock()
+
+
+def undo_label(minutes: int) -> str:
+    return f"{minutes // 60} hour{'s' if minutes >= 120 else ''}" if minutes % 60 == 0 and minutes >= 60 else f"{minutes} minutes"
+
+
+def _undo_load() -> None:
+    data = _load_json(UNDO_FILE) or {}
+    UNDO["pending"] = [p for p in data.get("pending", []) if isinstance(p, dict) and GUID_RE.match(str(p.get("camera", "")))
+                       and p.get("state") in ("Enable", "Disable") and PROFILE_RE.match(str(p.get("profile", "")))]
+    UNDO["done"] = [d for d in data.get("done", []) if isinstance(d, dict)][-20:]
+
+
+def _undo_save() -> None:
+    try:
+        tmp = UNDO_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(UNDO, indent=1), encoding="utf-8")
+        os.replace(tmp, UNDO_FILE)
+    except OSError:
+        pass
+
+
+def take_undo_markers(stdout: str, profile: str) -> str:
+    """Turns XPA_UNDO lines from the enable/disable action into scheduled undos, and a readable line."""
+    def repl(m: re.Match) -> str:
+        minutes = max(1, min(int(m.group(3)), 7 * 24 * 60))
+        due = time.time() + minutes * 60
+        name = m.group(4).strip()[:120]
+        UNDO["pending"].append({"id": uuid.uuid4().hex, "camera": m.group(1), "state": m.group(2), "name": name,
+                                "due": due, "profile": profile, "created": time.time()})
+        _undo_save()
+        back = "enabled" if m.group(2) == "Enable" else "disabled"
+        return (f"Scheduled: '{name}' will be switched back to {back} at "
+                f"{datetime.fromtimestamp(due).strftime('%H:%M on %a %d %b')} ({undo_label(minutes)} from now).")
+    return UNDO_MARK_RE.sub(repl, stdout)
+
+
+def run_undo(entry: dict) -> dict:
+    """Runs one scheduled undo with the enable/disable script and records the outcome."""
+    preamble = f"Import-Module MilestonePSTools; Connect-Vms -Name '{entry['profile']}' -AcceptEula | Out-Null;"
+    p_line = f"$P = @{{ camera = '{entry['camera']}'; state = '{entry['state']}'; undo = '0' }}"
+    code = preamble + "\n" + p_line + "\n" + COMMON_PS.strip() + "\n" + REPORTS["enable_camera"]["script"].strip()
+    r = run_powershell(code, timeout=180)
+    ok = r.get("exit_code") == 0 and not r.get("timed_out") and "Done:" in (r.get("stdout") or "") or \
+        "Nothing to change" in (r.get("stdout") or "")
+    lines = [ln for ln in (r.get("stdout") or "").splitlines() if ln.startswith(("Done:", "Nothing"))]
+    msg = lines[-1] if lines else ((r.get("stderr") or "").strip().splitlines() or ["No result."])[0][:300]
+    return {**entry, "ran": time.time(), "ok": bool(ok), "message": msg}
+
+
+async def undo_loop() -> None:
+    _undo_load()
+    while True:
+        try:
+            due = [e for e in UNDO["pending"] if e["due"] <= time.time()]
+            for e in due:
+                async with UNDO_LOCK:
+                    if e not in UNDO["pending"]:
+                        continue   # cancelled or already run meanwhile
+                    UNDO["pending"].remove(e)
+                    _undo_save()
+                done = await asyncio.to_thread(run_undo, e)
+                UNDO["done"] = (UNDO["done"] + [done])[-20:]
+                _undo_save()
+                OPTION_CACHE.clear()
+        except Exception:
+            pass
+        await asyncio.sleep(15)
+
+
+@app.on_event("startup")
+async def _start_undo() -> None:
+    asyncio.create_task(undo_loop())
+
+
+@app.get("/api/undo")
+async def list_undo():
+    now = time.time()
+    return {"now": now,
+            "pending": sorted(UNDO["pending"], key=lambda e: e["due"]),
+            "recent": [d for d in UNDO["done"] if now - d.get("ran", 0) < 3600]}
+
+
+@app.post("/api/undo/{uid}/{what}")
+async def change_undo(uid: str, what: str):
+    if what not in ("cancel", "now") or not re.fullmatch(r"[0-9a-f]{32}", uid):
+        raise HTTPException(404, "Not found.")
+    async with UNDO_LOCK:
+        entry = next((e for e in UNDO["pending"] if e["id"] == uid), None)
+        if not entry:
+            raise HTTPException(404, "That scheduled undo has already run or was cancelled.")
+        UNDO["pending"].remove(entry)
+        _undo_save()
+    if what == "cancel":
+        return {"cancelled": True}
+    done = await asyncio.to_thread(run_undo, entry)
+    UNDO["done"] = (UNDO["done"] + [done])[-20:]
+    _undo_save()
+    OPTION_CACHE.clear()
+    return done
+
+
 GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 EVIDENCE_ID_RE = re.compile(r"^[A-Za-z0-9{}\-_.:]{1,80}$")
 
@@ -1089,9 +1200,16 @@ def run_report(report_id: str, raw: dict | None = None) -> dict:
         # Quick actions that change XProtect wait for Approve & Execute, like any other change.
         prune_pending()
         approval_id = uuid.uuid4().hex
-        PENDING[approval_id] = {"code": code, "ts": time.time(), "timeout": max(SCRIPT_TIMEOUT, rep["timeout"])}
+        PENDING[approval_id] = {"code": code, "ts": time.time(), "timeout": max(SCRIPT_TIMEOUT, rep["timeout"]),
+                                "report": report_id, "profile": CONN["profile"]}
+        note = ""
+        undo_min = int((raw or {}).get("undo") or 0) if report_id == "enable_camera" else 0
+        if undo_min:
+            back = "enabled" if (raw or {}).get("state") == "Disable" else "disabled"
+            note = (f" Approving also schedules switching it back to {back} {undo_label(undo_min)} after the change. "
+                    "The app does that itself: if it is closed at that time, it happens when the app next starts.")
         return {**base, "explanation": rep["explanation"] + " This changes XProtect: check the details, then "
-                "click Approve & Execute.", "requires_approval": True, "approval_id": approval_id, "result": None}
+                "click Approve & Execute." + note, "requires_approval": True, "approval_id": approval_id, "result": None}
     result = run_powershell(code, timeout=max(SCRIPT_TIMEOUT, rep["timeout"]))
     result["stdout"] = strip_module_warnings(result.get("stdout") or "")
     ok = result.get("exit_code") == 0 and not result.get("timed_out")
@@ -1499,6 +1617,8 @@ async def execute(req: ExecuteRequest):
         raise HTTPException(404, "This approval expired or was already used. Ask again to get a fresh script.")
     result = await asyncio.to_thread(run_powershell, item["code"], None, None, item.get("timeout"))
     OPTION_CACHE.clear()   # an approved change can rename, enable or remove items in the pick-lists
+    if item.get("report") == "enable_camera":
+        result["stdout"] = take_undo_markers(result.get("stdout") or "", item.get("profile") or CONN["profile"])
     return result
 
 

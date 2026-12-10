@@ -230,6 +230,15 @@
   .glance .g-item { cursor: pointer; } .glance .g-item:hover { color: var(--text); }
   .glance .g-age { margin-left: auto; }
 
+  /* scheduled undo bar */
+  .undo-bar { padding: 6px 24px; font-size: 13px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+  .undo-bar div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0; }
+  .undo-bar .u-wait { color: var(--change); }
+  .undo-bar .u-ok { color: var(--read); } .undo-bar .u-bad { color: var(--error); }
+  .undo-bar button { font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 1px solid var(--line);
+                     border-radius: 4px; padding: 1px 8px; cursor: pointer; }
+  .undo-bar button:hover { color: var(--text); border-color: var(--muted); }
+
   /* all reports window */
   #repDlg { width: min(720px, 94vw); }
   .rep-group { margin: 0 0 16px; }
@@ -264,6 +273,7 @@
 </header>
 
 <div class="glance" id="glance" hidden></div>
+<div class="undo-bar" id="undoBar" hidden></div>
 <main id="scroller"><div id="chat"></div></main>
 
 <footer>
@@ -532,8 +542,40 @@ async function loadGlance() {
   glanceEl.append(btn);
 }
 function startGlance() {
-  loadGlance();
-  if (!glanceTimer) glanceTimer = setInterval(loadGlance, 30000);
+  loadGlance(); loadUndo();
+  if (!glanceTimer) glanceTimer = setInterval(() => { loadGlance(); loadUndo(); }, 30000);
+}
+
+// ---- scheduled undo (enable/disable a camera, switched back after a set time)
+const undoBar = document.getElementById('undoBar');
+function hhmm(ts) { return new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+async function loadUndo() {
+  let u;
+  try { u = await fetch('/api/undo').then(r => r.json()); } catch { return; }
+  undoBar.textContent = '';
+  const back = st => st === 'Enable' ? 'enabled' : 'disabled';
+  (u.pending || []).forEach(e => {
+    const row = el('div');
+    const mins = Math.max(0, Math.round((e.due - u.now) / 60));
+    row.append(el('span', 'u-wait', `Scheduled: '${e.name}' goes back to ${back(e.state)} at ${hhmm(e.due)} (in ${mins} min)`));
+    const now = el('button', null, 'Do it now'), cancel = el('button', null, 'Cancel');
+    now.type = cancel.type = 'button';
+    now.title = `Switch '${e.name}' back to ${back(e.state)} now`;
+    cancel.title = `Keep '${e.name}' as it is; nothing will be switched back`;
+    now.onclick = async () => { now.disabled = cancel.disabled = true; now.textContent = 'Working…';
+      await fetch(`/api/undo/${e.id}/now`, { method: 'POST' }); loadUndo(); };
+    cancel.onclick = async () => { now.disabled = cancel.disabled = true;
+      await fetch(`/api/undo/${e.id}/cancel`, { method: 'POST' }); loadUndo(); };
+    row.append(now, cancel);
+    undoBar.append(row);
+  });
+  (u.recent || []).forEach(d => {
+    const row = el('div');
+    row.append(el('span', d.ok ? 'u-ok' : 'u-bad',
+      d.ok ? `Switched back at ${hhmm(d.ran)}: ${d.message}` : `Could not switch '${d.name}' back at ${hhmm(d.ran)}: ${d.message}`));
+    undoBar.append(row);
+  });
+  undoBar.hidden = !undoBar.childElementCount;
 }
 
 async function init() {
@@ -860,6 +902,7 @@ function renderBot(data) {
           if (!res.ok) throw new Error(body.detail || res.statusText);
           actions.remove();
           slot.append(outputBlock(body, data.explanation));
+          if (data.report === 'enable_camera') loadUndo();
           entry.content = historyText(data, body);
         } catch (e) {
           approve.textContent = 'Approve & Execute';
