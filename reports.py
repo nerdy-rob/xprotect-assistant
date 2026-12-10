@@ -1202,6 +1202,61 @@ Remove-EvidenceLock -EvidenceLockIds @($P.lock) -Force -Confirm:$false
 'Done: the evidence lock was removed.'
 """
 
+SC_VIEWS_PS = r"""
+# Every view group and view this user can see, with what is in each tile. Read-only.
+$filter = "$($P.name)".Trim()
+$showXml = ($P.xml -eq 'yes')
+$rows = New-Object System.Collections.Generic.List[object]
+$xmlOut = New-Object System.Collections.Generic.List[string]
+
+function Get-TileInfo([string]$xml) {
+    $kind = '(empty)'; $detail = ''
+    if (-not $xml) { return @{ Kind = $kind; Detail = $detail } }
+    try { $vi = ([xml]$xml).viewitem } catch { return @{ Kind = '(unreadable)'; Detail = '' } }
+    $type = "$($vi.type)"
+    $short = (($type -split ',')[0] -split '\.')[-1]
+    $props = @{}
+    foreach ($pr in @($vi.properties.property)) { if ($pr -and $pr.name) { $props["$($pr.name)"] = "$($pr.value)" } }
+    switch -Wildcard ($short) {
+        'CameraViewItem' { $kind = 'Camera' }
+        'HtmlViewItem'   { $kind = 'Web page (built-in)'; $detail = "$($vi.iteminfo.url)" }
+        default {
+            $kind = if ($short) { $short } else { '(unknown)' }
+            # Plugin tiles keep their settings as properties; show an address if there is one
+            $url = Pick ([pscustomobject]$props) @('Url', 'URL', 'url')
+            if ($url) { $detail = "$url" }
+        }
+    }
+    return @{ Kind = $kind; Detail = $detail }
+}
+
+function Read-Group($group, [string]$path) {
+    foreach ($view in @(Get-VmsView -ViewGroup $group)) {
+        $name = "$($view.DisplayName)"
+        if ($filter -and $name -notlike "*$filter*" -and $path -notlike "*$filter*") { continue }
+        $items = @($view.ViewItemChildItems)
+        $i = 0
+        foreach ($item in $items) {
+            $i++
+            $info = Get-TileInfo "$($item.ViewItemDefinitionXml)"
+            $rows.Add([pscustomobject]@{ 'View group' = $path; View = $name; Tile = "$i of $($items.Count)"; Content = $info.Kind; Detail = $info.Detail })
+            if ($showXml) { $xmlOut.Add("--- $path > $name, tile $i ---"); $xmlOut.Add("$($item.ViewItemDefinitionXml)") }
+        }
+        if (-not $items.Count) { $rows.Add([pscustomobject]@{ 'View group' = $path; View = $name; Tile = '0'; Content = '(no tiles)'; Detail = '' }) }
+    }
+    foreach ($child in @(Get-VmsViewGroup -Parent $group)) { Read-Group $child "$path > $($child.DisplayName)" }
+}
+
+foreach ($top in @(Get-VmsViewGroup)) { Read-Group $top "$($top.DisplayName)" }
+
+if (-not $rows.Count) { if ($filter) { "No views match '$filter'." } else { 'No views found.' }; return }
+"Views: $(@($rows | Select-Object -Property 'View group', View -Unique).Count). Tiles: $(@($rows | Where-Object { $_.Content -ne '(no tiles)' }).Count)."
+''
+Show-Table ($rows | Sort-Object 'View group', View) -Csv 'smart-client-views'
+Save-Chart (New-CountChart 'Tiles by content' 'tiles' @($rows | Where-Object { $_.Content -ne '(no tiles)' } | ForEach-Object { $_.Content })) '1-content'
+if ($showXml) { ''; 'Tile definitions (XML as stored on the server):'; $xmlOut }
+"""
+
 SC_VIEW_PS = r"""
 $url = "$($P.url)".Trim()
 if ($url -notmatch '^https?://[^\s"<>]+$') { 'The page address must start with http:// or https:// and have no spaces. Nothing was changed.'; return }
@@ -1462,6 +1517,17 @@ REPORTS: dict[str, dict] = {
         ],
         "explanation": "Enables or disables one camera, for example for a maintenance window. It can switch the "
                        "camera back automatically after a set time.",
+    },
+    "sc_views": {
+        "label": "Smart Client views", "group": "Configuration", "script": SC_VIEWS_PS, "timeout": 300,
+        "params": [
+            {"name": "name", "type": "text", "label": "View or group name contains", "max": 60, "required": False,
+             "placeholder": "for example XProtect Assistant"},
+            {"name": "xml", "type": "choice", "label": "Show tile definitions (XML)", "default": "no",
+             "choices": [["no", "No"], ["yes", "Yes"]]},
+        ],
+        "explanation": "Every view group and view you can see, with what each tile shows (camera, web page or a "
+                       "plugin such as Web Viewer). Optionally prints each tile's definition as stored on the server.",
     },
     "sc_view": {
         "label": "Add the assistant to Smart Client", "group": "Quick actions", "pinned": True,
