@@ -485,6 +485,7 @@ def _ollama_chat(root: str, body: dict) -> tuple[str, str]:
 
 
 AUTO_MODELS = ("qwen3.5:4b", "qwen3.5:2b")  # the two models install.ps1 picks between
+LOCAL_MODEL_ACTIVE = LOCAL_MODEL  # switches to the other installer model if only that one is downloaded
 
 
 def _ollama_installed_alternative(root: str, wanted: str) -> str | None:
@@ -500,10 +501,11 @@ def _ollama_installed_alternative(root: str, wanted: str) -> str | None:
 
 
 async def call_ollama(messages: list[dict], system: str, root: str) -> dict:
+    global LOCAL_MODEL_ACTIVE
     import socket
     import urllib.error
 
-    body = {"model": LOCAL_MODEL, "stream": True, "keep_alive": "30m",
+    body = {"model": LOCAL_MODEL_ACTIVE, "stream": True, "keep_alive": "30m",
             "messages": [{"role": "system", "content": system}] + messages,
             "options": {"temperature": 0.1, "num_predict": LOCAL_MAX_TOKENS}}
     if LOCAL_THINK in ("off", "false", "0", "no"):
@@ -543,10 +545,13 @@ async def call_ollama(messages: list[dict], system: str, root: str) -> dict:
                 other = await asyncio.to_thread(_ollama_installed_alternative, root, b["model"])
                 if other:  # .env names one of the installer's models but only the other one is downloaded
                     print(f"[local] {b['model']} is not downloaded; using {other}")
+                    LOCAL_MODEL_ACTIVE = other
                     body["model"] = other
                     b["model"] = other
                     try:
                         text, reason = await asyncio.to_thread(_ollama_chat, root, b)
+                        print(f"[local] ollama {label}: done_reason={reason} reply_chars={len(text)} "
+                              f"seconds={time.time() - started:.0f}")
                         if text:
                             return parse_json_loose(text)
                     except Exception as e2:
@@ -609,18 +614,6 @@ async def call_local(messages: list[dict], system: str) -> dict:
             low = err.lower()
             # No point trying other formats when the server or the model is missing
             if "not found" in low and "model" in low:
-                other = await asyncio.to_thread(_ollama_installed_alternative, root, b["model"])
-                if other:  # .env names one of the installer's models but only the other one is downloaded
-                    print(f"[local] {b['model']} is not downloaded; using {other}")
-                    body["model"] = other
-                    b["model"] = other
-                    try:
-                        text, reason = await asyncio.to_thread(_ollama_chat, root, b)
-                        if text:
-                            return parse_json_loose(text)
-                    except Exception as e2:
-                        notes.append(f"{other}: error {str(e2)[:120]}")
-                    continue
                 raise BadReply(
                     f"The local model '{LOCAL_MODEL}' is not downloaded in Ollama. Run install.bat again (it picks "
                     "qwen3.5:4b with 8 GB of RAM or more, qwen3.5:2b with 4 to 8 GB) or run: ollama pull "
@@ -1026,7 +1019,7 @@ async def status():
     return {
         "version": APP_VERSION,
         "provider": PROVIDER,
-        "model": {"anthropic": ANTHROPIC_MODEL, "openai": OPENAI_MODEL, "local": LOCAL_MODEL or "(set LOCAL_MODEL)"}[PROVIDER],
+        "model": {"anthropic": ANTHROPIC_MODEL, "openai": OPENAI_MODEL, "local": LOCAL_MODEL_ACTIVE or "(set LOCAL_MODEL)"}[PROVIDER],
         "api_key_set": key_configured(),
         "powershell": find_powershell(),
         "commands": len(COMMANDS),
