@@ -240,7 +240,11 @@ Things that matter with local models:
   to 32B-class instruct or coder model, or larger, for reliable scripts. The command index check and the
   approval safeguards still apply, but they only catch problems; they do not make a weak model good.
 - **Privacy.** With a local model, requests, script output and history never leave your network.
-- **Speed.** Raise `LOCAL_TIMEOUT` if long responses time out on CPU.
+- **Speed.** Without a graphics card the model runs on the CPU. On the 4-core, 5 GB lab VM, `qwen3.5:2b`
+  took several minutes for one answer, most of it reading the prompt. The app talks to Ollama through its
+  own API (so "thinking" is really switched off), streams the answer, keeps the model loaded for 30 minutes,
+  and sends small models a shorter prompt (`LOCAL_PROMPT=compact`). `LOCAL_TIMEOUT` (default 600, minimum
+  300) is how long to wait for the model to start or keep writing. Quick reports never need the model.
 
 ## Snapshots and images
 

@@ -44,7 +44,10 @@ ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
 LOCAL_BASE_URL = os.getenv("LOCAL_BASE_URL", "http://localhost:11434/v1").strip()  # Ollama default
 LOCAL_MODEL = os.getenv("LOCAL_MODEL", "").strip()
-LOCAL_TIMEOUT = float(os.getenv("LOCAL_TIMEOUT", "180"))
+# Seconds to wait for the local model to say something (the first words or the next ones). Models on a
+# CPU-only machine read a long request slowly before they start writing, so allow plenty.
+LOCAL_TIMEOUT = max(float(os.getenv("LOCAL_TIMEOUT", "600") or 600), 300.0)
+LOCAL_PROMPT = os.getenv("LOCAL_PROMPT", "compact").strip().lower()  # compact: shorter prompt for small local models
 LOCAL_THINK = os.getenv("LOCAL_THINK", "off").strip().lower()  # off: ask the server to skip reasoning
 LOCAL_MAX_TOKENS = int(os.getenv("LOCAL_MAX_TOKENS", "4096") or 4096)
 CONNECT_TIMEOUT = int(os.getenv("CONNECT_TIMEOUT", "45"))
@@ -348,21 +351,22 @@ def build_system_prompt(user_text: str, target: dict | None = None) -> str:
             "profile the script changed.")
     if COMMANDS:
         parts.append("COMMAND INDEX (MilestonePSTools; each line is Verb-Noun combinations):\n" + COMMAND_INDEX_TEXT)
+    compact = PROVIDER == "local" and LOCAL_PROMPT == "compact"  # small models on CPUs read slowly
     chunks = []
-    for name in relevant_commands(user_text):
+    for name in relevant_commands(user_text, limit=4 if compact else 6):
         d = DOCS.get(name)
         if not d:
             continue
         c = [f"### {name}", d.get("synopsis", "")]
         if d.get("syntax"):
             # every parameter set, not just the first (Get-Snapshot has separate live and playback forms)
-            c.append("Syntax:\n" + "\n".join(d["syntax"][:4])[:1500])
-        for ex in d.get("examples", [])[:2]:
+            c.append("Syntax:\n" + "\n".join(d["syntax"][:2 if compact else 4])[:800 if compact else 1500])
+        for ex in d.get("examples", [])[:1 if compact else 2]:
             c.append("Example:\n" + ex["code"] + ("\n# " + ex["description"].replace("\n", " ")[:200] if ex.get("description") else ""))
         chunks.append("\n".join(x for x in c if x))
     if chunks:
         parts.append("RELEVANT COMMAND DOCS:\n\n" + "\n\n".join(chunks))
-    refs = relevant_references(user_text)
+    refs = relevant_references(user_text, limit=1 if compact else 2)
     if refs:
         parts.append("TRUSTED WORKED EXAMPLES from this user's environment. Adapt them, keep the connection preamble, "
                      "do not copy placeholder paths or names, and ask for real ones. Never use Read-Host, pause or "
@@ -437,12 +441,144 @@ async def call_openai(messages: list[dict], system: str) -> dict:
     return parse_json_loose(resp.choices[0].message.content or "")
 
 
+def ollama_root() -> str | None:
+    """Root URL of an Ollama server (its native API honours think=false), or None for other servers."""
+    u = urlparse(LOCAL_BASE_URL)
+    if os.getenv("LOCAL_API", "").strip().lower() == "openai":
+        return None
+    if u.port == 11434 or os.getenv("LOCAL_API", "").strip().lower() == "ollama":
+        return f"{u.scheme}://{u.netloc}"
+    return None
+
+
+def _ollama_chat(root: str, body: dict) -> tuple[str, str]:
+    """POST /api/chat with streaming. The timeout is per read, so a slow CPU that keeps writing is fine.
+    Returns (content, done_reason)."""
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(f"{root}/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    parts: list[str] = []
+    reason = ""
+    try:
+        with urllib.request.urlopen(req, timeout=LOCAL_TIMEOUT) as resp:
+            for line in resp:
+                line = line.strip()
+                if not line:
+                    continue
+                chunk = json.loads(line)
+                if chunk.get("error"):
+                    raise RuntimeError(chunk["error"])
+                parts.append((chunk.get("message") or {}).get("content") or "")
+                if chunk.get("done"):
+                    reason = chunk.get("done_reason") or "stop"
+                    break
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")
+        try:
+            detail = json.loads(detail).get("error", detail)
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {e.code}: {detail}") from None
+    return "".join(parts).strip(), reason
+
+
+AUTO_MODELS = ("qwen3.5:4b", "qwen3.5:2b")  # the two models install.ps1 picks between
+
+
+def _ollama_installed_alternative(root: str, wanted: str) -> str | None:
+    if wanted not in AUTO_MODELS:
+        return None
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{root}/api/tags", timeout=10) as r:
+            names = {m.get("name") for m in json.loads(r.read()).get("models", [])}
+    except Exception:
+        return None
+    return next((m for m in AUTO_MODELS if m != wanted and m in names), None)
+
+
+async def call_ollama(messages: list[dict], system: str, root: str) -> dict:
+    import socket
+    import urllib.error
+
+    body = {"model": LOCAL_MODEL, "stream": True, "keep_alive": "30m",
+            "messages": [{"role": "system", "content": system}] + messages,
+            "options": {"temperature": 0.1, "num_predict": LOCAL_MAX_TOKENS}}
+    if LOCAL_THINK in ("off", "false", "0", "no"):
+        body["think"] = False
+    notes: list[str] = []
+    started = time.time()
+    for fmt in (RESPONSE_SCHEMA, "json", None):
+        label = "schema" if isinstance(fmt, dict) else (fmt or "no format")
+        b = dict(body)
+        if fmt is not None:
+            b["format"] = fmt
+        try:
+            try:
+                text, reason = await asyncio.to_thread(_ollama_chat, root, b)
+            except RuntimeError as e:
+                if "think" in str(e).lower() and "think" in b:  # model without a thinking switch
+                    body.pop("think", None)
+                    b.pop("think", None)
+                    text, reason = await asyncio.to_thread(_ollama_chat, root, b)
+                else:
+                    raise
+        except (socket.timeout, TimeoutError):
+            raise BadReply(
+                f"The local model ({LOCAL_MODEL}) did not answer within {int(LOCAL_TIMEOUT)} seconds. On a computer "
+                "without a graphics card the first answer after a start can take several minutes. Try again, raise "
+                "LOCAL_TIMEOUT in .env, or use a smaller model. Quick reports still work without a model.")
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, (socket.timeout, TimeoutError)):
+                raise BadReply(f"Ollama at {root} did not respond within {int(LOCAL_TIMEOUT)} seconds. Is it busy "
+                               "or still starting? Try again in a minute.")
+            raise BadReply(
+                f"Could not reach Ollama at {root} ({e.reason}). Start Ollama, or set AI_PROVIDER to anthropic or "
+                "openai in .env. Quick reports still work without a model.")
+        except RuntimeError as e:
+            low = str(e).lower()
+            if "not found" in low and "model" in low:
+                other = await asyncio.to_thread(_ollama_installed_alternative, root, b["model"])
+                if other:  # .env names one of the installer's models but only the other one is downloaded
+                    print(f"[local] {b['model']} is not downloaded; using {other}")
+                    body["model"] = other
+                    b["model"] = other
+                    try:
+                        text, reason = await asyncio.to_thread(_ollama_chat, root, b)
+                        if text:
+                            return parse_json_loose(text)
+                    except Exception as e2:
+                        notes.append(f"{other}: error {str(e2)[:120]}")
+                    continue
+                raise BadReply(
+                    f"The local model '{LOCAL_MODEL}' is not downloaded in Ollama. Run install.bat again (it picks "
+                    "qwen3.5:4b with 8 GB of RAM or more, qwen3.5:2b with 4 to 8 GB) or run: ollama pull "
+                    f"{LOCAL_MODEL}. Or set AI_PROVIDER to anthropic or openai in .env. Quick reports still work "
+                    "without a model.")
+            notes.append(f"{label}: error {str(e)[:120]}")
+            continue
+        print(f"[local] ollama {label}: done_reason={reason} reply_chars={len(text)} "
+              f"seconds={time.time() - started:.0f}")
+        if text:
+            return parse_json_loose(text)
+        notes.append(f"{label}: empty reply ({reason})")
+    raise BadReply(
+        f"The local model ({LOCAL_MODEL}) returned an empty reply in every mode. Tried: " + "; ".join(notes) +
+        ". If the model is a reasoning or 'thinking' model, set LOCAL_MAX_TOKENS higher in .env (try 8192) "
+        "or use a plain instruct or coder model.")
+
+
 async def call_local(messages: list[dict], system: str) -> dict:
+    root = ollama_root()
+    if root:
+        return await call_ollama(messages, system, root)
     """Any OpenAI-compatible local server: Ollama, LM Studio, llama.cpp server, vLLM."""
     from openai import AsyncOpenAI
 
     client = AsyncOpenAI(base_url=LOCAL_BASE_URL, api_key=os.getenv("LOCAL_API_KEY", "").strip() or "not-needed",
-                         timeout=LOCAL_TIMEOUT)
+                         timeout=LOCAL_TIMEOUT, max_retries=0)
     kwargs = {"model": LOCAL_MODEL, "temperature": 0.1, "max_tokens": LOCAL_MAX_TOKENS,
               "messages": [{"role": "system", "content": system}] + messages}
     est_tokens = (len(system) + sum(len(m["content"]) for m in messages)) // 4
@@ -473,6 +609,18 @@ async def call_local(messages: list[dict], system: str) -> dict:
             low = err.lower()
             # No point trying other formats when the server or the model is missing
             if "not found" in low and "model" in low:
+                other = await asyncio.to_thread(_ollama_installed_alternative, root, b["model"])
+                if other:  # .env names one of the installer's models but only the other one is downloaded
+                    print(f"[local] {b['model']} is not downloaded; using {other}")
+                    body["model"] = other
+                    b["model"] = other
+                    try:
+                        text, reason = await asyncio.to_thread(_ollama_chat, root, b)
+                        if text:
+                            return parse_json_loose(text)
+                    except Exception as e2:
+                        notes.append(f"{other}: error {str(e2)[:120]}")
+                    continue
                 raise BadReply(
                     f"The local model '{LOCAL_MODEL}' is not downloaded in Ollama. Run install.bat again (it picks "
                     "qwen3.5:4b with 8 GB of RAM or more, qwen3.5:2b with 4 to 8 GB) or run: ollama pull "

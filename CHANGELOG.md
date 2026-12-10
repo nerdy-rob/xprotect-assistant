@@ -27,6 +27,11 @@ when Windows requires them; the task runs as you, not elevated).
 **App icon**: a camera lens in a chat bubble, in the Milestone palette (`static/icon.svg`, `static/icon.ico`), used for
 the desktop shortcut, the browser tab, the page header and the built .exe.
 
+**Local models on CPU**: Ollama is called through its own API, so "thinking" is switched off for
+models that support it; the answer is streamed, the wait (`LOCAL_TIMEOUT`, default 600 s) only runs out if
+the model goes quiet, the model stays loaded for 30 minutes, and the request is not silently retried 3 times
+on a timeout. Small local models get a shorter prompt (`LOCAL_PROMPT=compact`, about 20% fewer tokens).
+
 **Model by memory**: the installer picks `qwen3.5:4b` with 8 GB of RAM or more and `qwen3.5:2b` with 4 to 8 GB
 (it used to skip the model below 8 GB). `-Model` still chooses one; a model you set in .env yourself is kept.
 
