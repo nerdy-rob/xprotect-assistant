@@ -260,6 +260,35 @@ def strip_literals(code: str, blank_double: bool = False) -> str:
     return "".join(out)
 
 
+OUT_WRITERS = {"export-csv", "set-content", "out-file", "add-content", "export-clixml"}
+OUT_DIR_VAR_RE = re.compile(r"\$(\w+)\s*=\s*\(?\s*(?:Join-Path\s+(?:-Path\s+)?)?\$env:XPA_OUT_DIR\b", re.IGNORECASE)
+WRITER_RE = re.compile(r"\b(Export-Csv|Set-Content|Out-File|Add-Content|Export-Clixml)\b([^\n;|]*)", re.IGNORECASE)
+WRITER_PATH_RE = re.compile(r"-(?:Path|LiteralPath|FilePath)\s+(\(?\s*(?:Join-Path\s+(?:-Path\s+)?)?\$[\w:]+)",
+                            re.IGNORECASE)
+
+
+def writes_only_to_out_dir(scan: str) -> set[str]:
+    """File-writing cmdlets whose every use writes into the app's own temporary output folder ($env:XPA_OUT_DIR,
+    directly or through a variable set from it). Those files are downloads, not changes to the system."""
+    safe_vars = {m.lower() for m in OUT_DIR_VAR_RE.findall(scan)}
+    # A variable only counts if every assignment to it points at the output folder.
+    for var in list(safe_vars):
+        total = len(re.findall(r"\$" + re.escape(var) + r"\s*[-+]?=(?!=)", scan, re.I))
+        from_out = len([m for m in OUT_DIR_VAR_RE.findall(scan) if m.lower() == var])
+        if total != from_out:
+            safe_vars.discard(var)
+    ok: dict[str, bool] = {}
+    for name, args in WRITER_RE.findall(scan):
+        key = name.lower()
+        m = WRITER_PATH_RE.search(args)
+        good = False
+        if m:
+            target = re.sub(r"^\(?\s*(?:Join-Path\s+(?:-Path\s+)?)?", "", m.group(1), flags=re.I).lower()
+            good = target == "$env:xpa_out_dir" or target.lstrip("$") in safe_vars
+        ok[key] = ok.get(key, True) and good
+    return {k for k, v in ok.items() if v}
+
+
 def classify_script(code: str) -> list[str]:
     """Return reasons the script is NOT provably read-only. Empty list = looks read-only."""
     reasons: list[str] = []
@@ -268,6 +297,7 @@ def classify_script(code: str) -> list[str]:
     # Helper functions the script defines itself are not commands from outside; their bodies are still
     # part of the scan, so anything they do is checked like the rest of the script.
     own_functions = {m.lower() for m in FUNCTION_DEF_RE.findall(scan)}
+    out_dir_writers = writes_only_to_out_dir(scan)
 
     seen: set[str] = set()
     for verb, noun in CMDLET_RE.findall(scan):
@@ -281,7 +311,7 @@ def classify_script(code: str) -> list[str]:
             continue
         if verb.lower() == "get" or key in READ_ONLY_CMDLETS:
             continue
-        if key in READ_ONLY_INDEX or key in own_functions:
+        if key in READ_ONLY_INDEX or key in own_functions or key in out_dir_writers:
             continue
         reasons.append(f"uses {name}")
 

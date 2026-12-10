@@ -43,6 +43,10 @@ broken one (on the lab, a reply cut off at a bare "if") is sent back to the mode
 parse it is neither run nor offered for approval. The parameter check now reads scripts the same careful way,
 so an apostrophe in a comment no longer hides an invented parameter (Get-ConfigurationItem -Kind on the lab).
 
+**Downloads without approval**: Export-Csv, Set-Content, Out-File and similar no longer need approval when
+every use writes into the app's own temporary output folder (the download folder), directly or through a
+variable set only from it. Writing anywhere else still needs approval.
+
 **Changes must prove they saved**: the model is told to pass new values as Set- cmdlet parameters (or call
 Save()), and to re-read the item from the server afterwards. On the lab a script reported "Description
 updated" when nothing had been saved.
