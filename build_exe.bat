@@ -27,10 +27,12 @@ pyinstaller --noconfirm --clean --onefile --name XProtectAssistant ^
 copy /Y .env.example dist\.env.example >nul
 echo.
 echo Done: dist\XProtectAssistant.exe
-echo Put your .env (copy of .env.example) next to the exe, or just run it and it will create one.
+echo Put your .env next to the exe (copy the one in this folder), or just run it and it will create one.
+pause
 goto :eof
 
 :fail
 echo.
 echo Build failed. See the messages above.
+pause
 exit /b 1

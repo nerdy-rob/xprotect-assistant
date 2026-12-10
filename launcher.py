@@ -19,6 +19,18 @@ APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).parent
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
 
 
+def open_in_editor(path: Path) -> None:
+    """Open a file for editing. Windows has no default app for .env files, so use Notepad there."""
+    try:
+        if os.name == "nt":
+            import subprocess
+            subprocess.Popen(["notepad.exe", str(path)])
+        else:
+            print(f"Edit it with any text editor: {path}")
+    except OSError:
+        print(f"Could not open an editor. Edit this file by hand: {path}")
+
+
 def ensure_env() -> None:
     env = APP_DIR / ".env"
     if env.exists():
@@ -29,11 +41,10 @@ def ensure_env() -> None:
     else:
         env.write_text("AI_PROVIDER=anthropic\nANTHROPIC_API_KEY=\nOPENAI_API_KEY=\n", encoding="utf-8")
     print(f"\nFirst run: created {env}")
-    print("Add your API key (ANTHROPIC_API_KEY or OPENAI_API_KEY), save, then come back here.")
-    try:
-        os.startfile(env)  # Windows only: opens in the default editor
-    except (AttributeError, OSError):
-        pass
+    print("Set AI_PROVIDER and add your API key (ANTHROPIC_API_KEY or OPENAI_API_KEY),")
+    print("or for a local model set AI_PROVIDER=local and LOCAL_MODEL (for example qwen3.5:4b).")
+    print("Save the file, then come back here.")
+    open_in_editor(env)
     try:
         input("Press Enter to start the app... ")
     except EOFError:

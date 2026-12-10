@@ -305,9 +305,13 @@ On Windows with Python 3.10+, double-click `build_exe.bat` (or run it from a ter
 PyInstaller in a temporary virtual environment and produces `dist\XProtectAssistant.exe`, a single
 file with the UI and command index bundled inside.
 
-- Run the exe. On first launch it creates `.env` next to itself, opens it so you can paste your API
-  key, then starts the server and opens your browser. A console window stays open for logs; close it
-  to stop the app.
+- Run the exe. On first launch it creates `.env` next to itself and opens it in Notepad: set
+  `AI_PROVIDER` and your API key, or `AI_PROVIDER=local` and `LOCAL_MODEL` for Ollama. Save, press Enter
+  in the console, and it starts the server and opens your browser. If you already ran `install.bat`,
+  you can copy its `.env` next to the exe instead. A console window stays open for logs; close it to
+  stop the app.
+- The build takes a few minutes and makes a file of about 30 MB. The first start of the exe takes
+  15 to 20 seconds while it unpacks itself.
 - Keep `.env` next to the exe. The command reference is built into the exe; after refreshing it with
   `python scrape_docs.py`, rebuild the exe.
 - The exe must run as the same Windows user that created the saved connection profile.

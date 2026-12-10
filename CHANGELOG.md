@@ -4,6 +4,10 @@
 
 Fixes from testing the AI model against a live system.
 
+**Exe first run**: the exe now opens its new `.env` in Notepad. Before, Windows showed "can't open this type
+of file" because nothing is set to open `.env` files. The first-run message now also explains the local-model
+settings, and `build_exe.bat` waits for a key at the end so a double-click shows whether the build worked.
+
 **Safety check fix**: the read-only check now reads scripts the way PowerShell does (comments, single- and
 double-quoted strings, here-strings). Before, an apostrophe in a comment ("# the camera's name") could hide
 the code after it, so a script that changed a camera ran without asking (found on the lab; the change failed
