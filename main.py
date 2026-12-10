@@ -474,9 +474,10 @@ async def call_local(messages: list[dict], system: str) -> dict:
             # No point trying other formats when the server or the model is missing
             if "not found" in low and "model" in low:
                 raise BadReply(
-                    f"The local model '{LOCAL_MODEL}' is not downloaded in Ollama. Run: ollama pull {LOCAL_MODEL} "
-                    "(about 3.5 GB of disk; it needs 8 GB of RAM to run well). Or set AI_PROVIDER to anthropic or "
-                    "openai in .env. Quick reports still work without a model.")
+                    f"The local model '{LOCAL_MODEL}' is not downloaded in Ollama. Run install.bat again (it picks "
+                    "qwen3.5:4b with 8 GB of RAM or more, qwen3.5:2b with 4 to 8 GB) or run: ollama pull "
+                    f"{LOCAL_MODEL}. Or set AI_PROVIDER to anthropic or openai in .env. Quick reports still work "
+                    "without a model.")
             if any(k in low for k in ("connection error", "connect error", "connection refused", "actively refused")):
                 raise BadReply(
                     f"Could not reach the local model server at {LOCAL_BASE_URL}. Start Ollama (or your local server), "

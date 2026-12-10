@@ -6,7 +6,8 @@
     Installs whatever is missing, then prepares the app:
       1. Python 3.13 (python.org installer, all users, added to PATH)
       2. MilestonePSTools PowerShell module (PowerShell Gallery)
-      3. Ollama, with a 16k context window, and the local model (default qwen3.5:4b)
+      3. Ollama, with a 16k context window, and the local model: qwen3.5:4b with 8 GB of RAM or more,
+         qwen3.5:2b with 4 to 8 GB, none below 4 GB (choose another with -Model)
       4. The app's Python environment (.venv) and packages from requirements.txt
       5. .env set up for the local model (an existing .env is only filled in, never overwritten)
       6. Unblocks the downloaded app files and adds a desktop shortcut
@@ -22,7 +23,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Model = 'qwen3.5:4b',
+    [string]$Model = '',                 # empty = pick by RAM (see $LargeModelRamGB)
     [int]$ContextLength = 16384,
     [switch]$SkipPython,
     [switch]$SkipPSTools,
@@ -30,8 +31,12 @@ param(
     [switch]$SkipModel,
     [switch]$NoShortcut,
     [double]$MinFreeGB = 8,
-    [double]$MinRamGB = 8
+    [double]$MinRamGB = 4,               # below this no local model is installed
+    [double]$LargeModelRamGB = 8         # from this much RAM the default model is qwen3.5:4b, below it qwen3.5:2b
 )
+# The models the installer picks by itself. An .env that names one of these follows the RAM choice;
+# any other model name in .env was chosen by someone and is left alone.
+$AutoModels = @('qwen3.5:4b', 'qwen3.5:2b')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far faster without the progress bar
@@ -228,6 +233,11 @@ if ($have -and $m.Version -le $have.Version) { throw "MilestonePSTools $($have.V
 # ---------------------------------------------------------------- 3. Ollama, context length, model
 function Get-FreeGB { [math]::Round((Get-PSDrive -Name (Split-Path $env:USERPROFILE -Qualifier).TrimEnd(':')).Free / 1GB, 1) }
 $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+$autoModel = -not $Model
+If ($autoModel) {
+    # qwen3.5:4b gives better scripts; qwen3.5:2b is about half the size and fits machines with less memory.
+    $Model = If ($ramGB -ge $LargeModelRamGB) { 'qwen3.5:4b' } Else { 'qwen3.5:2b' }
+}
 # Ollama (about 3.5 GB) plus the model (about 3.5 GB) need room and memory. Do not start on a machine that
 # cannot run them: on a lab management server this filled the system drive.
 If (-not $SkipOllama -and -not (Find-Ollama) -and ((Get-FreeGB) -lt ($MinFreeGB + 4) -or $ramGB -lt $MinRamGB)) {
@@ -285,6 +295,10 @@ Else {
         }
         If (-not (Test-OllamaServer)) { throw 'Ollama did not start (nothing answering on http://127.0.0.1:11434).' }
         Ok 'Ollama is running'
+        If ($autoModel -and $ramGB -ge $MinRamGB) {
+            Note ("Model: $Model (picked for $ramGB GB RAM; " +
+                  $(If ($Model -eq 'qwen3.5:2b') { "machines with $LargeModelRamGB GB or more get qwen3.5:4b, which writes better scripts)" } Else { 'smaller machines get qwen3.5:2b)' }))
+        }
 
         # The model needs several GB of disk and RAM. On a small server (a management server in a lab, for
         # example) downloading it can fill the system drive, so check first and skip with a clear reason.
@@ -364,8 +378,12 @@ Try {
         Set-EnvValue 'AI_PROVIDER' 'local'
     }
     Set-EnvValue 'LOCAL_BASE_URL' 'http://localhost:11434/v1' -OnlyIfEmpty
-    If ($PSBoundParameters.ContainsKey('Model')) { Set-EnvValue 'LOCAL_MODEL' $Model }   # an explicit -Model wins
-    Else { Set-EnvValue 'LOCAL_MODEL' $Model -OnlyIfEmpty }
+    $currentModel = ([string]($lines | Where-Object { $_ -match '^\s*LOCAL_MODEL\s*=' } | Select-Object -First 1) -replace '^\s*LOCAL_MODEL\s*=', '').Trim()
+    If (-not $autoModel) { Set-EnvValue 'LOCAL_MODEL' $Model }                               # an explicit -Model wins
+    ElseIf ((-not $SkipOllama) -and (-not $SkipModel) -and ((-not $currentModel) -or ($AutoModels -contains $currentModel))) {
+        Set-EnvValue 'LOCAL_MODEL' $Model                                                     # follow the RAM choice
+    }
+    Else { Set-EnvValue 'LOCAL_MODEL' $Model -OnlyIfEmpty }                                   # keep a model someone chose
     Set-EnvValue 'LOCAL_API_KEY' 'ollama' -OnlyIfEmpty
     # UTF-8 without a byte-order mark (Set-Content -Encoding UTF8 adds one in Windows PowerShell).
     # FIX: write a temporary copy and swap it in, so a failed write (a full disk, for example) leaves the

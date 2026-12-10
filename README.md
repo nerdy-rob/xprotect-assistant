@@ -20,7 +20,7 @@ immediately. Anything that changes or deletes waits for your **Approve & Execute
 | Unblock | Removes the "downloaded from the internet" mark from the app files |
 | Python | Python 3.13 from python.org for all users (skips the Microsoft Store alias) |
 | MilestonePSTools | Latest from the PowerShell Gallery, for all users, into Windows PowerShell 5.1 |
-| Ollama | Installs Ollama, sets `OLLAMA_CONTEXT_LENGTH=16384`, restarts it, downloads `qwen3.5:4b` (several GB). Skipped, with the reason shown, when the machine has less than 8 GB of RAM or too little free disk (`-MinRamGB`, `-MinFreeGB`) |
+| Ollama | Installs Ollama, sets `OLLAMA_CONTEXT_LENGTH=16384`, restarts it and downloads a model picked by memory: `qwen3.5:4b` with 8 GB of RAM or more, `qwen3.5:2b` (about half the size) with 4 to 8 GB. Skipped, with the reason shown, below 4 GB of RAM or with too little free disk (`-MinRamGB`, `-LargeModelRamGB`, `-MinFreeGB`) |
 | App | Creates `.venv` and installs `requirements.txt` (a few minutes on a first run) |
 | .env | Points the shipped `.env` at the local model, or creates it from `.env.example` if it is missing; existing values are kept |
 | Shortcut | "XProtect Assistant" on the desktop, running `start.bat` |
@@ -29,7 +29,7 @@ Python and Ollama installers are checked for a valid publisher signature before 
 logged to `install.log`. Options (pass them to install.bat or install.ps1):
 
 ```
-install.bat -Model qwen2.5:7b-instruct     use a different Ollama model
+install.bat -Model qwen3.5:4b             use this Ollama model instead of picking one by RAM
 install.bat -SkipModel                     install Ollama but do not download a model
 install.bat -SkipOllama                    cloud AI only (Anthropic/OpenAI); no Ollama
 install.bat -SkipPython -SkipPSTools       skip those steps
@@ -230,6 +230,12 @@ Things that matter with local models:
 - **Context window.** The system prompt (rules plus the 291-command index) is about 3,000 tokens, plus
   docs, history and script output. Many servers default to 2,048 or 4,096 tokens and silently cut the
   start of the prompt off, which makes the model ignore the rules. Use 16k or more.
+- **The two default models.** `qwen3.5:4b` writes noticeably better scripts; `qwen3.5:2b` is about twice
+  as fast and half the size, so it fits a 4 to 8 GB machine, but invents parameters and breaks the JSON
+  format more often. The command, parameter and property checks catch most of that and ask the model to
+  fix it, and anything that changes XProtect still waits for approval, so expect more "could not produce
+  a valid script" answers rather than wrong changes. Switch with `install.bat -Model qwen3.5:4b` (or edit
+  `LOCAL_MODEL` in `.env`).
 - **Model size.** Small models (7B and under) invent cmdlets and parameters often. Expect to need a 14B
   to 32B-class instruct or coder model, or larger, for reliable scripts. The command index check and the
   approval safeguards still apply, but they only catch problems; they do not make a weak model good.

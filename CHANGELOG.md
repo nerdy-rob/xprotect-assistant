@@ -27,6 +27,9 @@ when Windows requires them; the task runs as you, not elevated).
 **App icon**: a camera lens in a chat bubble, in the Milestone palette (`static/icon.svg`, `static/icon.ico`), used for
 the desktop shortcut, the browser tab, the page header and the built .exe.
 
+**Model by memory**: the installer picks `qwen3.5:4b` with 8 GB of RAM or more and `qwen3.5:2b` with 4 to 8 GB
+(it used to skip the model below 8 GB). `-Model` still chooses one; a model you set in .env yourself is kept.
+
 Also: downloads can be zip and JSON files as well as CSV; the camera report CSV leaves out the password column;
 pick-lists refresh after an approved change; MilestonePSTools console warnings are removed from report output;
 retention days are worked out in UTC (XProtect stores recording times in UTC); the camera health check
