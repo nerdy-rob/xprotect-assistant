@@ -58,10 +58,19 @@ function Get-ReportFolder {
     return $dir
 }
 
-function Show-Table($rows, [int]$max = 500) {
+# Prints a table. With -Csv, also saves every row as <name>.csv in $env:XPA_OUT_DIR, which the page
+# offers as a download (the on-screen table may be cut at $max rows; the CSV never is).
+function Show-Table($rows, [int]$max = 500, [string]$Csv) {
     $rows = @($rows)
+    if ($Csv -and $rows.Count) { Save-Csv $rows $Csv }
     $rows | Select-Object -First $max | Format-Table -AutoSize | Out-String -Width 260
-    if ($rows.Count -gt $max) { "(showing the first $max of $($rows.Count) rows)" }
+    if ($rows.Count -gt $max) { "(showing the first $max of $($rows.Count) rows; the CSV download has them all)" }
+}
+
+function Save-Csv($rows, [string]$name) {
+    if (-not $env:XPA_OUT_DIR) { return }
+    $path = Join-Path $env:XPA_OUT_DIR ("$name.csv")
+    @($rows) | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8
 }
 """
 
@@ -75,6 +84,7 @@ if (-not $all) { 'No cameras were returned.'; return }
 
 $csv = Join-Path (Get-ReportFolder) ('camera-report_{0:yyyy-MM-dd_HH-mm-ss}.csv' -f (Get-Date))
 $all | Export-Csv -Path $csv -NoTypeInformation -Encoding UTF8
+Save-Csv $all 'camera-report-full'
 
 # Summary columns: the first property name that exists in this MilestonePSTools version
 $columns = [ordered]@{
@@ -103,8 +113,8 @@ $view = foreach ($r in $all) {
     [pscustomobject]$o
 }
 $sortBy = @('Recording server', 'Camera' | Where-Object { $present.Contains($_) })
-Show-Table ($view | Sort-Object -Property $sortBy)
-"Full report with all $(@($all[0].PSObject.Properties).Count) columns saved to: $csv"
+Show-Table ($view | Sort-Object -Property $sortBy) -Csv 'camera-report-summary'
+"Full report with all $(@($all[0].PSObject.Properties).Count) columns saved to: $csv (also below as a download)"
 
 if ($present.Contains('Recording server')) {
     Save-Chart (New-CountChart 'Cameras per recording server' 'cameras' @($all | ForEach-Object { $_.($present['Recording server']) })) '1-cameras-per-recorder'
@@ -163,7 +173,7 @@ if ($open) {
             Assigned = Pick $a @('AssignedTo', 'Owner')
         }
     }
-    Show-Table $view 200
+    Show-Table $view 200 -Csv 'open-alarms'
     Save-Chart (New-CountChart 'Open alarms by priority' 'alarms' @($view | ForEach-Object { $_.Priority })) '1-alarms-priority'
 }
 
@@ -330,13 +340,13 @@ Show-Table ($rows | ForEach-Object {
     $pct = if ($null -ne $_.used -and $_.total) { '{0:N0}%' -f (100 * $_.used / $_.total) } else { '-' }
     [pscustomobject][ordered]@{ 'Recording server' = $_.group; Storage = $_.label; Type = ($_.detail -split ' \| ')[0]
         'Used GB' = $_.used; 'Max GB' = $_.total; Used = $pct }
-})
+}) -Csv 'storage-profiles'
 if ($diskRows.Count) {
     'Disks'
     Show-Table ($diskRows | ForEach-Object {
         [pscustomobject][ordered]@{ 'Recording server' = $_.group; Drive = $_.label; 'Used GB' = $_.used; 'Size GB' = $_.total
             Used = ('{0:N0}%' -f (100 * $_.used / $_.total)); Free = $_.detail }
-    })
+    }) -Csv 'recorder-disks'
 }
 ($notes + $diskNotes) | ForEach-Object { "Note: $_" }
 """
@@ -422,9 +432,9 @@ else {
 'Breakdown'
 Show-Table (@($rows) | Group-Object -Property Resolution, FPS | Sort-Object -Property Count -Descending | ForEach-Object {
     [pscustomobject][ordered]@{ Resolution = $_.Group[0].Resolution; FPS = $_.Group[0].FPS; Cameras = $_.Count }
-})
+}) -Csv 'resolution-fps-summary'
 'Cameras'
-Show-Table (@($rows) | Sort-Object -Property Resolution, FPS, Camera)
+Show-Table (@($rows) | Sort-Object -Property Resolution, FPS, Camera) -Csv 'cameras-resolution-fps'
 
 Save-Chart (New-CountChart 'Cameras by resolution' 'cameras' @($rows | ForEach-Object { $_.Resolution })) '1-resolution'
 Save-Chart (New-CountChart 'Cameras by frame rate (FPS)' 'cameras' @($rows | ForEach-Object { $_.FPS })) '2-fps'
@@ -457,12 +467,13 @@ $rows = @($rows)
 Show-Table ($rows | Group-Object -Property Brand | ForEach-Object {
     [pscustomobject][ordered]@{ Brand = $(if ($_.Name) { $_.Name } else { '(unknown)' }); Devices = $_.Count
         Cameras = ($_.Group | Measure-Object -Property Cameras -Sum).Sum }
-} | Sort-Object -Property Cameras -Descending)
+} | Sort-Object -Property Cameras -Descending) -Csv 'brands'
 'By model'
 Show-Table ($rows | Group-Object -Property Brand, Model | ForEach-Object {
     [pscustomobject][ordered]@{ Brand = $_.Group[0].Brand; Model = $_.Group[0].Model; Devices = $_.Count
         Cameras = ($_.Group | Measure-Object -Property Cameras -Sum).Sum }
-} | Sort-Object -Property Cameras -Descending)
+} | Sort-Object -Property Cameras -Descending) -Csv 'models'
+Save-Csv ($rows | Sort-Object -Property Brand, Model, Hardware) 'hardware-list'
 
 $byBrand = @($rows | Group-Object -Property Brand | ForEach-Object {
     [ordered]@{ label = $(if ($_.Name) { $_.Name } else { '(unknown)' }); value = [int]($_.Group | Measure-Object -Property Cameras -Sum).Sum }

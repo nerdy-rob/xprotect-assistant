@@ -196,6 +196,20 @@
     .chart-track { grid-column: 1 / -1; grid-row: 2; }
   }
 
+  .chart-head { display: flex; align-items: baseline; gap: 12px; }
+  .chart-head h3 { flex: 1; }
+  .chart-tools { display: flex; gap: 6px; }
+  .mini { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 4px;
+          font: 12px var(--sans); padding: 2px 8px; cursor: pointer; }
+  .mini:hover { color: var(--text); border-color: var(--muted); }
+  .downloads { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px;
+               border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .downloads a { color: var(--text); text-decoration: none; border: 1px solid var(--line); border-radius: 4px;
+                 padding: 3px 9px; background: var(--raised); }
+  .downloads a:hover { border-color: var(--read); }
+  .downloads a small { color: var(--muted); margin-left: 6px; }
+  .downloads .mini { margin-left: auto; color: var(--text); padding: 3px 10px; }
+
   :focus-visible { outline: 2px solid #7fb0ec; outline-offset: 2px; }
   @media (max-width: 600px) {
     header { padding: 12px 16px; flex-direction: column; gap: 2px; }
@@ -429,7 +443,7 @@ async function init() {
   if (!c || !c.connected) openConn();
 }
 
-function outputBlock(r) {
+function outputBlock(r, title) {
   const box = el('div', 'output');
   const ok = r.exit_code === 0 && !r.timed_out;
   box.append(el('div', 'out-head', ok ? `Finished in ${r.duration}s` : (r.timed_out ? 'Timed out' : `Exited with code ${r.exit_code} after ${r.duration}s`)));
@@ -451,8 +465,154 @@ function outputBlock(r) {
     });
     box.append(grid);
   }
+  const files = r.files || [];
+  const bar = el('div', 'downloads');
+  if (files.length) bar.append(document.createTextNode('Download:'));
+  files.forEach(f => {
+    const a = el('a', null, f.name);
+    a.href = f.url; a.download = f.name;
+    a.title = 'CSV file (opens in Excel)';
+    a.append(el('small', null, `${f.rows.toLocaleString()} row${f.rows === 1 ? '' : 's'}`));
+    bar.append(a);
+  });
+  if (out || (r.charts || []).length) {
+    const pdf = el('button', 'mini', 'Save as PDF');
+    pdf.type = 'button';
+    pdf.title = 'Opens a print view of this result: choose "Save as PDF" (or Microsoft Print to PDF) as the printer';
+    pdf.onclick = () => printResult(r, title);
+    bar.append(pdf);
+  }
+  box.append(bar);
   (r.charts || []).forEach(c => box.append(chartBlock(c)));
   return box;
+}
+
+// ---- downloads made in the browser (work offline, nothing goes back to the server)
+function fileStamp() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}`;
+}
+function slug(t) { return (t || 'chart').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'chart'; }
+function saveBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  const t = String(v);
+  return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function chartCsv(c) {
+  const u = c.unit ? ` (${c.unit})` : '';
+  const head = c.kind === 'capacity' ? ['Group', 'Name', 'Detail', 'Used' + u, 'Total' + u, 'Used %']
+                                     : ['Group', 'Name', 'Detail', 'Value' + u];
+  const rows = c.items.map(i => c.kind === 'capacity'
+    ? [i.group, i.label, i.detail, i.used, i.total, (i.used !== null && i.total) ? Math.round(1000 * i.used / i.total) / 10 : '']
+    : [i.group, i.label, i.detail, i.value]);
+  const keep = head.map((_, k) => k > 2 || rows.some(r => r[k]));   // drop empty Group/Detail columns
+  const lines = [head, ...rows].map(r => r.filter((_, k) => keep[k]).map(csvCell).join(','));
+  saveBlob(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }), `${slug(c.title)}_${fileStamp()}.csv`);
+}
+
+// Draws the chart on a canvas in a light print style and saves it as a PNG.
+function chartPng(c) {
+  const S = 2, W = 960, pad = 24, rowH = 30, groupH = 28, labelW = 300, valW = 190;
+  const unit = c.unit ? ' ' + c.unit : '';
+  const col = { text: '#1b1f24', muted: '#57606a', line: '#d0d7de', track: '#f1f3f5', ok: '#2f9e8f', warn: '#d48d1c', full: '#d9534f' };
+  const groups = new Set(c.items.map(i => i.group).filter(Boolean)).size;
+  const notes = (c.notes || []);
+  const H = pad * 2 + 40 + (c.kind === 'capacity' ? 24 : 0) + c.items.length * rowH + groups * groupH + notes.length * 20 + 24;
+  const cv = document.createElement('canvas');
+  cv.width = W * S; cv.height = H * S;
+  const g = cv.getContext('2d');
+  g.scale(S, S);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+  const font = (size, weight) => `${weight || 400} ${size}px "Segoe UI", system-ui, sans-serif`;
+  const fit = (t, w) => { t = String(t); if (g.measureText(t).width <= w) return t; while (t.length > 1 && g.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; };
+  let y = pad + 20;
+  g.fillStyle = col.text; g.font = font(20, 600); g.textBaseline = 'alphabetic';
+  g.fillText(fit(c.title, W - pad * 2), pad, y);
+  y += 22;
+  g.font = font(13); g.fillStyle = col.muted;
+  const max = c.kind === 'bar' ? Math.max(...c.items.map(i => i.value), 0) || 1 : 0;
+  if (c.kind === 'capacity') {
+    const known = c.items.filter(i => i.used !== null && i.total);
+    const used = known.reduce((a, i) => a + i.used, 0), total = known.reduce((a, i) => a + i.total, 0);
+    if (known.length) g.fillText(`${fmtNum(used)} of ${fmtNum(total)}${unit} used overall (${Math.round(100 * used / total)}%)`, pad, y);
+    y += 24;
+  }
+  y += 6;
+  const trackX = pad + labelW, trackW = W - pad * 2 - labelW - valW - 12;
+  let group = null;
+  c.items.forEach(i => {
+    if (i.group && i.group !== group) {
+      group = i.group; g.font = font(13, 600); g.fillStyle = col.muted;
+      g.fillText(fit(group, W - pad * 2), pad, y + 18); y += groupH;
+    }
+    const mid = y + rowH / 2;
+    g.font = font(14); g.fillStyle = col.text; g.textBaseline = 'middle';
+    g.fillText(fit(i.label, labelW - 12), pad, mid);
+    g.fillStyle = col.track; g.fillRect(trackX, mid - 7, trackW, 14);
+    g.strokeStyle = col.line; g.strokeRect(trackX + 0.5, mid - 6.5, trackW - 1, 13);
+    let text, color = col.ok, frac = 0;
+    if (c.kind === 'capacity') {
+      if (i.used === null || !i.total) { text = i.used === null ? `used unknown · max ${fmtNum(i.total)}${unit}` : `${fmtNum(i.used)}${unit}, no limit`; color = null; }
+      else { const pct = 100 * i.used / i.total; frac = Math.min(1, pct / 100); color = pct >= 90 ? col.full : pct >= 75 ? col.warn : col.ok;
+             text = `${fmtNum(i.used)} of ${fmtNum(i.total)}${unit} (${Math.round(pct)}%)`; }
+    } else {
+      frac = Math.max(0, i.value) / max;
+      text = fmtNum(i.value) + (i.value === 1 ? unit.replace(/s$/, '') : unit);
+    }
+    if (color && frac > 0) { g.fillStyle = color; g.fillRect(trackX, mid - 7, Math.max(2, trackW * frac), 14); }
+    g.font = font(13); g.fillStyle = col.text; g.textAlign = 'right';
+    g.fillText(fit(text, valW), W - pad, mid);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    y += rowH;
+  });
+  g.font = font(12); g.fillStyle = col.muted;
+  y += 14;
+  notes.forEach(n => { g.fillText(fit(n, W - pad * 2), pad, y); y += 20; });
+  cv.toBlob(b => saveBlob(b, `${slug(c.title)}_${fileStamp()}.png`), 'image/png');
+}
+
+// Opens a light, print-ready page of one result; the browser's print dialog saves it as a PDF.
+function printResult(r, title) {
+  const w = window.open('', '_blank');
+  if (!w) { alert('The print view was blocked. Allow pop-ups for this page and try again.'); return; }
+  const css = document.querySelector('style').textContent + `
+    :root { --base:#fff; --panel:#fff; --raised:#f4f6f8; --line:#d0d7de; --text:#1b1f24; --muted:#57606a;
+            --read:#2f9e8f; --change:#d48d1c; --error:#d9534f; }
+    html, body { height: auto; background: #fff; color: var(--text); }
+    body { display: block; padding: 28px 32px; font-size: 13px; }
+    h1 { font-size: 20px; margin: 0 0 4px; } .meta { color: var(--muted); margin: 0 0 4px; }
+    .lead { margin: 10px 0 16px; }
+    pre { white-space: pre-wrap; word-break: break-word; font: 10.5px/1.45 var(--mono); background: #f6f8fa;
+          border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; margin: 12px 0; }
+    .chart { border: 1px solid var(--line); border-radius: 6px; margin: 14px 0; break-inside: avoid; }
+    .chart-tools, .mini { display: none !important; }
+    .chart-track { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .chart-fill, .chart-legend i { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    @page { margin: 14mm; }`;
+  const d = w.document;
+  d.open();
+  d.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title></title><style></style></head><body></body></html>');
+  d.close();
+  const heading = (title || 'XProtect report').split(/\.\s/)[0];
+  d.title = `${heading} ${fileStamp()}`;
+  d.querySelector('style').textContent = css;
+  const b = d.body;
+  const h = d.createElement('h1'); h.textContent = heading; b.append(h);
+  const meta = d.createElement('p'); meta.className = 'meta';
+  meta.textContent = `${connInfo && connInfo.connected ? (connInfo.name || connInfo.server) + ' · ' : ''}${new Date().toLocaleString()}`;
+  b.append(meta);
+  const lead = (title || '').slice(heading.length).replace(/^\.\s*/, '').trim();
+  if (lead) { const p = d.createElement('p'); p.className = 'lead'; p.textContent = lead; b.append(p); }
+  (r.charts || []).forEach(c => b.append(d.importNode(chartBlock(c), true)));
+  const out = (r.stdout || '').trim();
+  if (out) { const pre = d.createElement('pre'); pre.textContent = out; b.append(pre); }
+  setTimeout(() => { w.focus(); w.print(); }, 300);
 }
 
 function fmtNum(v) {
@@ -462,7 +622,13 @@ function fmtNum(v) {
 
 function chartBlock(c) {
   const box = el('figure', 'chart');
-  box.append(el('h3', null, c.title));
+  const head = el('div', 'chart-head');
+  head.append(el('h3', null, c.title));
+  const tools = el('div', 'chart-tools');
+  [['PNG', 'Save this chart as an image', () => chartPng(c)], ['CSV', 'Save the numbers behind this chart', () => chartCsv(c)]]
+    .forEach(([t, tip, fn]) => { const b = el('button', 'mini', t); b.type = 'button'; b.title = tip; b.onclick = fn; tools.append(b); });
+  head.append(tools);
+  box.append(head);
   const unit = c.unit ? ' ' + c.unit : '';
   if (c.kind === 'capacity') {
     const known = c.items.filter(i => i.used !== null && i.total);
@@ -525,6 +691,7 @@ function historyText(data, result) {
     const out = (result.stdout + (result.stderr ? '\nERRORS:\n' + result.stderr : '')).trim();
     t += '\n\nOutput (exit code ' + result.exit_code + '):\n' + out.slice(0, 4000);
     if (result.images && result.images.length) t += '\n\n(Shown to the user as images: ' + result.images.map(i => i.label).join('; ') + ')';
+    if (result.files && result.files.length) t += '\n\n(Offered as CSV downloads: ' + result.files.map(f => f.name).join(', ') + ')';
     (result.charts || []).forEach(c => {
       t += '\n\n(Shown to the user as a chart: ' + c.title + ': ' + c.items.slice(0, 40).map(i =>
         c.kind === 'capacity' ? `${i.group ? i.group + '/' : ''}${i.label} ${fmtNum(i.used)} of ${fmtNum(i.total)} ${c.unit}` : `${i.label} ${fmtNum(i.value)} ${c.unit}`).join('; ') + ')';
@@ -586,7 +753,7 @@ function renderBot(data) {
           const body = await res.json();
           if (!res.ok) throw new Error(body.detail || res.statusText);
           actions.remove();
-          slot.append(outputBlock(body));
+          slot.append(outputBlock(body, data.explanation));
           entry.content = historyText(data, body);
         } catch (e) {
           approve.textContent = 'Approve & Execute';
@@ -597,7 +764,7 @@ function renderBot(data) {
       };
     }
     wrap.append(card, slot);
-    if (data.result) slot.append(outputBlock(data.result));
+    if (data.result) slot.append(outputBlock(data.result, data.report_label ? `${data.report_label}. ${data.explanation || ''}` : data.explanation));
   }
   chat.append(wrap);
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.0
+- Download report results: each report saves its tables as CSV files, offered as download links under the output (the camera report includes the full report with every column). Any .csv a script writes to $env:XPA_OUT_DIR becomes a download, so the assistant's own scripts can offer exports too. Files are kept for 24 hours.
+- Every chart has PNG and CSV buttons. The PNG is drawn in a light style for documents and email; both are made in the browser and work offline.
+- "Save as PDF" opens a light, print-ready view of a result (title, server, time, charts and text) and opens the print dialog.
+
 ## 1.11.2
 Fixes from the second lab (XProtect 2025 R2, MilestonePSTools 25.2.61, Windows Server 2019, 5 GB RAM). All five quick reports ran against the live system.
 - Cameras by resolution and FPS now uses Get-VmsCameraReport, so FPS and codec show what each camera actually sends. Stream settings only hold FPS and codec for some drivers, so 31 of 32 lab cameras showed "unknown". "Unavailable" values fall back to the configured setting.

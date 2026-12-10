@@ -98,8 +98,18 @@ scripts in `reports.py`: no AI model is involved, so they are faster and always 
 | Camera report | `Get-VmsCameraReport` summary table; the full report (every column) is saved as a CSV in Documents\XProtect Assistant\Reports |
 | Open alarms | Alarms that are not closed, newest first, with charts by priority and by state |
 | Recorder disk usage | Storage used against each storage profile's maximum size, then the recorder disks those storages are on |
-| Cameras by resolution and FPS | Resolution, frame rate and codec of each camera's recorded stream, with counts |
+| Cameras by resolution and FPS | Resolution, frame rate and codec each camera is actually sending (from `Get-VmsCameraReport`), with counts |
 | Cameras by brand and model | Hardware by brand (driver group) and model, with the number of cameras on each |
+
+### Downloading results
+
+- **CSV files**: every report saves its tables as CSV files, shown as download links under the output
+  (the camera report also includes the full report with every column). Scripts the assistant writes can do
+  the same: any `.csv` saved into `$env:XPA_OUT_DIR` becomes a download. Links last 24 hours.
+- **Charts**: each chart has **PNG** (an image in a light style, ready for a document or email) and
+  **CSV** (the numbers behind it) buttons. Both are made in the browser, so they work offline.
+- **Save as PDF**: opens a clean, light print view of the whole result (charts and text). Pick
+  "Save as PDF" or "Microsoft Print to PDF" as the printer.
 
 Requests to change anything (set, change, acknowledge, close ...) never trigger a report; they go to the
 model and wait for Approve as usual. The disk part of the storage report reads each recording server's

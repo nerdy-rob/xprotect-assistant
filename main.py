@@ -110,6 +110,10 @@ $env:XPA_OUT_DIR, for example with ConvertTo-Json -Depth 6 and Set-Content -Enco
 for used against total. Use chart files only when the user asks for a chart, graph or visual. Still print a \
 short text table as well.
 
+Offering downloads: any .csv file a script writes into $env:XPA_OUT_DIR is offered to the user as a \
+download link (use Export-Csv -NoTypeInformation -Encoding UTF8 and a short descriptive file name). \
+Do this when the user asks for an export, a spreadsheet or a CSV, or when a list is long.
+
 Using the MIP SDK directly: connecting loads Milestone's MIP SDK (the VideoOS.Platform .NET \
 assemblies) into the PowerShell session, so a script can use SDK types when no cmdlet does the job. \
 Prefer a cmdlet whenever one exists. Never guess SDK type or member names. Discover them first with \
@@ -703,12 +707,60 @@ def collect_charts(out_dir: str) -> list[dict]:
     return charts
 
 
+# CSV files a script writes into XPA_OUT_DIR are kept here and offered as downloads for a day.
+DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "xpa_downloads"
+DOWNLOAD_KEEP_SECONDS = 24 * 3600
+MAX_DOWNLOAD_FILES = 10
+MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+DOWNLOAD_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,100}\.csv$")
+DOWNLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _prune_downloads() -> None:
+    try:
+        cutoff = time.time() - DOWNLOAD_KEEP_SECONDS
+        for d in os.scandir(DOWNLOAD_DIR):
+            if d.is_dir(follow_symlinks=False) and d.stat().st_mtime < cutoff:
+                shutil.rmtree(d.path, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def collect_files(out_dir: str) -> list[dict]:
+    """CSV files a script wrote into its XPA_OUT_DIR, moved to the download store."""
+    try:
+        entries = sorted((e for e in os.scandir(out_dir) if e.is_file(follow_symlinks=False)
+                          and e.name.lower().endswith(".csv")), key=lambda e: e.name.lower())
+    except OSError:
+        return []
+    entries = [e for e in entries if DOWNLOAD_NAME_RE.match(e.name)
+               and 0 < e.stat().st_size <= MAX_DOWNLOAD_BYTES][:MAX_DOWNLOAD_FILES]
+    if not entries:
+        return []
+    _prune_downloads()
+    fid = uuid.uuid4().hex
+    dest = DOWNLOAD_DIR / fid
+    files: list[dict] = []
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        for e in entries:
+            target = dest / e.name
+            shutil.move(e.path, target)
+            with open(target, "rb") as fh:
+                rows = max(0, sum(1 for _ in fh) - 1)  # minus the header line
+            files.append({"name": e.name, "url": f"/api/download/{fid}/{e.name}",
+                          "size": target.stat().st_size, "rows": rows})
+    except OSError:
+        pass
+    return files
+
+
 def run_powershell(code: str, env: dict | None = None, stdin_text: str | None = None,
                    timeout: int | None = None) -> dict:
     candidates = powershell_candidates()
     if not candidates:
         return {"stdout": "", "stderr": "PowerShell was not found. Set POWERSHELL_EXE in .env to the full path of powershell.exe or pwsh.exe.",
-                "exit_code": -1, "timed_out": False, "duration": 0.0, "images": [], "charts": []}
+                "exit_code": -1, "timed_out": False, "duration": 0.0, "images": [], "charts": [], "files": []}
 
     script = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
               "[Console]::InputEncoding = [System.Text.Encoding]::UTF8\n") + code
@@ -724,6 +776,7 @@ def run_powershell(code: str, env: dict | None = None, stdin_text: str | None = 
     out = None
     images: list[dict] = []
     charts: list[dict] = []
+    files: list[dict] = []
     launch_errors: list[str] = []
     try:
         for exe in candidates:
@@ -749,6 +802,7 @@ def run_powershell(code: str, env: dict | None = None, stdin_text: str | None = 
                              "and check that security software is not blocking Python from launching it."}
         images, out["stdout"] = collect_images(out_dir, out["stdout"])
         charts = collect_charts(out_dir)
+        files = collect_files(out_dir)
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
         try:
@@ -761,6 +815,7 @@ def run_powershell(code: str, env: dict | None = None, stdin_text: str | None = 
             out[k] = out[k][:MAX_OUTPUT_CHARS] + f"\n... output truncated at {MAX_OUTPUT_CHARS} characters"
     out["images"] = images
     out["charts"] = charts
+    out["files"] = files
     out["duration"] = round(time.time() - started, 1)
     return out
 
@@ -941,7 +996,8 @@ def run_report(report_id: str) -> dict:
     explanation = rep["explanation"] if ok else f"The {rep['label'].lower()} did not finish. The output below says why."
     return {"explanation": explanation, "powershell_code": code, "requires_approval": False,
             "model_requires_approval": False, "forced_reasons": [], "warnings": [], "target": None,
-            "approval_id": None, "result": result, "report": report_id}
+            "approval_id": None, "result": result, "report": report_id,
+            "report_label": rep["label"]}
 
 
 @app.get("/api/reports")
@@ -1404,6 +1460,16 @@ async def connect(req: ConnectRequest):
         "include_child_sites": req.include_child_sites,
     })
     return connection_state()
+
+
+@app.get("/api/download/{fid}/{name}")
+async def download(fid: str, name: str):
+    if not DOWNLOAD_ID_RE.match(fid) or not DOWNLOAD_NAME_RE.match(name):
+        raise HTTPException(404, "Not found.")
+    path = DOWNLOAD_DIR / fid / name
+    if not path.is_file():
+        raise HTTPException(404, "This download has expired. Run the report again.")
+    return FileResponse(path, media_type="text/csv", filename=name)
 
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
