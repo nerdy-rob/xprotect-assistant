@@ -22,7 +22,9 @@ Taken on a test system with a local model (`qwen3.5:9b` on an NVIDIA Tesla T4).
 ## Getting it
 
 On GitHub, click **Code > Download ZIP** (or clone the repository), then follow the quick install below on
-the Windows machine that will run the app. It needs network access to your XProtect management server and an
+the Windows machine that will run the app. Once the module is on the PowerShell Gallery you can instead run
+`Install-Module XProtectAssistant -Scope CurrentUser`, then `Install-XProtectAssistant` and
+`Start-XProtectAssistant` (see [docs/PUBLISHING.md](docs/PUBLISHING.md)). It needs network access to your XProtect management server and an
 XProtect user with the rights for what you ask it to do.
 
 **Try it in a lab or test system first.** It is an experimental tool. Read-only questions run straight away,

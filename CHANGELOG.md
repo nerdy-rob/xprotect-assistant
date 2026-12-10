@@ -4,6 +4,10 @@
 
 Fixes from testing the AI model against a live system.
 
+**PowerShell module**: the app can be published to the PowerShell Gallery as `XProtectAssistant`, with
+`Install-XProtectAssistant`, `Start-XProtectAssistant` and `Get-XProtectAssistant`. `tools\publish_module.ps1`
+builds it, tests it locally and publishes it; see docs\PUBLISHING.md.
+
 **Smart Client view**: a new quick action, "Add the assistant to Smart Client", creates a view group and a
 1x1 view whose tile shows the app as a web page (Smart Client's Edge engine). It waits for approval like any
 change, and stops without changing anything if a view of that name already exists.

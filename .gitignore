@@ -7,3 +7,4 @@ install.log
 scheduled_undo.json
 
 benchmarks/
+dist-module/
