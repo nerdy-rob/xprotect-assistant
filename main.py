@@ -1059,11 +1059,17 @@ class ChatMessage(BaseModel):
     content: str
 
 
+def is_detailed_question(text: str) -> bool:
+    """More than a general ask: long, or a list of several things."""
+    return len(re.findall(r"\w+", text or "")) > 14 or (text or "").count(",") >= 2
+
+
 class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     target_token: str | None = None
     report: str | None = None   # id from /api/reports: run that quick report, no model
     params: dict[str, str] | None = None   # inputs for the report (validated in report_inputs)
+    no_report: bool = False   # skip the built-in report match and ask the AI model
 
 
 class ExecuteRequest(BaseModel):
@@ -1672,10 +1678,18 @@ async def chat(req: ChatRequest):
         if req.report not in REPORTS:
             raise HTTPException(400, "Unknown report.")
         return await asyncio.to_thread(run_report, req.report, req.params)
-    if not req.target_token:
-        report_id = match_report(msgs[-1]["content"])
+    if not req.target_token and not req.no_report:
+        text = msgs[-1]["content"]
+        report_id = match_report(text)
+        # A built-in report answers the general question fast. A long or detailed question (several fields,
+        # a condition) is better answered by the model when one is set up.
+        if report_id and key_configured() and is_detailed_question(text):
+            report_id = None
         if report_id:
-            return await asyncio.to_thread(run_report, report_id)
+            result = await asyncio.to_thread(run_report, report_id)
+            if isinstance(result, dict) and key_configured():
+                result["ask_ai"] = True  # the page offers "Ask the AI instead"
+            return result
 
     if PROVIDER not in {"anthropic", "openai", "local"}:
         raise HTTPException(500, "AI_PROVIDER must be 'anthropic', 'openai' or 'local'.")

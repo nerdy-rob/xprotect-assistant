@@ -33,6 +33,11 @@ the code after it, so a script that changed a camera ran without asking (found o
 for another reason). Helper functions a script defines itself are no longer flagged; their bodies are still
 checked.
 
+**Detailed questions go to the AI**: with a model set up, a long question or one listing several things is
+answered by the model, not the built-in report its wording happens to match ("for each camera show recording
+enabled, frame rate, prebuffer and keyframes" used to get the resolution and FPS report). Short questions still
+get the fast report, with a "Not what you asked? Ask the AI instead" button under it.
+
 **Changes must prove they saved**: the model is told to pass new values as Set- cmdlet parameters (or call
 Save()), and to re-read the item from the server afterwards. On the lab a script reported "Description
 updated" when nothing had been saved.

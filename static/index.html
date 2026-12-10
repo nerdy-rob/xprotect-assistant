@@ -264,6 +264,9 @@
     .empty h2 { font-size: 22px; }
   }
   @media (prefers-reduced-motion: reduce) { .dot { animation: none; } main { scroll-behavior: auto; } }
+  .ask-ai { display: block; width: auto; align-self: flex-start; background: none; border: 1px solid var(--line); color: var(--link);
+    border-radius: 6px; padding: 4px 10px; margin: 6px 0; font-size: 12px; cursor: pointer; }
+  .ask-ai:hover { border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -915,6 +918,19 @@ function renderBot(data) {
     wrap.append(card, slot);
     if (data.result) slot.append(outputBlock(data.result, data.report_label ? `${data.report_label}. ${data.explanation || ''}` : data.explanation));
   }
+  if (data.ask_ai) {
+    // The wording matched a built-in report. Offer the AI model for the exact question.
+    const ask = el('button', 'ask-ai', 'Not what you asked? Ask the AI instead');
+    ask.type = 'button';
+    ask.onclick = () => {
+      if (busy) return;
+      ask.remove();
+      const i = history.indexOf(entry);
+      if (i >= 0) history.splice(i, 1);
+      sendChat(null, null, null, true);
+    };
+    wrap.append(ask);
+  }
   chat.append(wrap);
 }
 
@@ -951,7 +967,7 @@ function setBusy(on) {
   document.querySelectorAll('#quick button').forEach(b => b.disabled = on);
 }
 
-async function sendChat(targetToken, reportId, params) {
+async function sendChat(targetToken, reportId, params, noReport) {
   setBusy(true);
   const running = el('div', 'running');
   running.append(el('span', 'dot'), document.createTextNode('Working…'));
@@ -961,7 +977,7 @@ async function sendChat(targetToken, reportId, params) {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messages: history, target_token: targetToken || null, report: reportId || null,
-                             params: params || null }),
+                             params: params || null, no_report: !!noReport }),
     });
     const body = await res.json();
     running.remove();
