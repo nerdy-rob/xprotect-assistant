@@ -476,7 +476,12 @@ def build_system_prompt(user_text: str, target: dict | None = None) -> str:
         parts.append("COMMAND INDEX (MilestonePSTools; each line is Verb-Noun combinations):\n" + COMMAND_INDEX_TEXT)
     compact = PROVIDER == "local" and LOCAL_PROMPT == "compact"  # small models on CPUs read slowly
     chunks = []
-    for name in relevant_commands(user_text, limit=4 if compact else 6):
+    names = relevant_commands(user_text, limit=4 if compact else 6)
+    # Commands whose names do not share words with the usual phrasing of the task.
+    low = user_text.lower()
+    if re.search(r"\bstorage\b", low) and re.search(r"\bcameras?\b", low) and "Set-VmsDeviceStorage" in COMMANDS:
+        names = ["Set-VmsDeviceStorage"] + [n for n in names if n != "Set-VmsDeviceStorage"]
+    for name in names[:5 if compact else 7]:
         d = DOCS.get(name)
         if not d:
             continue
@@ -1131,6 +1136,17 @@ async def local_only(request: Request, call_next):
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
+
+
+def docs_query(msgs: list[dict]) -> str:
+    """Text used to pick the command docs and examples for the prompt. A short follow-up ("use the
+    suggestions", "yes, do it") names no commands, so the previous turns are added; otherwise the model is left
+    guessing cmdlet names (seen on the lab: it invented New-VmsArchiveStorage instead of Add-VmsStorage)."""
+    last = msgs[-1]["content"] if msgs else ""
+    if len(re.findall(r"\w+", last)) >= 8 and relevant_commands(last):
+        return last
+    recent = [m["content"] for m in msgs[-4:-1]]
+    return " ".join(recent + [last])
 
 
 def is_detailed_question(text: str) -> bool:
@@ -1929,7 +1945,7 @@ async def chat(req: ChatRequest):
                     "model_requires_approval": False, "forced_reasons": [], "warnings": [], "target": None,
                     "approval_id": None, "result": None}
 
-    system = build_system_prompt(msgs[-1]["content"], target)
+    system = build_system_prompt(docs_query(msgs), target)
     ask = {"anthropic": call_anthropic, "openai": call_openai, "local": call_local}[PROVIDER]
 
     try:
