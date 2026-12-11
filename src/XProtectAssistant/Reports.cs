@@ -42,7 +42,7 @@ public sealed class ReportCatalog
     private const RegexOptions I = RegexOptions.IgnoreCase;
     private static readonly Regex Edit = new(@"\b(set|change|update|modify|increase|decrease|reduce|extend|shorten|delete|remove|rename|move|" +
         @"enable|disable|create|new|add|send|trigger|acknowledge|close|assign|restart|replace|lock|unlock|" +
-        @"import|restore|reset)\b", I);
+        @"import|restore|reset|turn\s+(?:on|off)|switch\s+(?:on|off))\b", I);
     private static readonly Regex Breakdown = new(@"\b(breakdown|break\s+down|summary|summari[sz]e|count|counts|how\s+many|group|grouped|" +
         @"distribution|split|chart|graph|per|by|each|list|show|report)\b", I);
     private static readonly Regex Chart = new(@"\b(chart|charts|graph|graphs|plot|visuali[sz]e|visuali[sz]ation|dashboard|how\s+full|" +
@@ -85,6 +85,8 @@ public sealed class ReportCatalog
             return "camera_streams";
         if (M(t, @"\b(brands?|makes?|manufacturers?|vendors?|models?)\b") && M(t, @"\b(cameras?|hardware|devices?)\b") && Breakdown.IsMatch(t))
             return "camera_models";
+        if (M(t, @"\bmotion\b") && M(t, @"\b(detection|detect|enabled|on|off|which|all|every|each|cameras?|settings?|status|sensitivity)\b"))
+            return "motion";
         if (M(t, @"\b(snap\s?shots?|live\s+(?:images?|pictures?|views?|feeds?)|(?:images?|pictures?|photos?|stills?)\s+(?:of|from))\b") &&
             M(t, @"\b(cameras?|all|each|every)\b") && !M(t, @"\b(yesterday|ago|at\s+\d|recorded|playback|from\s+\d)\b"))
             return "snapshots";

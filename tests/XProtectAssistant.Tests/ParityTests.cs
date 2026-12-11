@@ -106,6 +106,9 @@ public class ParityTests
     [InlineData("live images from every camera", "snapshots")]
     [InlineData("show the front door camera as it was at 2pm yesterday", null)]
     [InlineData("change the snapshot settings on the cameras", null)]
+    [InlineData("do all of my cameras have motion enabled?", "motion")]
+    [InlineData("Which cameras have motion detection enabled?", "motion")]
+    [InlineData("turn on motion detection for the lobby camera", null)]
     public void SnapshotRequestsUseTheSnapshotWall(string text, string? want) =>
         Assert.Equal(want, ReportCatalog.MatchReport(text));
 
@@ -208,7 +211,7 @@ public class ParityTests
     [Fact]
     public void EveryReportHasItsScript()
     {
-        Assert.Equal(23, Catalog.Reports.Count);
+        Assert.Equal(24, Catalog.Reports.Count);
         Assert.All(Catalog.Reports.Values, r => Assert.False(string.IsNullOrWhiteSpace(r.Script), r.Id));
         Assert.Contains("sc_view", Catalog.Reports.Keys);
         Assert.Equal(5, Catalog.OptionScripts.Count);

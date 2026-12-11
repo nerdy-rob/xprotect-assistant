@@ -199,6 +199,24 @@
    "params": []
   },
   {
+   "id": "motion",
+   "label": "Motion detection",
+   "group": "Cameras and devices",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Whether motion detection is on for each camera, with its sensitivity, threshold and keyframe settings, from each camera's motion detection settings.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
    "id": "inventory",
    "label": "Hardware inventory",
    "group": "Cameras and devices",

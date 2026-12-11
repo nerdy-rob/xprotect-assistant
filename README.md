@@ -118,7 +118,7 @@ run one.
 
 ## Reports and quick actions
 
-23 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
+24 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
 on a machine that cannot run a model. The most used ones are buttons above the message box; the rest are
 under **All reports and actions…**, grouped by job. Most read-only reports also run when a message asks
 for them in plain words ("which cameras are offline", "show the audit log", "licence status").
@@ -135,6 +135,7 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 | Cameras and devices | Camera report | `Get-VmsCameraReport` summary; full report as a CSV (the password column is left out) |
 | Cameras and devices | Cameras by resolution and FPS | What each camera is actually sending: resolution, frame rate, codec |
 | Cameras and devices | Cameras by brand and model | Hardware by driver group and model |
+| Cameras and devices | Motion detection | Whether motion detection is on for each camera, with sensitivity, threshold and keyframe settings (optionally one recording server) |
 | Cameras and devices | Hardware inventory | Model, address, MAC, serial number, firmware and driver for every device |
 | Cameras and devices | Licences | Product, care level, expiry, licences activated against owned, devices in grace |
 | Security and access | Who has access (roles) | Every role and its members, Administrators first |

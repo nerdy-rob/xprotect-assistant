@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2 (in progress)
+
+- **Motion detection report**: whether motion detection is on for each camera, with sensitivity, threshold and
+  keyframe settings, a chart and a CSV. Questions such as "do all of my cameras have motion enabled?" open it
+  instead of asking the AI model.
+
 ## 2.0.1
 
 - **Built-in AI on the graphics card**: it failed with "Continuous decoding is not supported on the selected
