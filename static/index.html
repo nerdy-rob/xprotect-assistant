@@ -256,6 +256,32 @@
   .rep-form .changes-note { color: var(--change); font-size: 13.5px; margin: 0 0 14px; }
   .quick button.more { border-style: dashed; }
 
+  /* scheduled reports window and wizard */
+  #schDlg { width: min(720px, 94vw); }
+  .sch-steps { display: flex; gap: 6px; margin: 0 0 16px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+  .sch-steps span { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; }
+  .sch-steps span.on { color: var(--text); border-color: var(--accent); }
+  .sch-steps span.done { color: var(--read); }
+  .sch-row { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; background: var(--base); }
+  .sch-row.paused { opacity: .65; }
+  .sch-row b { font-weight: 600; }
+  .sch-row .sch-meta { color: var(--muted); font-size: 13px; margin-top: 2px; word-break: break-word; }
+  .sch-row .sch-last.ok { color: var(--read); } .sch-row .sch-last.bad { color: var(--error); }
+  .sch-row .sch-btns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .sch-row .sch-btns button, .folder-row button, .sch-empty button {
+    font: inherit; font-size: 13px; color: var(--muted); background: transparent; border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  .sch-row .sch-btns button:hover, .folder-row button:hover { color: var(--text); border-color: var(--muted); }
+  .sch-row .sch-btns button.danger:hover { color: var(--error); border-color: var(--error); }
+  .folder-row { display: flex; gap: 8px; align-items: flex-end; }
+  .folder-row .field { flex: 1; margin-bottom: 0; }
+  .folder-row button { padding: 9px 14px; margin-bottom: 1px; }
+  .sch-review { background: var(--base); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; }
+  .sch-review dt { color: var(--muted); font-size: 12.5px; } .sch-review dd { margin: 0 0 8px; word-break: break-word; }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--muted); margin: 0 0 14px; }
+  .check input { margin-top: 3px; }
+  .sch-empty { color: var(--muted); margin: 0 0 16px; }
+
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 600px) {
     header { padding: 12px 16px; flex-direction: column; gap: 2px; }
@@ -333,7 +359,7 @@
 <dialog id="repDlg" aria-labelledby="repTitle">
   <div id="repList">
     <h2 id="repTitle">Reports and actions</h2>
-    <p class="hint">Built-in scripts that run without the AI model. Actions that change XProtect show the script and wait for Approve &amp; Execute. To run a report on a schedule, use schedule_report.bat (see the README).</p>
+    <p class="hint">Built-in scripts that run without the AI model. Actions that change XProtect show the script and wait for Approve &amp; Execute. To run a report automatically, use <a href="#" id="repToSch">Scheduled reports</a>.</p>
     <div id="repGroups"></div>
     <div class="dlg-actions"><button type="button" class="discard" id="repClose">Close</button></div>
   </div>
@@ -346,6 +372,29 @@
     <div class="dlg-actions">
       <button type="button" class="discard" id="repBack">Back</button>
       <button type="submit" class="send" id="repGo">Run</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="schDlg" aria-labelledby="schTitle">
+  <div id="schList">
+    <h2 id="schTitle">Scheduled reports</h2>
+    <p class="hint">Reports that run by themselves and save to a folder. XProtect Assistant runs them while it is running (it stays in the tray); a run missed while it was closed happens when it next starts.</p>
+    <div id="schItems"></div>
+    <div class="conn-error" id="schListError" hidden></div>
+    <div class="dlg-actions">
+      <button type="button" class="discard" id="schClose">Close</button>
+      <button type="button" class="send" id="schNew">New schedule</button>
+    </div>
+  </div>
+  <form id="schWizard" class="rep-form" hidden autocomplete="off">
+    <h2 id="schWizTitle">New scheduled report</h2>
+    <div class="sch-steps" id="schSteps"></div>
+    <div id="schStep"></div>
+    <div class="conn-error" id="schError" hidden></div>
+    <div class="dlg-actions">
+      <button type="button" class="discard" id="schBack">Back</button>
+      <button type="submit" class="send" id="schNext">Next</button>
     </div>
   </form>
 </dialog>
@@ -1008,6 +1057,11 @@ async function loadReports() {
     b.onclick = () => startReport(rep);
     bar.append(b);
   });
+  const sched = el('button', 'more', 'Scheduled reports…');
+  sched.type = 'button';
+  sched.title = 'Run a report automatically and save it to a folder';
+  sched.onclick = openSchedules;
+  bar.append(sched);
   const more = el('button', 'more', 'All reports and actions…');
   more.type = 'button';
   more.onclick = openReports;
@@ -1069,53 +1123,69 @@ async function openReportForm(rep) {
   const go = document.getElementById('repGo');
   go.textContent = rep.changes ? 'Prepare' : 'Run';
   const fields = document.getElementById('repFields');
-  fields.textContent = '';
-  const inputs = [];
-  for (const p of rep.params) {
-    const lab = el('label', 'field', p.label + (p.required || p.type === 'choice' ? '' : ' (optional)'));
-    let ctl;
-    if (p.type === 'choice') {
-      ctl = document.createElement('select');
-      p.choices.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (v === p.default) o.selected = true; ctl.append(o); });
-    } else if (p.type === 'datetime') {
-      ctl = document.createElement('input'); ctl.type = 'datetime-local';
-      const d = new Date(Date.now() + (p.default_hours || 0) * 3600000), z = n => String(n).padStart(2, '0');
-      ctl.value = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
-    } else if (p.type === 'text') {
-      ctl = document.createElement('input'); ctl.type = 'text'; ctl.maxLength = p.max || 100;
-      ctl.placeholder = p.placeholder || ''; ctl.value = p.default || ''; ctl.spellcheck = false;
-    } else {
-      ctl = document.createElement('select');
-      const first = el('option', null, 'Loading…'); first.value = ''; ctl.append(first);
-      ctl.disabled = true;
-      loadOptions(p, ctl, err);
-    }
-    ctl.name = p.name;
-    if (p.required && p.type !== 'choice') ctl.required = true;
-    lab.append(ctl);
-    fields.append(lab);
-    inputs.push([p, ctl]);
-  }
+  const inputs = buildFields(rep.params, fields, err);
   repForm.onsubmit = ev => {
     ev.preventDefault();
-    const params = {}, shown = [];
-    for (const [p, ctl] of inputs) {
-      const v = (ctl.value || '').trim();
-      if (p.required && !v) { err.textContent = `${p.label} is required.`; err.hidden = false; ctl.focus(); return; }
-      params[p.name] = v;
-      if (ctl.tagName === 'SELECT' && ctl.selectedIndex >= 0) {
-        const t = ctl.options[ctl.selectedIndex].textContent;
-        params[p.name + '__label'] = t;
-        if (v || p.type !== 'choice') shown.push(`${p.label}: ${t}`);
-      } else if (v) shown.push(`${p.label}: ${p.type === 'datetime' ? v.replace('T', ' ') : v}`);
-    }
+    const got = collectFields(inputs, err);
+    if (!got) return;
     repDlg.close();
-    runReport(rep, params, shown);
+    runReport(rep, got.params, got.shown);
   };
   setTimeout(() => (inputs[0] && inputs[0][1]).focus(), 50);
 }
 
-async function loadOptions(p, ctl, err) {
+// Builds the inputs for a report's params into box; returns [[param, control], ...]. values pre-fills them.
+function buildFields(params, box, err, values) {
+  box.textContent = '';
+  const inputs = [];
+  values = values || {};
+  for (const p of params) {
+    const lab = el('label', 'field', p.label + (p.required || p.type === 'choice' ? '' : ' (optional)'));
+    let ctl;
+    if (p.type === 'choice') {
+      ctl = document.createElement('select');
+      const want = values[p.name] ?? p.default;
+      p.choices.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (v === want) o.selected = true; ctl.append(o); });
+    } else if (p.type === 'datetime') {
+      ctl = document.createElement('input'); ctl.type = 'datetime-local';
+      const d = new Date(Date.now() + (p.default_hours || 0) * 3600000), z = n => String(n).padStart(2, '0');
+      ctl.value = values[p.name] || `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+    } else if (p.type === 'text') {
+      ctl = document.createElement('input'); ctl.type = 'text'; ctl.maxLength = p.max || 100;
+      ctl.placeholder = p.placeholder || ''; ctl.value = values[p.name] ?? (p.default || ''); ctl.spellcheck = false;
+    } else {
+      ctl = document.createElement('select');
+      const first = el('option', null, 'Loading…'); first.value = ''; ctl.append(first);
+      ctl.disabled = true;
+      loadOptions(p, ctl, err, values[p.name]);
+    }
+    ctl.name = p.name;
+    if (p.required && p.type !== 'choice') ctl.required = true;
+    lab.append(ctl);
+    box.append(lab);
+    inputs.push([p, ctl]);
+  }
+  setTimeout(() => (inputs[0] && inputs[0][1]).focus(), 50);
+  return inputs;
+}
+
+// Reads the inputs back: {params, shown}, or null (with the error shown) when a required one is empty.
+function collectFields(inputs, err) {
+  const params = {}, shown = [];
+  for (const [p, ctl] of inputs) {
+    const v = (ctl.value || '').trim();
+    if (p.required && !v) { err.textContent = `${p.label} is required.`; err.hidden = false; ctl.focus(); return null; }
+    params[p.name] = v;
+    if (ctl.tagName === 'SELECT' && ctl.selectedIndex >= 0) {
+      const t = ctl.options[ctl.selectedIndex].textContent;
+      params[p.name + '__label'] = t;
+      if (v || p.type !== 'choice') shown.push(`${p.label}: ${t}`);
+    } else if (v) shown.push(`${p.label}: ${p.type === 'datetime' ? v.replace('T', ' ') : v}`);
+  }
+  return { params, shown };
+}
+
+async function loadOptions(p, ctl, err, selected) {
   try {
     const res = await fetch('/api/options/' + p.type);
     const body = await res.json();
@@ -1123,13 +1193,255 @@ async function loadOptions(p, ctl, err) {
     ctl.textContent = '';
     if (!p.required) { const o = el('option', null, p.all_label || '(any)'); o.value = ''; ctl.append(o); }
     else { const o = el('option', null, body.options.length ? 'Choose…' : 'Nothing to choose from'); o.value = ''; ctl.append(o); }
-    body.options.forEach(x => { const o = el('option', null, x.label); o.value = x.value; ctl.append(o); });
+    body.options.forEach(x => { const o = el('option', null, x.label); o.value = x.value; if (x.value === selected) o.selected = true; ctl.append(o); });
     ctl.disabled = false;
   } catch (e) {
     ctl.textContent = ''; const o = el('option', null, 'Could not load the list'); o.value = ''; ctl.append(o);
     err.textContent = String(e.message || e); err.hidden = false;
   }
 }
+// ---- Scheduled reports: a list, and a wizard (report, inputs, folder, frequency, review)
+const schDlg = document.getElementById('schDlg');
+const schList = document.getElementById('schList');
+const schWizard = document.getElementById('schWizard');
+let SCH = { default_folder: '', start_with_windows: false };
+document.getElementById('schClose').onclick = () => schDlg.close();
+document.getElementById('schNew').onclick = () => startWizard();
+document.getElementById('repToSch').onclick = ev => { ev.preventDefault(); repDlg.close(); openSchedules(); };
+
+async function api(method, url, body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || res.statusText);
+  return data;
+}
+
+function when(ts) {
+  if (!ts) return '';
+  const d = new Date(ts * 1000), now = new Date();
+  const day = d.toDateString() === now.toDateString() ? 'today'
+    : d.toDateString() === new Date(now.getTime() + 86400000).toDateString() ? 'tomorrow'
+    : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${day} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+async function openSchedules() {
+  if (!connected) { openConn(); return; }
+  schWizard.hidden = true; schList.hidden = false;
+  if (!schDlg.open) schDlg.showModal();
+  await refreshSchedules();
+}
+
+async function refreshSchedules() {
+  const box = document.getElementById('schItems'), err = document.getElementById('schListError');
+  err.hidden = true;
+  try { SCH = await api('GET', '/api/schedules'); }
+  catch (e) { err.textContent = String(e.message || e); err.hidden = false; return; }
+  box.textContent = '';
+  if (!SCH.schedules.length) {
+    box.append(el('p', 'sch-empty', 'No scheduled reports yet. Click New schedule to set one up.'));
+    return;
+  }
+  SCH.schedules.forEach(s => {
+    const row = el('div', 'sch-row' + (s.enabled ? '' : ' paused'));
+    const head = el('div');
+    head.append(el('b', null, s.report_label));
+    head.append(document.createTextNode(' · ' + s.when + (s.enabled ? '' : ' (paused)')));
+    row.append(head);
+    if (s.shown.length) row.append(el('div', 'sch-meta', s.shown.join(' · ')));
+    row.append(el('div', 'sch-meta', `${s.server} · saves to ${s.folder}`));
+    const status = s.running ? 'Running now…'
+      : (s.enabled && s.next_run ? `Next run ${when(s.next_run)}` : 'Paused');
+    row.append(el('div', 'sch-meta', status));
+    if (s.last_run) row.append(el('div', 'sch-meta sch-last ' + (s.last_ok ? 'ok' : 'bad'), `Last run ${when(s.last_run)}: ${s.last_message}`));
+    const btns = el('div', 'sch-btns');
+    const act = (label, what, cls) => {
+      const b = el('button', cls || null, label); b.type = 'button';
+      b.onclick = async () => {
+        if (what === 'delete' && !confirmDelete(row, b)) return;
+        btns.querySelectorAll('button').forEach(x => x.disabled = true);
+        if (what === 'run') b.textContent = 'Running…';
+        try { await api('POST', `/api/schedules/${s.id}/${what}`); }
+        catch (e) { err.textContent = String(e.message || e); err.hidden = false; }
+        refreshSchedules();
+      };
+      btns.append(b);
+    };
+    act('Run now', 'run');
+    act(s.enabled ? 'Pause' : 'Resume', s.enabled ? 'pause' : 'resume');
+    act('Delete', 'delete', 'danger');
+    row.append(btns);
+    box.append(row);
+  });
+}
+
+// Delete asks once on the button itself (no browser pop-up): the first click arms it, the second deletes.
+function confirmDelete(row, b) {
+  if (b.dataset.armed) return true;
+  b.dataset.armed = '1'; b.textContent = 'Click again to delete';
+  setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = 'Delete'; } }, 4000);
+  return false;
+}
+
+const WIZ_STEPS = ['Report', 'Options', 'Save to', 'How often', 'Check'];
+let WIZ = null;
+
+function startWizard() {
+  WIZ = { step: 0, rep: null, values: {}, shown: [], folder: SCH.default_folder || '',
+          freq: { kind: 'weekdays', time: '07:30', day: 1, every: 4 }, startup: !SCH.start_with_windows };
+  schList.hidden = true; schWizard.hidden = false;
+  showStep();
+}
+
+function stepList() { return WIZ.rep && !WIZ.rep.params.length ? WIZ_STEPS.filter(x => x !== 'Options') : WIZ_STEPS; }
+
+function showStep() {
+  const steps = stepList(), name = steps[WIZ.step];
+  const bar = document.getElementById('schSteps'); bar.textContent = '';
+  steps.forEach((t, i) => bar.append(el('span', i === WIZ.step ? 'on' : i < WIZ.step ? 'done' : '', `${i + 1}. ${t}`)));
+  const box = document.getElementById('schStep'), err = document.getElementById('schError');
+  box.textContent = ''; err.hidden = true;
+  const next = document.getElementById('schNext');
+  next.textContent = name === 'Check' ? 'Save schedule' : 'Next';
+  next.disabled = false;
+  document.getElementById('schBack').textContent = WIZ.step === 0 ? 'Cancel' : 'Back';
+  WIZ.collect = null;
+
+  if (name === 'Report') {
+    box.append(el('p', 'hint', 'Which report should run? Only reports that read information can be scheduled.'));
+    REPORT_GROUPS.forEach(g => {
+      const items = REPORT_LIST.filter(r => r.group === g && !r.changes);
+      if (!items.length) return;
+      const sec = el('section', 'rep-group'); sec.append(el('h3', null, g));
+      const grid = el('div', 'rep-grid');
+      items.forEach(rep => {
+        const b = el('button', 'rep-item'); b.type = 'button';
+        b.append(document.createTextNode(rep.label)); b.append(el('small', null, rep.explanation));
+        if (WIZ.rep && WIZ.rep.id === rep.id) b.style.borderColor = 'var(--accent)';
+        b.onclick = () => { if (!WIZ.rep || WIZ.rep.id !== rep.id) { WIZ.values = {}; WIZ.shown = []; } WIZ.rep = rep; WIZ.step++; showStep(); };
+        grid.append(b);
+      });
+      sec.append(grid); box.append(sec);
+    });
+    next.disabled = !WIZ.rep;
+    WIZ.collect = () => !!WIZ.rep;
+  } else if (name === 'Options') {
+    box.append(el('p', 'hint', `${WIZ.rep.label}: ${WIZ.rep.explanation} Periods such as "last 24 hours" count back from each run.`));
+    const holder = el('div'); box.append(holder);
+    const inputs = buildFields(WIZ.rep.params, holder, err, WIZ.values);
+    WIZ.collect = () => {
+      const got = collectFields(inputs, err);
+      if (!got) return false;
+      WIZ.values = got.params; WIZ.shown = got.shown; return true;
+    };
+  } else if (name === 'Save to') {
+    box.append(el('p', 'hint', 'Each run makes its own folder here, named after the report and the time, with report.html (open it, or print it to PDF), output.txt and the report\'s CSV files.'));
+    const row = el('div', 'folder-row');
+    const lab = el('label', 'field', 'Folder');
+    const inp = document.createElement('input'); inp.type = 'text'; inp.value = WIZ.folder; inp.spellcheck = false;
+    inp.placeholder = 'C:\\Reports or \\\\server\\share\\Reports';
+    lab.append(inp); row.append(lab);
+    const browse = el('button', null, 'Browse…'); browse.type = 'button';
+    browse.title = 'Opens the Windows folder picker on this PC (it may appear behind the browser)';
+    browse.onclick = async () => {
+      browse.disabled = true; browse.textContent = 'Choose in the window…';
+      try { const r = await api('POST', '/api/schedules/browse', { folder: inp.value }); if (r.folder) inp.value = r.folder; }
+      catch (e) { err.textContent = String(e.message || e); err.hidden = false; }
+      browse.disabled = false; browse.textContent = 'Browse…'; inp.focus();
+    };
+    row.append(browse); box.append(row);
+    setTimeout(() => inp.focus(), 50);
+    WIZ.collect = () => {
+      const v = inp.value.trim();
+      if (!v) { err.textContent = 'Choose a folder.'; err.hidden = false; return false; }
+      WIZ.folder = v; return true;
+    };
+  } else if (name === 'How often') {
+    box.append(el('p', 'hint', 'When should it run? Times are this PC\'s local time.'));
+    const f = WIZ.freq;
+    const kindLab = el('label', 'field', 'Repeat');
+    const kind = document.createElement('select');
+    [['daily', 'Every day'], ['weekdays', 'Weekdays (Monday to Friday)'], ['weekly', 'Once a week'],
+     ['monthly', 'Once a month'], ['hourly', 'Every few hours']].forEach(([v, t]) => {
+      const o = el('option', null, t); o.value = v; if (v === f.kind) o.selected = true; kind.append(o); });
+    kindLab.append(kind); box.append(kindLab);
+    const dayLab = el('label', 'field', 'Day'); const day = document.createElement('select'); dayLab.append(day); box.append(dayLab);
+    const everyLab = el('label', 'field', 'Every'); const every = document.createElement('select');
+    [1, 2, 3, 4, 6, 8, 12].forEach(h => { const o = el('option', null, h === 1 ? '1 hour' : `${h} hours`); o.value = h; if (h === f.every) o.selected = true; every.append(o); });
+    everyLab.append(every); box.append(everyLab);
+    const timeLab = el('label', 'field', 'Time'); const time = document.createElement('input'); time.type = 'time'; time.value = f.time;
+    timeLab.append(time); box.append(timeLab);
+    const sync = () => {
+      const k = kind.value;
+      day.textContent = '';
+      if (k === 'weekly') ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].forEach((t, i) => {
+        const o = el('option', null, t); o.value = i; if (i === f.day) o.selected = true; day.append(o); });
+      if (k === 'monthly') for (let i = 1; i <= 28; i++) { const o = el('option', null, String(i)); o.value = i; if (i === f.day) o.selected = true; day.append(o); }
+      dayLab.hidden = !(k === 'weekly' || k === 'monthly');
+      dayLab.firstChild.textContent = k === 'monthly' ? 'Day of the month (1 to 28, so every month has it)' : 'Day';
+      everyLab.hidden = k !== 'hourly';
+      timeLab.firstChild.textContent = k === 'hourly' ? 'Starting at' : 'Time';
+    };
+    kind.onchange = sync; sync();
+    WIZ.collect = () => {
+      if (!time.value) { err.textContent = 'Choose a time.'; err.hidden = false; return false; }
+      WIZ.freq = { kind: kind.value, time: time.value.slice(0, 5), day: Number(day.value || 0), every: Number(every.value) };
+      return true;
+    };
+  } else if (name === 'Check') {
+    box.append(el('p', 'hint', 'Check the details, then save. You can run it straight away from the list to test it.'));
+    const dl = el('dl', 'sch-review');
+    const add = (k, v) => { dl.append(el('dt', null, k)); dl.append(el('dd', null, v)); };
+    add('Report', WIZ.rep.label);
+    if (WIZ.shown.length) add('Options', WIZ.shown.join(' · '));
+    add('Server', (connInfo && (connInfo.name || connInfo.server)) || 'the current connection');
+    add('Save to', WIZ.folder);
+    add('How often', describeFreq(WIZ.freq));
+    box.append(dl);
+    if (!SCH.start_with_windows) {
+      const lab = el('label', 'check');
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = WIZ.startup;
+      cb.onchange = () => { WIZ.startup = cb.checked; };
+      lab.append(cb, el('span', null, 'Start XProtect Assistant with Windows, so scheduled reports run even after a restart (recommended).'));
+      box.append(lab);
+    }
+    WIZ.collect = async () => {
+      next.disabled = true; next.textContent = 'Saving…';
+      try {
+        await api('POST', '/api/schedules', { report: WIZ.rep.id, params: WIZ.values, folder: WIZ.folder,
+                                              frequency: WIZ.freq, start_with_windows: WIZ.startup && !SCH.start_with_windows });
+      } catch (e) {
+        err.textContent = String(e.message || e); err.hidden = false;
+        next.disabled = false; next.textContent = 'Save schedule';
+        return false;
+      }
+      schWizard.hidden = true; schList.hidden = false;
+      refreshSchedules();
+      return 'done';
+    };
+  }
+}
+
+function describeFreq(f) {
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  return { daily: `Every day at ${f.time}`, weekdays: `Weekdays at ${f.time}`, weekly: `Every ${days[f.day]} at ${f.time}`,
+           monthly: `On day ${f.day} of every month at ${f.time}`,
+           hourly: f.every === 1 ? `Every hour from ${f.time}` : `Every ${f.every} hours from ${f.time}` }[f.kind];
+}
+
+schWizard.onsubmit = async ev => {
+  ev.preventDefault();
+  if (!WIZ || !WIZ.collect) return;
+  const ok = await WIZ.collect();
+  if (ok === 'done' || !ok) return;
+  WIZ.step = Math.min(WIZ.step + 1, stepList().length - 1);
+  showStep();
+};
+document.getElementById('schBack').onclick = () => {
+  if (!WIZ || WIZ.step === 0) { schWizard.hidden = true; schList.hidden = false; refreshSchedules(); return; }
+  WIZ.step--; showStep();
+};
+
 async function runReport(rep, params, shown) {
   if (!connected) { openConn(); return; }
   if (busy) return;

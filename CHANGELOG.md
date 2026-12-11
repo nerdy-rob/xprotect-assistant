@@ -20,9 +20,13 @@ Rebuilt on .NET 10 so it installs in one step, following feedback from a Milesto
 - The built-in model gets a shorter prompt: the core commands plus the ones relevant to the request instead of
   all 291, and fewer reference docs. That is about 40% fewer tokens to read, so answers come sooner. The
   check for invented commands still uses the full list.
+- **Scheduled reports, rebuilt**: **Scheduled reports…** in the quick actions opens a wizard (report, its
+  options, folder with a Browse button, how often, check) and lists the schedules with Run now, Pause and
+  Delete. The app runs them itself while it runs in the tray, so no Task Scheduler or administrator rights
+  are needed; a run missed while it was closed happens when it next starts. Each run saves a folder with
+  report.html (charts included, printable to PDF), output.txt and the report's CSV or zip files.
 - **Removed**: the Python app, `install.bat`, `start.bat`, the single-file exe build, the PowerShell Gallery
-  module and Ollama support. Scheduled reports (`schedule_report.bat`) were part of the Python app and are
-  not in version 2 yet.
+  module and Ollama support.
 - If the graphics card runs out of memory (for example while another program holds a model on it), the
   built-in model switches to the processor and still answers.
 - A plain-English hint when the server does not accept this PC's Windows sign-in ("Failed to receive token

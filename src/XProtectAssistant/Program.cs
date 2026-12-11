@@ -75,6 +75,7 @@ var llm = LlmFactory.Create(settings, http);
 var assistant = new Assistant(settings, CommandIndex.Load(dataDirs), ReportCatalog.Load(Path.Combine(appDir, "data")),
                               new PowerShellRunner(settings), llm);
 builder.Services.AddSingleton(assistant);
+var schedules = new ScheduleStore(assistant);
 
 var app = builder.Build();
 var stopping = app.Lifetime.ApplicationStopping;
@@ -137,12 +138,28 @@ app.MapGet("/api/download/{fid}/{name}", (string fid, string name) =>
     var type = PowerShellRunner.DownloadTypes.GetValueOrDefault(Path.GetExtension(path)) ?? "application/octet-stream";
     return Results.File(path, type, name);
 });
+app.MapGet("/api/schedules", () => Json(schedules.List()));
+app.MapPost("/api/schedules", async (HttpRequest req) => Json(schedules.Create(await Body(req))));
+app.MapPost("/api/schedules/{id}/{what}", async (string id, string what) => Json(await schedules.Change(id, what)));
+app.MapPost("/api/schedules/browse", async (HttpRequest req) =>
+{
+    var start = ModelReply.Str((await Body(req))["folder"]);
+    var picked = await Tray.BrowseFolder(start.Length > 0 ? start : ScheduleStore.DefaultFolder());
+    return Json(new JsonObject { ["folder"] = picked });
+});
+app.MapPost("/api/startup", async (HttpRequest req) =>
+{
+    var on = ModelReply.Truthy((await Body(req))["enabled"]);
+    try { Tray.StartsWithWindows = on; } catch (Exception e) { throw new ApiException(500, "Could not change Start with Windows: " + e.Message); }
+    return Json(new JsonObject { ["start_with_windows"] = on });
+});
 app.UseStaticFiles(new StaticFileOptions { RequestPath = "/static", FileProvider = new PhysicalFileProvider(staticDir) });
 app.MapGet("/favicon.ico", () => Results.File(Path.Combine(staticDir, "icon.ico"), "image/x-icon"));
 app.MapGet("/", () => Results.File(Path.Combine(staticDir, "index.html"), "text/html; charset=utf-8"));
 
 _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));
+_ = Task.Run(() => schedules.Loop(stopping));
 if (llm is LocalLlm local && local.Configured) _ = local.WarmUpAsync();
 
 Console.WriteLine($"XProtect Assistant {Settings.Version} running at {url}  (tray icon > Quit to stop)");

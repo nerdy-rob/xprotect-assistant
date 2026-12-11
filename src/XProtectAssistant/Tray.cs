@@ -133,6 +133,38 @@ public static class Tray
         return t;
     }
 
+    /// <summary>Windows' own folder picker, for the schedule wizard's Browse button (the browser cannot pick a folder
+    /// path). Shown on top of other windows; returns null when cancelled.</summary>
+    public static Task<string?> BrowseFolder(string? start)
+    {
+        var tcs = new TaskCompletionSource<string?>();
+        var t = new Thread(() =>
+        {
+            try
+            {
+                using var owner = new System.Windows.Forms.Form
+                {
+                    TopMost = true, ShowInTaskbar = false, Width = 0, Height = 0,
+                    StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen,
+                    FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, Opacity = 0,
+                };
+                owner.Show();
+                owner.Activate();
+                using var dlg = new System.Windows.Forms.FolderBrowserDialog
+                {
+                    Description = "Choose where XProtect Assistant saves scheduled reports",
+                    UseDescriptionForTitle = true, ShowNewFolderButton = true,
+                };
+                if (!string.IsNullOrEmpty(start) && Directory.Exists(start)) dlg.InitialDirectory = start;
+                tcs.TrySetResult(dlg.ShowDialog(owner) == System.Windows.Forms.DialogResult.OK ? dlg.SelectedPath : null);
+            }
+            catch (Exception e) { tcs.TrySetException(e); }
+        }) { IsBackground = true, Name = "FolderPicker" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return tcs.Task;
+    }
+
     public static void ShowError(string message)
     {
         try

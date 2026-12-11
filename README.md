@@ -171,6 +171,24 @@ recorder disk, refreshed in the background every 5 minutes while connected (`GLA
 0 turns it off). Amber and red mark problems. Click a figure to open the matching report, or **Refresh**
 to check now. The disk figure needs WinRM access to the recording servers, like the disk usage report.
 
+### Scheduled reports
+
+**Scheduled reports…** in the quick actions lists your schedules and sets up new ones with a short wizard:
+
+1. **Report**: any read-only report (actions that change XProtect cannot be scheduled).
+2. **Options**: the report's inputs. Periods such as "last 24 hours" count back from each run.
+3. **Save to**: a folder on this PC or a network share (**Browse…** opens the Windows folder picker). Each run
+   makes its own folder there, such as `Camera health check 2026-12-12 0730`, with `report.html` (charts
+   included; open it or print it to PDF), `output.txt` and the report's CSV or zip files.
+4. **How often**: every day, weekdays, once a week, once a month, or every 1 to 12 hours, at a set time.
+5. **Check**: review and save.
+
+The list shows each schedule's next and last run with **Run now**, **Pause** and **Delete**. Schedules are kept
+in `%LOCALAPPDATA%\XProtectAssistant\schedules.json` and use the saved connection of the server you were
+connected to when you made them. XProtect Assistant runs them itself while it is running in the tray, so tick
+**Start with Windows** (offered by the wizard, or in the tray menu) to keep them going after a restart; a run
+missed while the app was closed happens as soon as it starts again.
+
 ### Downloading results
 
 - **CSV and zip files**: every report saves its tables as CSV files, shown as download links under the
