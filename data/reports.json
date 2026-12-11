@@ -1,0 +1,531 @@
+{
+ "groups": [
+  "Health",
+  "Storage and recording",
+  "Cameras and devices",
+  "Security and access",
+  "Configuration",
+  "Quick actions"
+ ],
+ "reports": [
+  {
+   "id": "health",
+   "label": "Camera health check",
+   "group": "Health",
+   "pinned": true,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Cameras that are not started or have errors, as reported by each recording server (the same view as the Management Client), with a note if the Event Server disagrees. The full list is a CSV download.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "recorders",
+   "label": "Recording servers and failover",
+   "group": "Health",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Whether each recording server answers, how many of its cameras are responding and recording, and the failover servers with their assignment.",
+   "params": []
+  },
+  {
+   "id": "open_alarms",
+   "label": "Open alarms",
+   "group": "Health",
+   "pinned": true,
+   "changes": false,
+   "timeout": 180,
+   "explanation": "Alarms that are not closed, newest first, with counts by priority and by state.",
+   "params": []
+  },
+  {
+   "id": "log",
+   "label": "Recent log entries",
+   "group": "Health",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Entries from the XProtect log server for the period, with errors and warnings first and counts by category and source.",
+   "params": [
+    {
+     "name": "logtype",
+     "type": "choice",
+     "label": "Log",
+     "default": "System",
+     "choices": [
+      [
+       "System",
+       "System log"
+      ],
+      [
+       "Audit",
+       "Audit log (who did what)"
+      ],
+      [
+       "Rules",
+       "Rule log"
+      ]
+     ]
+    },
+    {
+     "name": "hours",
+     "type": "choice",
+     "label": "Period",
+     "default": "24",
+     "choices": [
+      [
+       "1",
+       "Last hour"
+      ],
+      [
+       "4",
+       "Last 4 hours"
+      ],
+      [
+       "24",
+       "Last 24 hours"
+      ],
+      [
+       "72",
+       "Last 3 days"
+      ],
+      [
+       "168",
+       "Last 7 days"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "storage",
+   "label": "Recorder disk usage",
+   "group": "Storage and recording",
+   "pinned": true,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Storage used against each storage profile's maximum size, then the disks those storages are on, grouped by recording server. Bars turn amber above 75% and red above 90%.",
+   "params": []
+  },
+  {
+   "id": "retention",
+   "label": "Retention check",
+   "group": "Storage and recording",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Each camera's oldest recording compared with its storage's retention target, and the space each camera uses.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "evidence",
+   "label": "Evidence locks and bookmarks",
+   "group": "Storage and recording",
+   "pinned": false,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "Every evidence lock with its expiry, and recent bookmarks per camera.",
+   "params": [
+    {
+     "name": "days",
+     "type": "choice",
+     "label": "Bookmarks from",
+     "default": "7",
+     "choices": [
+      [
+       "1",
+       "Last 24 hours"
+      ],
+      [
+       "7",
+       "Last 7 days"
+      ],
+      [
+       "30",
+       "Last 30 days"
+      ],
+      [
+       "90",
+       "Last 90 days"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "camera_report",
+   "label": "Camera report",
+   "group": "Cameras and devices",
+   "pinned": true,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "Camera report from Get-VmsCameraReport: a summary table here, with the full report (every column) as a CSV download and saved in Documents\\XProtect Assistant\\Reports.",
+   "params": []
+  },
+  {
+   "id": "camera_streams",
+   "label": "Cameras by resolution and FPS",
+   "group": "Cameras and devices",
+   "pinned": false,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "Cameras grouped by the resolution, frame rate and codec each camera is actually sending (recorded stream, or live if not recording), from Get-VmsCameraReport.",
+   "params": []
+  },
+  {
+   "id": "camera_models",
+   "label": "Cameras by brand and model",
+   "group": "Cameras and devices",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Hardware grouped by brand (the driver group) and model, with the number of cameras on each.",
+   "params": []
+  },
+  {
+   "id": "inventory",
+   "label": "Hardware inventory",
+   "group": "Cameras and devices",
+   "pinned": false,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "Every hardware device with model, address, MAC, serial number, firmware and driver, ready to hand over as a CSV.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "licences",
+   "label": "Licences",
+   "group": "Cameras and devices",
+   "pinned": true,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "Product and care level, licence expiry, licences activated against those owned, and any devices in grace or unlicensed.",
+   "params": []
+  },
+  {
+   "id": "access",
+   "label": "Who has access (roles)",
+   "group": "Security and access",
+   "pinned": false,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "Every role and its members, with the Administrators role (full control) listed first.",
+   "params": []
+  },
+  {
+   "id": "basic_users",
+   "label": "Basic users",
+   "group": "Security and access",
+   "pinned": false,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "Milestone basic users (not Windows accounts), their status and the roles they are in.",
+   "params": []
+  },
+  {
+   "id": "passwords",
+   "label": "Hardware password check",
+   "group": "Security and access",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Devices sharing the same password, or using a blank, short or common default password. Passwords are compared on this computer and never shown.",
+   "params": []
+  },
+  {
+   "id": "rules",
+   "label": "Rules",
+   "group": "Configuration",
+   "pinned": false,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "Every rule, whether it is enabled, what starts it and what it does.",
+   "params": []
+  },
+  {
+   "id": "backup",
+   "label": "Configuration backup",
+   "group": "Configuration",
+   "pinned": false,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "Exports rules, roles, view groups, hardware, storage, the camera report and basic users into one zip file. Nothing in XProtect is changed.",
+   "params": []
+  },
+  {
+   "id": "snapshots",
+   "label": "Live snapshot wall",
+   "group": "Quick actions",
+   "pinned": false,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "A live image from up to 12 cameras.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "playback",
+   "label": "Check recordings on a camera",
+   "group": "Quick actions",
+   "pinned": false,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "How much of the period was recorded, every recording sequence, and the gaps.",
+   "params": [
+    {
+     "name": "camera",
+     "type": "camera",
+     "label": "Camera",
+     "required": true
+    },
+    {
+     "name": "hours",
+     "type": "choice",
+     "label": "Period",
+     "default": "24",
+     "choices": [
+      [
+       "1",
+       "Last hour"
+      ],
+      [
+       "4",
+       "Last 4 hours"
+      ],
+      [
+       "24",
+       "Last 24 hours"
+      ],
+      [
+       "72",
+       "Last 3 days"
+      ],
+      [
+       "168",
+       "Last 7 days"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "enable_camera",
+   "label": "Enable or disable a camera",
+   "group": "Quick actions",
+   "pinned": false,
+   "changes": true,
+   "timeout": 120,
+   "explanation": "Enables or disables one camera, for example for a maintenance window. It can switch the camera back automatically after a set time.",
+   "params": [
+    {
+     "name": "camera",
+     "type": "camera_all",
+     "label": "Camera",
+     "required": true
+    },
+    {
+     "name": "state",
+     "type": "choice",
+     "label": "Change to",
+     "default": "Disable",
+     "choices": [
+      [
+       "Disable",
+       "Disabled"
+      ],
+      [
+       "Enable",
+       "Enabled"
+      ]
+     ]
+    },
+    {
+     "name": "undo",
+     "type": "choice",
+     "label": "Switch back after",
+     "default": "0",
+     "choices": [
+      [
+       "0",
+       "Don't switch back"
+      ],
+      [
+       "15",
+       "15 minutes"
+      ],
+      [
+       "30",
+       "30 minutes"
+      ],
+      [
+       "60",
+       "1 hour"
+      ],
+      [
+       "120",
+       "2 hours"
+      ],
+      [
+       "240",
+       "4 hours"
+      ],
+      [
+       "480",
+       "8 hours"
+      ],
+      [
+       "1440",
+       "24 hours"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sc_view",
+   "label": "Add the assistant to Smart Client",
+   "group": "Quick actions",
+   "pinned": true,
+   "changes": true,
+   "timeout": 120,
+   "explanation": "Creates a Smart Client view with one tile showing this app as a web page. 127.0.0.1 means the PC running Smart Client, so the app must run on that PC too (or use the address of the PC running it, which then has to accept connections from other PCs). Smart Client shows it in Standard display mode (Edge), which does not work when Smart Client runs as administrator.",
+   "params": [
+    {
+     "name": "group",
+     "type": "text",
+     "label": "View group",
+     "max": 60,
+     "required": true,
+     "default": "XProtect Assistant"
+    },
+    {
+     "name": "view",
+     "type": "text",
+     "label": "View name",
+     "max": 60,
+     "required": true,
+     "default": "XProtect Assistant"
+    },
+    {
+     "name": "url",
+     "type": "text",
+     "label": "Page address",
+     "max": 300,
+     "required": true,
+     "default_app_url": true
+    }
+   ]
+  },
+  {
+   "id": "evidence_add",
+   "label": "Add an evidence lock",
+   "group": "Quick actions",
+   "pinned": false,
+   "changes": true,
+   "timeout": 120,
+   "explanation": "Protects the footage from one camera for the chosen period so retention does not delete it.",
+   "params": [
+    {
+     "name": "camera",
+     "type": "camera",
+     "label": "Camera",
+     "required": true
+    },
+    {
+     "name": "from",
+     "type": "datetime",
+     "label": "Footage from",
+     "default_hours": -1,
+     "required": true
+    },
+    {
+     "name": "to",
+     "type": "datetime",
+     "label": "Footage to",
+     "default_hours": 0,
+     "required": true
+    },
+    {
+     "name": "header",
+     "type": "text",
+     "label": "Title",
+     "max": 100,
+     "required": true,
+     "placeholder": "Incident 1234, loading dock"
+    },
+    {
+     "name": "keepdays",
+     "type": "choice",
+     "label": "Keep for",
+     "default": "30",
+     "choices": [
+      [
+       "7",
+       "7 days"
+      ],
+      [
+       "30",
+       "30 days"
+      ],
+      [
+       "90",
+       "90 days"
+      ],
+      [
+       "365",
+       "1 year"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "evidence_remove",
+   "label": "Remove an evidence lock",
+   "group": "Quick actions",
+   "pinned": false,
+   "changes": true,
+   "timeout": 120,
+   "explanation": "Removes an evidence lock. The footage it protected is then deleted by normal retention.",
+   "params": [
+    {
+     "name": "lock",
+     "type": "evidence_lock",
+     "label": "Evidence lock",
+     "required": true
+    }
+   ]
+  }
+ ]
+}

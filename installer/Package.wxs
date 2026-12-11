@@ -1,0 +1,52 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="XProtect Assistant"
+           Manufacturer="nerdy-rob"
+           Version="$(var.Version)"
+           UpgradeCode="6C1E8E5B-3D3A-4E8B-9B7E-58C1F3A0B2D4"
+           Scope="perMachine">
+
+    <SummaryInformation Description="XProtect Assistant: plain-English Milestone XProtect administration" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of XProtect Assistant is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="low" />
+
+    <Icon Id="AppIcon" SourceFile="..\static\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/nerdy-rob/xprotect-assistant" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="XProtect Assistant" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="XProtect Assistant" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="XProtect Assistant" Level="1">
+      <!-- The published app, its page and data, and the model in model\ -->
+      <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)**" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+
+    <Component Id="StartMenu" Directory="AppMenuFolder" Guid="3F0B6B0C-7A61-4C55-9E77-2B8B7B5C2E11">
+      <Shortcut Id="AppShortcut" Name="XProtect Assistant" Description="Plain-English Milestone XProtect administration"
+                Target="[INSTALLFOLDER]XProtectAssistant.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
+      <Shortcut Id="SettingsShortcut" Name="XProtect Assistant settings" Description="Choose the AI and other settings"
+                Target="[INSTALLFOLDER]XProtectAssistant.exe" Arguments="--settings" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
+      <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKMU" Key="Software\XProtectAssistant" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- Wizard: welcome, licence, folder, install, then an option to start the app. -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Start XProtect Assistant" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchApp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]XProtectAssistant.exe&quot;"
+                  Return="asyncNoWait" Impersonate="yes" Execute="immediate" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApp"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+  </Package>
+</Wix>

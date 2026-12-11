@@ -1,0 +1,1706 @@
+{
+ "classify": [
+  {
+   "code": "Import-Module MilestonePSTools; Connect-Vms -Name 'X' -AcceptEula | Out-Null\n# Retrieve the camera's configuration item directly\n$cameraConfig = Get-ConfigurationItem -Kind 'Camera' -Name 'Corridor'\n# Update the description property directly on the configuration object\n$cameraConfig.Description = 'test from assistant'\ntry { $cameraConfig.Save() } catch { exit 1 }\n",
+   "reasons": [
+    "mutating method call",
+    "property assignment"
+   ]
+  },
+  {
+   "code": "function Test-Thing($a) { return $false }\nGet-VmsCamera | Where-Object { Test-Thing $_ }",
+   "reasons": []
+  },
+  {
+   "code": "Get-VmsCamera | Select-Object Name, Description | Format-Table",
+   "reasons": []
+  },
+  {
+   "code": "# the camera's name\nGet-VmsCamera | Set-VmsCamera -Description 'x'",
+   "reasons": [
+    "uses Set-VmsCamera"
+   ]
+  },
+  {
+   "code": "$a = 'it''s'; Set-VmsCamera -Description 'x'",
+   "reasons": [
+    "uses Set-VmsCamera"
+   ]
+  },
+  {
+   "code": "<# don't #>\n$c = Get-VmsCamera; $c.Description = 'x'; $c.Save()",
+   "reasons": [
+    "mutating method call",
+    "property assignment"
+   ]
+  },
+  {
+   "code": "$t = @'\nSet-VmsCamera won't run\n'@\nGet-VmsCamera",
+   "reasons": []
+  },
+  {
+   "code": "Write-Host \"$(Remove-VmsCamera -Camera $c)\"",
+   "reasons": [
+    "uses Remove-VmsCamera"
+   ]
+  },
+  {
+   "code": "Write-Host 'Remove-VmsCamera is dangerous'",
+   "reasons": []
+  },
+  {
+   "code": "Write-Host \"User-defined Events: $n\"",
+   "reasons": []
+  },
+  {
+   "code": "Write-Host \"say `\"hi`\" it's\"; $c.Save()",
+   "reasons": [
+    "mutating method call"
+   ]
+  },
+  {
+   "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+   "reasons": []
+  },
+  {
+   "code": "Get-VmsCamera | Export-Csv -Path 'C:\\x.csv'",
+   "reasons": [
+    "uses Export-Csv"
+   ]
+  },
+  {
+   "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\cameras_per_port.chart.json\" -Value $j -Encoding UTF8",
+   "reasons": []
+  },
+  {
+   "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\$(Remove-VmsCamera -Camera $c)\" -Value 1",
+   "reasons": [
+    "uses Set-Content",
+    "uses Remove-VmsCamera"
+   ]
+  },
+  {
+   "code": "Set-Content -Path \"C:\\Windows\\x.txt\" -Value 1",
+   "reasons": [
+    "uses Set-Content"
+   ]
+  },
+  {
+   "code": "$p = \"$env:XPA_OUT_DIR\\a.csv\"\nGet-VmsCamera | Export-Csv -Path $p",
+   "reasons": []
+  },
+  {
+   "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\n$p = 'C:\\Windows\\a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+   "reasons": [
+    "uses Export-Csv"
+   ]
+  },
+  {
+   "code": "Get-VmsCamera | Where-Object Name -like '*door*' | Format-Table Name, Enabled -AutoSize | Out-String -Width 200",
+   "reasons": []
+  },
+  {
+   "code": "$cams = Get-VmsCamera; foreach ($c in $cams) { $c.Enabled = $false; $c.Save() }",
+   "reasons": [
+    "mutating method call",
+    "property assignment"
+   ]
+  },
+  {
+   "code": "Invoke-Expression 'Get-VmsCamera'",
+   "reasons": [
+    "uses Invoke-Expression",
+    "dynamic or remote code execution"
+   ]
+  },
+  {
+   "code": "[System.IO.File]::WriteAllText('C:\\x', 'y')",
+   "reasons": [
+    "static .NET method call"
+   ]
+  },
+  {
+   "code": "[guid]::NewGuid(); [math]::Round(1.5); Get-VmsCamera",
+   "reasons": []
+  },
+  {
+   "code": "& 'C:\\x.exe'",
+   "reasons": [
+    "call operator"
+   ]
+  },
+  {
+   "code": "Get-VmsCamera > C:\\out.txt",
+   "reasons": [
+    "output redirection"
+   ]
+  },
+  {
+   "code": "Get-VmsHardwarePassword",
+   "reasons": [
+    "Get-VmsHardwarePassword returns credentials or tokens"
+   ]
+  },
+  {
+   "code": "Remove-VmsCamera -Camera $c -Confirm:$false",
+   "reasons": [
+    "uses Remove-VmsCamera"
+   ]
+  },
+  {
+   "code": "Start-Process notepad",
+   "reasons": [
+    "uses Start-Process"
+   ]
+  },
+  {
+   "code": "$x = Get-VmsCamera; $x.Name = 'new'",
+   "reasons": [
+    "property assignment"
+   ]
+  },
+  {
+   "code": "Get-VmsCamera | ForEach-Object { $_.Name }",
+   "reasons": []
+  },
+  {
+   "code": "Get-VmsDeviceStatus | Where-Object { $_.Error } | Select-Object -First 5",
+   "reasons": []
+  },
+  {
+   "code": "New-Item -Path C:\\temp -ItemType Directory",
+   "reasons": [
+    "uses New-Item"
+   ]
+  },
+  {
+   "code": "Get-Date; (Get-Date).AddDays(-1)",
+   "reasons": []
+  },
+  {
+   "code": "@\"\nRemove-VmsCamera\n\"@\nGet-VmsCamera",
+   "reasons": []
+  },
+  {
+   "code": "Write-Host \"Done: $($cam.Name) is now $(if ($x) {'on'} else {'off'})\"",
+   "reasons": []
+  },
+  {
+   "code": "Get-ConfigurationItem -Path $p | Set-ConfigurationItemProperty -Key 'Enabled' -Value 'False'",
+   "reasons": [
+    "uses Set-ConfigurationItemProperty"
+   ]
+  },
+  {
+   "code": "$ErrorActionPreference = 'Stop'\n$cam = Get-VmsCamera -Id 'x'\n$cam | Set-VmsCamera -Enabled $false",
+   "reasons": [
+    "uses Set-VmsCamera"
+   ]
+  },
+  {
+   "code": "Get-VmsCamera | Export-Csv -Path (Join-Path $env:XPA_OUT_DIR 'cams.csv') -NoTypeInformation",
+   "reasons": []
+  },
+  {
+   "code": "$f = Join-Path $env:XPA_OUT_DIR 'a.png'; Get-Snapshot -Camera $c -Live -Save -Path $env:XPA_OUT_DIR",
+   "reasons": []
+  }
+ ],
+ "strip": [
+  {
+   "code": "Import-Module MilestonePSTools; Connect-Vms -Name 'X' -AcceptEula | Out-Null\n# Retrieve the camera's configuration item directly\n$cameraConfig = Get-ConfigurationItem -Kind 'Camera' -Name 'Corridor'\n# Update the description property directly on the configuration object\n$cameraConfig.Description = 'test from assistant'\ntry { $cameraConfig.Save() } catch { exit 1 }\n",
+   "out": "Import-Module MilestonePSTools; Connect-Vms -Name '' -AcceptEula | Out-Null\n\n$cameraConfig = Get-ConfigurationItem -Kind '' -Name ''\n\n$cameraConfig.Description = ''\ntry { $cameraConfig.Save() } catch { exit 1 }\n",
+   "out_blank": "Import-Module MilestonePSTools; Connect-Vms -Name '' -AcceptEula | Out-Null\n\n$cameraConfig = Get-ConfigurationItem -Kind '' -Name ''\n\n$cameraConfig.Description = ''\ntry { $cameraConfig.Save() } catch { exit 1 }\n"
+  },
+  {
+   "code": "function Test-Thing($a) { return $false }\nGet-VmsCamera | Where-Object { Test-Thing $_ }",
+   "out": "function Test-Thing($a) { return $false }\nGet-VmsCamera | Where-Object { Test-Thing $_ }",
+   "out_blank": "function Test-Thing($a) { return $false }\nGet-VmsCamera | Where-Object { Test-Thing $_ }"
+  },
+  {
+   "code": "Get-VmsCamera | Select-Object Name, Description | Format-Table",
+   "out": "Get-VmsCamera | Select-Object Name, Description | Format-Table",
+   "out_blank": "Get-VmsCamera | Select-Object Name, Description | Format-Table"
+  },
+  {
+   "code": "# the camera's name\nGet-VmsCamera | Set-VmsCamera -Description 'x'",
+   "out": "\nGet-VmsCamera | Set-VmsCamera -Description ''",
+   "out_blank": "\nGet-VmsCamera | Set-VmsCamera -Description ''"
+  },
+  {
+   "code": "$a = 'it''s'; Set-VmsCamera -Description 'x'",
+   "out": "$a = ''; Set-VmsCamera -Description ''",
+   "out_blank": "$a = ''; Set-VmsCamera -Description ''"
+  },
+  {
+   "code": "<# don't #>\n$c = Get-VmsCamera; $c.Description = 'x'; $c.Save()",
+   "out": " \n$c = Get-VmsCamera; $c.Description = ''; $c.Save()",
+   "out_blank": " \n$c = Get-VmsCamera; $c.Description = ''; $c.Save()"
+  },
+  {
+   "code": "$t = @'\nSet-VmsCamera won't run\n'@\nGet-VmsCamera",
+   "out": "$t = ''\nGet-VmsCamera",
+   "out_blank": "$t = ''\nGet-VmsCamera"
+  },
+  {
+   "code": "Write-Host \"$(Remove-VmsCamera -Camera $c)\"",
+   "out": "Write-Host \"\" $(Remove-VmsCamera -Camera $c)",
+   "out_blank": "Write-Host ''"
+  },
+  {
+   "code": "Write-Host 'Remove-VmsCamera is dangerous'",
+   "out": "Write-Host ''",
+   "out_blank": "Write-Host ''"
+  },
+  {
+   "code": "Write-Host \"User-defined Events: $n\"",
+   "out": "Write-Host \"\"",
+   "out_blank": "Write-Host ''"
+  },
+  {
+   "code": "Write-Host \"say `\"hi`\" it's\"; $c.Save()",
+   "out": "Write-Host \"\"; $c.Save()",
+   "out_blank": "Write-Host ''; $c.Save()"
+  },
+  {
+   "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": "$p = Join-Path $env:XPA_OUT_DIR ''\nGet-VmsCamera | Export-Csv -Path $p",
+   "out_blank": "$p = Join-Path $env:XPA_OUT_DIR ''\nGet-VmsCamera | Export-Csv -Path $p"
+  },
+  {
+   "code": "Get-VmsCamera | Export-Csv -Path 'C:\\x.csv'",
+   "out": "Get-VmsCamera | Export-Csv -Path ''",
+   "out_blank": "Get-VmsCamera | Export-Csv -Path ''"
+  },
+  {
+   "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\cameras_per_port.chart.json\" -Value $j -Encoding UTF8",
+   "out": "Set-Content -Path \"\" -Value $j -Encoding UTF8",
+   "out_blank": "Set-Content -Path '' -Value $j -Encoding UTF8"
+  },
+  {
+   "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\$(Remove-VmsCamera -Camera $c)\" -Value 1",
+   "out": "Set-Content -Path \"\" $(Remove-VmsCamera -Camera $c) -Value 1",
+   "out_blank": "Set-Content -Path '' -Value 1"
+  },
+  {
+   "code": "Set-Content -Path \"C:\\Windows\\x.txt\" -Value 1",
+   "out": "Set-Content -Path \"\" -Value 1",
+   "out_blank": "Set-Content -Path '' -Value 1"
+  },
+  {
+   "code": "$p = \"$env:XPA_OUT_DIR\\a.csv\"\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": "$p = \"\"\nGet-VmsCamera | Export-Csv -Path $p",
+   "out_blank": "$p = ''\nGet-VmsCamera | Export-Csv -Path $p"
+  },
+  {
+   "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\n$p = 'C:\\Windows\\a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": "$p = Join-Path $env:XPA_OUT_DIR ''\n$p = ''\nGet-VmsCamera | Export-Csv -Path $p",
+   "out_blank": "$p = Join-Path $env:XPA_OUT_DIR ''\n$p = ''\nGet-VmsCamera | Export-Csv -Path $p"
+  },
+  {
+   "code": "Get-VmsCamera | Where-Object Name -like '*door*' | Format-Table Name, Enabled -AutoSize | Out-String -Width 200",
+   "out": "Get-VmsCamera | Where-Object Name -like '' | Format-Table Name, Enabled -AutoSize | Out-String -Width 200",
+   "out_blank": "Get-VmsCamera | Where-Object Name -like '' | Format-Table Name, Enabled -AutoSize | Out-String -Width 200"
+  },
+  {
+   "code": "$cams = Get-VmsCamera; foreach ($c in $cams) { $c.Enabled = $false; $c.Save() }",
+   "out": "$cams = Get-VmsCamera; foreach ($c in $cams) { $c.Enabled = $false; $c.Save() }",
+   "out_blank": "$cams = Get-VmsCamera; foreach ($c in $cams) { $c.Enabled = $false; $c.Save() }"
+  },
+  {
+   "code": "Invoke-Expression 'Get-VmsCamera'",
+   "out": "Invoke-Expression ''",
+   "out_blank": "Invoke-Expression ''"
+  },
+  {
+   "code": "[System.IO.File]::WriteAllText('C:\\x', 'y')",
+   "out": "[System.IO.File]::WriteAllText('', '')",
+   "out_blank": "[System.IO.File]::WriteAllText('', '')"
+  },
+  {
+   "code": "[guid]::NewGuid(); [math]::Round(1.5); Get-VmsCamera",
+   "out": "[guid]::NewGuid(); [math]::Round(1.5); Get-VmsCamera",
+   "out_blank": "[guid]::NewGuid(); [math]::Round(1.5); Get-VmsCamera"
+  },
+  {
+   "code": "& 'C:\\x.exe'",
+   "out": "& ''",
+   "out_blank": "& ''"
+  },
+  {
+   "code": "Get-VmsCamera > C:\\out.txt",
+   "out": "Get-VmsCamera > C:\\out.txt",
+   "out_blank": "Get-VmsCamera > C:\\out.txt"
+  },
+  {
+   "code": "Get-VmsHardwarePassword",
+   "out": "Get-VmsHardwarePassword",
+   "out_blank": "Get-VmsHardwarePassword"
+  },
+  {
+   "code": "Remove-VmsCamera -Camera $c -Confirm:$false",
+   "out": "Remove-VmsCamera -Camera $c -Confirm:$false",
+   "out_blank": "Remove-VmsCamera -Camera $c -Confirm:$false"
+  },
+  {
+   "code": "Start-Process notepad",
+   "out": "Start-Process notepad",
+   "out_blank": "Start-Process notepad"
+  },
+  {
+   "code": "$x = Get-VmsCamera; $x.Name = 'new'",
+   "out": "$x = Get-VmsCamera; $x.Name = ''",
+   "out_blank": "$x = Get-VmsCamera; $x.Name = ''"
+  },
+  {
+   "code": "Get-VmsCamera | ForEach-Object { $_.Name }",
+   "out": "Get-VmsCamera | ForEach-Object { $_.Name }",
+   "out_blank": "Get-VmsCamera | ForEach-Object { $_.Name }"
+  },
+  {
+   "code": "Get-VmsDeviceStatus | Where-Object { $_.Error } | Select-Object -First 5",
+   "out": "Get-VmsDeviceStatus | Where-Object { $_.Error } | Select-Object -First 5",
+   "out_blank": "Get-VmsDeviceStatus | Where-Object { $_.Error } | Select-Object -First 5"
+  },
+  {
+   "code": "New-Item -Path C:\\temp -ItemType Directory",
+   "out": "New-Item -Path C:\\temp -ItemType Directory",
+   "out_blank": "New-Item -Path C:\\temp -ItemType Directory"
+  },
+  {
+   "code": "Get-Date; (Get-Date).AddDays(-1)",
+   "out": "Get-Date; (Get-Date).AddDays(-1)",
+   "out_blank": "Get-Date; (Get-Date).AddDays(-1)"
+  },
+  {
+   "code": "@\"\nRemove-VmsCamera\n\"@\nGet-VmsCamera",
+   "out": "@\"\"@\nGet-VmsCamera",
+   "out_blank": "@''@\nGet-VmsCamera"
+  },
+  {
+   "code": "Write-Host \"Done: $($cam.Name) is now $(if ($x) {'on'} else {'off'})\"",
+   "out": "Write-Host \"\" $($cam.Name) ; $(if ($x) {'on'} else {'off'})",
+   "out_blank": "Write-Host ''"
+  },
+  {
+   "code": "Get-ConfigurationItem -Path $p | Set-ConfigurationItemProperty -Key 'Enabled' -Value 'False'",
+   "out": "Get-ConfigurationItem -Path $p | Set-ConfigurationItemProperty -Key '' -Value ''",
+   "out_blank": "Get-ConfigurationItem -Path $p | Set-ConfigurationItemProperty -Key '' -Value ''"
+  },
+  {
+   "code": "$ErrorActionPreference = 'Stop'\n$cam = Get-VmsCamera -Id 'x'\n$cam | Set-VmsCamera -Enabled $false",
+   "out": "$ErrorActionPreference = ''\n$cam = Get-VmsCamera -Id ''\n$cam | Set-VmsCamera -Enabled $false",
+   "out_blank": "$ErrorActionPreference = ''\n$cam = Get-VmsCamera -Id ''\n$cam | Set-VmsCamera -Enabled $false"
+  },
+  {
+   "code": "Get-VmsCamera | Export-Csv -Path (Join-Path $env:XPA_OUT_DIR 'cams.csv') -NoTypeInformation",
+   "out": "Get-VmsCamera | Export-Csv -Path (Join-Path $env:XPA_OUT_DIR '') -NoTypeInformation",
+   "out_blank": "Get-VmsCamera | Export-Csv -Path (Join-Path $env:XPA_OUT_DIR '') -NoTypeInformation"
+  },
+  {
+   "code": "$f = Join-Path $env:XPA_OUT_DIR 'a.png'; Get-Snapshot -Camera $c -Live -Save -Path $env:XPA_OUT_DIR",
+   "out": "$f = Join-Path $env:XPA_OUT_DIR ''; Get-Snapshot -Camera $c -Live -Save -Path $env:XPA_OUT_DIR",
+   "out_blank": "$f = Join-Path $env:XPA_OUT_DIR ''; Get-Snapshot -Camera $c -Live -Save -Path $env:XPA_OUT_DIR"
+  }
+ ],
+ "unknown": [
+  {
+   "code": "Import-Module MilestonePSTools; Connect-Vms -Name 'X' -AcceptEula | Out-Null\n# Retrieve the camera's configuration item directly\n$cameraConfig = Get-ConfigurationItem -Kind 'Camera' -Name 'Corridor'\n# Update the description property directly on the configuration object\n$cameraConfig.Description = 'test from assistant'\ntry { $cameraConfig.Save() } catch { exit 1 }\n",
+   "out": []
+  },
+  {
+   "code": "function Test-Thing($a) { return $false }\nGet-VmsCamera | Where-Object { Test-Thing $_ }",
+   "out": []
+  },
+  {
+   "code": "Get-VmsCamera | Select-Object Name, Description | Format-Table",
+   "out": []
+  },
+  {
+   "code": "# the camera's name\nGet-VmsCamera | Set-VmsCamera -Description 'x'",
+   "out": []
+  },
+  {
+   "code": "$a = 'it''s'; Set-VmsCamera -Description 'x'",
+   "out": []
+  },
+  {
+   "code": "<# don't #>\n$c = Get-VmsCamera; $c.Description = 'x'; $c.Save()",
+   "out": []
+  },
+  {
+   "code": "$t = @'\nSet-VmsCamera won't run\n'@\nGet-VmsCamera",
+   "out": []
+  },
+  {
+   "code": "Write-Host \"$(Remove-VmsCamera -Camera $c)\"",
+   "out": [
+    "Remove-VmsCamera"
+   ]
+  },
+  {
+   "code": "Write-Host 'Remove-VmsCamera is dangerous'",
+   "out": []
+  },
+  {
+   "code": "Write-Host \"User-defined Events: $n\"",
+   "out": []
+  },
+  {
+   "code": "Write-Host \"say `\"hi`\" it's\"; $c.Save()",
+   "out": []
+  },
+  {
+   "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": []
+  },
+  {
+   "code": "Get-VmsCamera | Export-Csv -Path 'C:\\x.csv'",
+   "out": []
+  },
+  {
+   "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\cameras_per_port.chart.json\" -Value $j -Encoding UTF8",
+   "out": []
+  },
+  {
+   "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\$(Remove-VmsCamera -Camera $c)\" -Value 1",
+   "out": [
+    "Remove-VmsCamera"
+   ]
+  },
+  {
+   "code": "Set-Content -Path \"C:\\Windows\\x.txt\" -Value 1",
+   "out": []
+  },
+  {
+   "code": "$p = \"$env:XPA_OUT_DIR\\a.csv\"\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": []
+  },
+  {
+   "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\n$p = 'C:\\Windows\\a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": []
+  },
+  {
+   "code": "Get-VmsCamera | Where-Object Name -like '*door*' | Format-Table Name, Enabled -AutoSize | Out-String -Width 200",
+   "out": []
+  },
+  {
+   "code": "$cams = Get-VmsCamera; foreach ($c in $cams) { $c.Enabled = $false; $c.Save() }",
+   "out": []
+  },
+  {
+   "code": "Invoke-Expression 'Get-VmsCamera'",
+   "out": []
+  },
+  {
+   "code": "[System.IO.File]::WriteAllText('C:\\x', 'y')",
+   "out": []
+  },
+  {
+   "code": "[guid]::NewGuid(); [math]::Round(1.5); Get-VmsCamera",
+   "out": []
+  },
+  {
+   "code": "& 'C:\\x.exe'",
+   "out": []
+  },
+  {
+   "code": "Get-VmsCamera > C:\\out.txt",
+   "out": []
+  },
+  {
+   "code": "Get-VmsHardwarePassword",
+   "out": []
+  },
+  {
+   "code": "Remove-VmsCamera -Camera $c -Confirm:$false",
+   "out": [
+    "Remove-VmsCamera"
+   ]
+  },
+  {
+   "code": "Start-Process notepad",
+   "out": []
+  },
+  {
+   "code": "$x = Get-VmsCamera; $x.Name = 'new'",
+   "out": []
+  },
+  {
+   "code": "Get-VmsCamera | ForEach-Object { $_.Name }",
+   "out": []
+  },
+  {
+   "code": "Get-VmsDeviceStatus | Where-Object { $_.Error } | Select-Object -First 5",
+   "out": []
+  },
+  {
+   "code": "New-Item -Path C:\\temp -ItemType Directory",
+   "out": []
+  },
+  {
+   "code": "Get-Date; (Get-Date).AddDays(-1)",
+   "out": []
+  },
+  {
+   "code": "@\"\nRemove-VmsCamera\n\"@\nGet-VmsCamera",
+   "out": []
+  },
+  {
+   "code": "Write-Host \"Done: $($cam.Name) is now $(if ($x) {'on'} else {'off'})\"",
+   "out": []
+  },
+  {
+   "code": "Get-ConfigurationItem -Path $p | Set-ConfigurationItemProperty -Key 'Enabled' -Value 'False'",
+   "out": []
+  },
+  {
+   "code": "$ErrorActionPreference = 'Stop'\n$cam = Get-VmsCamera -Id 'x'\n$cam | Set-VmsCamera -Enabled $false",
+   "out": []
+  },
+  {
+   "code": "Get-VmsCamera | Export-Csv -Path (Join-Path $env:XPA_OUT_DIR 'cams.csv') -NoTypeInformation",
+   "out": []
+  },
+  {
+   "code": "$f = Join-Path $env:XPA_OUT_DIR 'a.png'; Get-Snapshot -Camera $c -Live -Save -Path $env:XPA_OUT_DIR",
+   "out": []
+  },
+  {
+   "code": "Get-VmsMadeUpThing | Set-VmsNothing",
+   "out": [
+    "Get-VmsMadeUpThing",
+    "Set-VmsNothing"
+   ]
+  },
+  {
+   "code": "New-VmsArchiveStorage -Name x",
+   "out": [
+    "New-VmsArchiveStorage"
+   ]
+  }
+ ],
+ "used_params": [
+  {
+   "code": "Import-Module MilestonePSTools; Connect-Vms -Name 'X' -AcceptEula | Out-Null\n# Retrieve the camera's configuration item directly\n$cameraConfig = Get-ConfigurationItem -Kind 'Camera' -Name 'Corridor'\n# Update the description property directly on the configuration object\n$cameraConfig.Description = 'test from assistant'\ntry { $cameraConfig.Save() } catch { exit 1 }\n",
+   "out": {
+    "Connect-Vms": [
+     "AcceptEula",
+     "Name"
+    ],
+    "Get-ConfigurationItem": [
+     "Kind",
+     "Name"
+    ]
+   }
+  },
+  {
+   "code": "function Test-Thing($a) { return $false }\nGet-VmsCamera | Where-Object { Test-Thing $_ }",
+   "out": {}
+  },
+  {
+   "code": "Get-VmsCamera | Select-Object Name, Description | Format-Table",
+   "out": {}
+  },
+  {
+   "code": "# the camera's name\nGet-VmsCamera | Set-VmsCamera -Description 'x'",
+   "out": {
+    "Set-VmsCamera": [
+     "Description"
+    ]
+   }
+  },
+  {
+   "code": "$a = 'it''s'; Set-VmsCamera -Description 'x'",
+   "out": {
+    "Set-VmsCamera": [
+     "Description"
+    ]
+   }
+  },
+  {
+   "code": "<# don't #>\n$c = Get-VmsCamera; $c.Description = 'x'; $c.Save()",
+   "out": {}
+  },
+  {
+   "code": "$t = @'\nSet-VmsCamera won't run\n'@\nGet-VmsCamera",
+   "out": {}
+  },
+  {
+   "code": "Write-Host \"$(Remove-VmsCamera -Camera $c)\"",
+   "out": {}
+  },
+  {
+   "code": "Write-Host 'Remove-VmsCamera is dangerous'",
+   "out": {}
+  },
+  {
+   "code": "Write-Host \"User-defined Events: $n\"",
+   "out": {}
+  },
+  {
+   "code": "Write-Host \"say `\"hi`\" it's\"; $c.Save()",
+   "out": {}
+  },
+  {
+   "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": {}
+  },
+  {
+   "code": "Get-VmsCamera | Export-Csv -Path 'C:\\x.csv'",
+   "out": {}
+  },
+  {
+   "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\cameras_per_port.chart.json\" -Value $j -Encoding UTF8",
+   "out": {}
+  },
+  {
+   "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\$(Remove-VmsCamera -Camera $c)\" -Value 1",
+   "out": {}
+  },
+  {
+   "code": "Set-Content -Path \"C:\\Windows\\x.txt\" -Value 1",
+   "out": {}
+  },
+  {
+   "code": "$p = \"$env:XPA_OUT_DIR\\a.csv\"\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": {}
+  },
+  {
+   "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\n$p = 'C:\\Windows\\a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+   "out": {}
+  },
+  {
+   "code": "Get-VmsCamera | Where-Object Name -like '*door*' | Format-Table Name, Enabled -AutoSize | Out-String -Width 200",
+   "out": {}
+  },
+  {
+   "code": "$cams = Get-VmsCamera; foreach ($c in $cams) { $c.Enabled = $false; $c.Save() }",
+   "out": {}
+  },
+  {
+   "code": "Invoke-Expression 'Get-VmsCamera'",
+   "out": {}
+  },
+  {
+   "code": "[System.IO.File]::WriteAllText('C:\\x', 'y')",
+   "out": {}
+  },
+  {
+   "code": "[guid]::NewGuid(); [math]::Round(1.5); Get-VmsCamera",
+   "out": {}
+  },
+  {
+   "code": "& 'C:\\x.exe'",
+   "out": {}
+  },
+  {
+   "code": "Get-VmsCamera > C:\\out.txt",
+   "out": {}
+  },
+  {
+   "code": "Get-VmsHardwarePassword",
+   "out": {}
+  },
+  {
+   "code": "Remove-VmsCamera -Camera $c -Confirm:$false",
+   "out": {}
+  },
+  {
+   "code": "Start-Process notepad",
+   "out": {}
+  },
+  {
+   "code": "$x = Get-VmsCamera; $x.Name = 'new'",
+   "out": {}
+  },
+  {
+   "code": "Get-VmsCamera | ForEach-Object { $_.Name }",
+   "out": {}
+  },
+  {
+   "code": "Get-VmsDeviceStatus | Where-Object { $_.Error } | Select-Object -First 5",
+   "out": {}
+  },
+  {
+   "code": "New-Item -Path C:\\temp -ItemType Directory",
+   "out": {}
+  },
+  {
+   "code": "Get-Date; (Get-Date).AddDays(-1)",
+   "out": {}
+  },
+  {
+   "code": "@\"\nRemove-VmsCamera\n\"@\nGet-VmsCamera",
+   "out": {}
+  },
+  {
+   "code": "Write-Host \"Done: $($cam.Name) is now $(if ($x) {'on'} else {'off'})\"",
+   "out": {}
+  },
+  {
+   "code": "Get-ConfigurationItem -Path $p | Set-ConfigurationItemProperty -Key 'Enabled' -Value 'False'",
+   "out": {
+    "Get-ConfigurationItem": [
+     "Path"
+    ],
+    "Set-ConfigurationItemProperty": [
+     "Key",
+     "Value"
+    ]
+   }
+  },
+  {
+   "code": "$ErrorActionPreference = 'Stop'\n$cam = Get-VmsCamera -Id 'x'\n$cam | Set-VmsCamera -Enabled $false",
+   "out": {
+    "Get-VmsCamera": [
+     "Id"
+    ],
+    "Set-VmsCamera": [
+     "Enabled"
+    ]
+   }
+  },
+  {
+   "code": "Get-VmsCamera | Export-Csv -Path (Join-Path $env:XPA_OUT_DIR 'cams.csv') -NoTypeInformation",
+   "out": {}
+  },
+  {
+   "code": "$f = Join-Path $env:XPA_OUT_DIR 'a.png'; Get-Snapshot -Camera $c -Live -Save -Path $env:XPA_OUT_DIR",
+   "out": {
+    "Get-Snapshot": [
+     "Camera",
+     "Live",
+     "Path",
+     "Save"
+    ]
+   }
+  }
+ ],
+ "match_report": [
+  {
+   "text": "show me the camera report",
+   "out": "camera_report"
+  },
+  {
+   "text": "which cameras are offline",
+   "out": "health"
+  },
+  {
+   "text": "status of the recording servers",
+   "out": "recorders"
+  },
+  {
+   "text": "any failover?",
+   "out": "recorders"
+  },
+  {
+   "text": "show open alarms",
+   "out": "open_alarms"
+  },
+  {
+   "text": "list the alarms",
+   "out": "open_alarms"
+  },
+  {
+   "text": "audit log",
+   "out": "log"
+  },
+  {
+   "text": "who logged in today",
+   "out": "log"
+  },
+  {
+   "text": "is the retention being met",
+   "out": "retention"
+  },
+  {
+   "text": "how long are we keeping video",
+   "out": null
+  },
+  {
+   "text": "evidence locks",
+   "out": "evidence"
+  },
+  {
+   "text": "show bookmarks",
+   "out": "evidence"
+  },
+  {
+   "text": "licence status",
+   "out": "licences"
+  },
+  {
+   "text": "who has admin access",
+   "out": "access"
+  },
+  {
+   "text": "list basic users",
+   "out": "basic_users"
+  },
+  {
+   "text": "default passwords check",
+   "out": "passwords"
+  },
+  {
+   "text": "hardware inventory",
+   "out": "inventory"
+  },
+  {
+   "text": "firmware versions",
+   "out": "inventory"
+  },
+  {
+   "text": "backup the configuration",
+   "out": "backup"
+  },
+  {
+   "text": "how many rules are there",
+   "out": "rules"
+  },
+  {
+   "text": "camera resolution breakdown",
+   "out": "camera_streams"
+  },
+  {
+   "text": "how many cameras per manufacturer",
+   "out": "camera_models"
+  },
+  {
+   "text": "chart of storage usage",
+   "out": "storage"
+  },
+  {
+   "text": "recorder disk space",
+   "out": "storage"
+  },
+  {
+   "text": "change retention to 30 days",
+   "out": null
+  },
+  {
+   "text": "delete the old cameras",
+   "out": null
+  },
+  {
+   "text": "list every camera with its recording server and whether it is enabled",
+   "out": null
+  },
+  {
+   "text": "hello",
+   "out": null
+  },
+  {
+   "text": "what is the weather",
+   "out": null
+  },
+  {
+   "text": "which cameras are on each recording server",
+   "out": null
+  },
+  {
+   "text": "show the status of all recording servers",
+   "out": "recorders"
+  },
+  {
+   "text": "how full are the archives",
+   "out": "storage"
+  },
+  {
+   "text": "show me a graph of recorder storage",
+   "out": "storage"
+  }
+ ],
+ "detailed": [
+  {
+   "text": "show me the camera report",
+   "out": false
+  },
+  {
+   "text": "which cameras are offline",
+   "out": false
+  },
+  {
+   "text": "status of the recording servers",
+   "out": false
+  },
+  {
+   "text": "any failover?",
+   "out": false
+  },
+  {
+   "text": "show open alarms",
+   "out": false
+  },
+  {
+   "text": "list the alarms",
+   "out": false
+  },
+  {
+   "text": "audit log",
+   "out": false
+  },
+  {
+   "text": "who logged in today",
+   "out": false
+  },
+  {
+   "text": "is the retention being met",
+   "out": false
+  },
+  {
+   "text": "how long are we keeping video",
+   "out": false
+  },
+  {
+   "text": "evidence locks",
+   "out": false
+  },
+  {
+   "text": "show bookmarks",
+   "out": false
+  },
+  {
+   "text": "licence status",
+   "out": false
+  },
+  {
+   "text": "who has admin access",
+   "out": false
+  },
+  {
+   "text": "list basic users",
+   "out": false
+  },
+  {
+   "text": "default passwords check",
+   "out": false
+  },
+  {
+   "text": "hardware inventory",
+   "out": false
+  },
+  {
+   "text": "firmware versions",
+   "out": false
+  },
+  {
+   "text": "backup the configuration",
+   "out": false
+  },
+  {
+   "text": "how many rules are there",
+   "out": false
+  },
+  {
+   "text": "camera resolution breakdown",
+   "out": false
+  },
+  {
+   "text": "how many cameras per manufacturer",
+   "out": false
+  },
+  {
+   "text": "chart of storage usage",
+   "out": false
+  },
+  {
+   "text": "recorder disk space",
+   "out": false
+  },
+  {
+   "text": "change retention to 30 days",
+   "out": false
+  },
+  {
+   "text": "delete the old cameras",
+   "out": false
+  },
+  {
+   "text": "list every camera with its recording server and whether it is enabled",
+   "out": false
+  },
+  {
+   "text": "hello",
+   "out": false
+  },
+  {
+   "text": "what is the weather",
+   "out": false
+  },
+  {
+   "text": "which cameras are on each recording server",
+   "out": false
+  },
+  {
+   "text": "show the status of all recording servers",
+   "out": false
+  },
+  {
+   "text": "how full are the archives",
+   "out": false
+  },
+  {
+   "text": "show me a graph of recorder storage",
+   "out": false
+  }
+ ],
+ "storage_change": [
+  {
+   "text": "show me the camera report",
+   "out": false
+  },
+  {
+   "text": "which cameras are offline",
+   "out": false
+  },
+  {
+   "text": "status of the recording servers",
+   "out": false
+  },
+  {
+   "text": "any failover?",
+   "out": false
+  },
+  {
+   "text": "show open alarms",
+   "out": false
+  },
+  {
+   "text": "list the alarms",
+   "out": false
+  },
+  {
+   "text": "audit log",
+   "out": false
+  },
+  {
+   "text": "who logged in today",
+   "out": false
+  },
+  {
+   "text": "is the retention being met",
+   "out": false
+  },
+  {
+   "text": "how long are we keeping video",
+   "out": false
+  },
+  {
+   "text": "evidence locks",
+   "out": false
+  },
+  {
+   "text": "show bookmarks",
+   "out": false
+  },
+  {
+   "text": "licence status",
+   "out": false
+  },
+  {
+   "text": "who has admin access",
+   "out": false
+  },
+  {
+   "text": "list basic users",
+   "out": false
+  },
+  {
+   "text": "default passwords check",
+   "out": false
+  },
+  {
+   "text": "hardware inventory",
+   "out": false
+  },
+  {
+   "text": "firmware versions",
+   "out": false
+  },
+  {
+   "text": "backup the configuration",
+   "out": false
+  },
+  {
+   "text": "how many rules are there",
+   "out": false
+  },
+  {
+   "text": "camera resolution breakdown",
+   "out": false
+  },
+  {
+   "text": "how many cameras per manufacturer",
+   "out": false
+  },
+  {
+   "text": "chart of storage usage",
+   "out": false
+  },
+  {
+   "text": "recorder disk space",
+   "out": false
+  },
+  {
+   "text": "change retention to 30 days",
+   "out": true
+  },
+  {
+   "text": "delete the old cameras",
+   "out": false
+  },
+  {
+   "text": "list every camera with its recording server and whether it is enabled",
+   "out": false
+  },
+  {
+   "text": "hello",
+   "out": false
+  },
+  {
+   "text": "what is the weather",
+   "out": false
+  },
+  {
+   "text": "which cameras are on each recording server",
+   "out": false
+  },
+  {
+   "text": "show the status of all recording servers",
+   "out": false
+  },
+  {
+   "text": "how full are the archives",
+   "out": false
+  },
+  {
+   "text": "show me a graph of recorder storage",
+   "out": false
+  },
+  {
+   "text": "set the rentention on the archive to 7 days",
+   "out": true
+  },
+  {
+   "text": "create a new storage profile called temp",
+   "out": false
+  },
+  {
+   "text": "increase storage to 500 GB for 30 days",
+   "out": true
+  }
+ ],
+ "relevant_commands": [
+  {
+   "text": "show me the camera report",
+   "out": [
+    "Get-VmsCameraReport",
+    "Get-VmsCamera",
+    "Get-VmsCameraMotion",
+    "Get-VmsCameraStream",
+    "Get-CameraSetting",
+    "Get-CameraRecordingStats"
+   ]
+  },
+  {
+   "text": "which cameras are offline",
+   "out": [
+    "Get-VmsCamera",
+    "Set-VmsCamera",
+    "Get-VmsCameraMotion",
+    "Get-VmsCameraReport",
+    "Get-VmsCameraStream",
+    "Set-VmsCameraMotion"
+   ]
+  },
+  {
+   "text": "status of the recording servers",
+   "out": [
+    "Get-VmsRecordingServer",
+    "Set-VmsRecordingServer",
+    "Get-VmsDeviceStatus",
+    "Get-VmsManagementServer",
+    "Get-CameraRecordingStats",
+    "Get-CurrentDeviceStatus"
+   ]
+  },
+  {
+   "text": "any failover?",
+   "out": [
+    "Add-VmsFailoverRecorder",
+    "Get-VmsFailoverGroup",
+    "Get-VmsFailoverRecorder",
+    "New-VmsFailoverGroup",
+    "Remove-VmsFailoverGroup",
+    "Remove-VmsFailoverRecorder"
+   ]
+  },
+  {
+   "text": "show open alarms",
+   "out": [
+    "Get-VmsAlarmDefinition",
+    "Get-VmsOpenIdConfig",
+    "Get-AlarmLine",
+    "Get-AlarmStatistics",
+    "Get-IAlarmClient",
+    "New-Alarm"
+   ]
+  },
+  {
+   "text": "list the alarms",
+   "out": [
+    "Get-VmsAlarmDefinition",
+    "Get-VmsLprMatchList",
+    "Get-VmsLprMatchListEntry",
+    "Get-AlarmLine",
+    "Get-AlarmStatistics",
+    "Get-IAlarmClient"
+   ]
+  },
+  {
+   "text": "audit log",
+   "out": [
+    "Get-VmsLog"
+   ]
+  },
+  {
+   "text": "who logged in today",
+   "out": [
+    "Get-WhoIsOnline"
+   ]
+  },
+  {
+   "text": "is the retention being met",
+   "out": [
+    "Get-VmsStorageRetention",
+    "Add-VmsStorage",
+    "Get-VmsStorage",
+    "Remove-VmsStorage",
+    "Add-VmsArchiveStorage",
+    "Get-VmsArchiveStorage"
+   ]
+  },
+  {
+   "text": "how long are we keeping video",
+   "out": [
+    "Get-VmsVideoOSItem",
+    "Find-VmsVideoOSItem",
+    "Get-VideoSource",
+    "Get-VideoDeviceStatistics",
+    "Select-VideoOSItem"
+   ]
+  },
+  {
+   "text": "evidence locks",
+   "out": [
+    "Add-EvidenceLock",
+    "Get-EvidenceLock",
+    "Remove-EvidenceLock",
+    "Copy-EvidenceLock",
+    "Update-EvidenceLock"
+   ]
+  },
+  {
+   "text": "show bookmarks",
+   "out": [
+    "Get-Bookmark",
+    "Add-Bookmark",
+    "Remove-Bookmark",
+    "Update-Bookmark"
+   ]
+  },
+  {
+   "text": "licence status",
+   "out": [
+    "Get-VmsDeviceStatus",
+    "Get-CurrentDeviceStatus",
+    "Get-RecorderStatusService2"
+   ]
+  },
+  {
+   "text": "who has admin access",
+   "out": [
+    "Get-WhoIsOnline"
+   ]
+  },
+  {
+   "text": "list basic users",
+   "out": [
+    "Get-VmsBasicUser",
+    "Get-VmsBasicUserClaim",
+    "New-VmsBasicUser",
+    "Remove-VmsBasicUser",
+    "Set-VmsBasicUser",
+    "Get-VmsRole"
+   ]
+  },
+  {
+   "text": "default passwords check",
+   "out": [
+    "Get-VmsHardwarePassword"
+   ]
+  },
+  {
+   "text": "hardware inventory",
+   "out": [
+    "Add-VmsHardware",
+    "Get-VmsHardware",
+    "Remove-VmsHardware",
+    "Set-VmsHardware",
+    "Get-VmsHardwareDriver",
+    "Get-VmsHardwarePassword"
+   ]
+  },
+  {
+   "text": "firmware versions",
+   "out": []
+  },
+  {
+   "text": "backup the configuration",
+   "out": [
+    "Get-ConfigurationItem",
+    "Get-IConfigurationService",
+    "Set-ConfigurationItem",
+    "Get-ConfigurationItemProperty",
+    "Set-ConfigurationItemProperty",
+    "ConvertFrom-ConfigurationItem"
+   ]
+  },
+  {
+   "text": "how many rules are there",
+   "out": [
+    "Get-VmsRule",
+    "New-VmsRule",
+    "Remove-VmsRule",
+    "Set-VmsRule",
+    "Export-VmsRule",
+    "Import-VmsRule"
+   ]
+  },
+  {
+   "text": "camera resolution breakdown",
+   "out": [
+    "Get-VmsCamera",
+    "Set-VmsCamera",
+    "Get-VmsCameraMotion",
+    "Get-VmsCameraReport",
+    "Get-VmsCameraStream",
+    "Set-VmsCameraMotion"
+   ]
+  },
+  {
+   "text": "how many cameras per manufacturer",
+   "out": [
+    "Get-VmsCamera",
+    "Set-VmsCamera",
+    "Get-VmsCameraMotion",
+    "Get-VmsCameraReport",
+    "Get-VmsCameraStream",
+    "Set-VmsCameraMotion"
+   ]
+  },
+  {
+   "text": "chart of storage usage",
+   "out": [
+    "Add-VmsStorage",
+    "Get-VmsStorage",
+    "Remove-VmsStorage",
+    "Add-VmsArchiveStorage",
+    "Get-VmsArchiveStorage",
+    "Get-VmsStorageRetention"
+   ]
+  },
+  {
+   "text": "recorder disk space",
+   "out": [
+    "Get-VmsRecordingServer",
+    "Set-VmsRecordingServer",
+    "Add-VmsFailoverRecorder",
+    "Get-VmsFailoverRecorder",
+    "Get-VmsManagementServer",
+    "Remove-VmsFailoverRecorder"
+   ]
+  },
+  {
+   "text": "change retention to 30 days",
+   "out": [
+    "Get-VmsStorageRetention",
+    "Set-VmsDeviceStorage",
+    "Add-VmsStorage",
+    "Get-VmsStorage",
+    "Remove-VmsStorage",
+    "Add-VmsArchiveStorage"
+   ]
+  },
+  {
+   "text": "delete the old cameras",
+   "out": [
+    "Get-VmsCamera",
+    "Set-VmsCamera",
+    "Get-VmsCameraMotion",
+    "Get-VmsCameraReport",
+    "Get-VmsCameraStream",
+    "Set-VmsCameraMotion"
+   ]
+  },
+  {
+   "text": "list every camera with its recording server and whether it is enabled",
+   "out": [
+    "Get-VmsRecordingServer",
+    "Get-CameraRecordingStats",
+    "Set-VmsRecordingServer",
+    "Get-VmsCamera",
+    "Get-VmsCameraMotion",
+    "Get-VmsCameraReport"
+   ]
+  },
+  {
+   "text": "hello",
+   "out": []
+  },
+  {
+   "text": "what is the weather",
+   "out": []
+  },
+  {
+   "text": "which cameras are on each recording server",
+   "out": [
+    "Get-VmsRecordingServer",
+    "Set-VmsRecordingServer",
+    "Get-CameraRecordingStats",
+    "Get-VmsCamera",
+    "Set-VmsCamera",
+    "Get-VmsCameraMotion"
+   ]
+  },
+  {
+   "text": "show the status of all recording servers",
+   "out": [
+    "Get-VmsRecordingServer",
+    "Set-VmsRecordingServer",
+    "Get-VmsDeviceStatus",
+    "Get-VmsManagementServer",
+    "Get-CameraRecordingStats",
+    "Get-CurrentDeviceStatus"
+   ]
+  },
+  {
+   "text": "how full are the archives",
+   "out": [
+    "Add-VmsArchiveStorage",
+    "Get-VmsArchiveStorage",
+    "Remove-VmsArchiveStorage",
+    "Add-VmsStorage",
+    "Get-VmsStorage",
+    "Remove-VmsStorage"
+   ]
+  },
+  {
+   "text": "show me a graph of recorder storage",
+   "out": [
+    "Get-VmsRecordingServer",
+    "Set-VmsRecordingServer",
+    "Get-VmsStorage",
+    "Get-VmsArchiveStorage",
+    "Get-VmsFailoverRecorder",
+    "Get-VmsManagementServer"
+   ]
+  }
+ ],
+ "loose": [
+  {
+   "text": "{\"explanation\": \"hi\", \"powershell_code\": \"Get-VmsCamera\", \"requires_approval\": false}",
+   "out": {
+    "explanation": "hi",
+    "powershell_code": "Get-VmsCamera",
+    "requires_approval": false
+   }
+  },
+  {
+   "text": "```json\n{\"explanation\": \"x\", \"powershell_code\": \"\", \"requires_approval\": true}\n```",
+   "out": {
+    "explanation": "x",
+    "powershell_code": "",
+    "requires_approval": true
+   }
+  },
+  {
+   "text": "Sure! Here is the script:\n```powershell\nGet-VmsCamera | Format-Table\n```",
+   "out": {
+    "explanation": "Sure! Here is the script:",
+    "powershell_code": "Get-VmsCamera | Format-Table",
+    "requires_approval": true
+   }
+  },
+  {
+   "text": "Just a plain answer with no JSON.",
+   "out": {
+    "explanation": "Just a plain answer with no JSON.",
+    "powershell_code": "",
+    "requires_approval": false
+   }
+  },
+  {
+   "text": "{\"explanation\": \"it said \"hello\" there\", \"powershell_code\": \"Get-VmsCamera\nFormat-Table\", \"requires_approval\": false}",
+   "out": {
+    "explanation": "it said \"hello\" there",
+    "powershell_code": "Get-VmsCamera\nFormat-Table",
+    "requires_approval": false
+   }
+  },
+  {
+   "text": "prefix {\"explanation\":\"a\",\"powershell_code\":\"b\",\"requires_approval\":true} suffix",
+   "out": {
+    "explanation": "a",
+    "powershell_code": "b",
+    "requires_approval": true
+   }
+  },
+  {
+   "text": "{'explanation': 'single', 'powershell_code': 'Get-X', 'requires_approval': False}",
+   "out": {
+    "explanation": "single",
+    "powershell_code": "Get-X",
+    "requires_approval": false
+   }
+  },
+  {
+   "text": "{\"explanation\": \"line\nbreak\", \"powershell_code\": \"a\", \"requires_approval\": false",
+   "out": {
+    "explanation": "line\nbreak",
+    "powershell_code": "a",
+    "requires_approval": false
+   }
+  }
+ ],
+ "preamble": "Import-Module MilestonePSTools; Connect-Vms -Name 'XProtectAssistant-vms' -AcceptEula | Out-Null;",
+ "ensure_preamble": [
+  {
+   "code": "Get-VmsCamera",
+   "out": "Import-Module MilestonePSTools; Connect-Vms -Name 'XProtectAssistant-vms' -AcceptEula | Out-Null;\nGet-VmsCamera"
+  },
+  {
+   "code": "```powershell\nGet-VmsCamera\n```",
+   "out": "Import-Module MilestonePSTools; Connect-Vms -Name 'XProtectAssistant-vms' -AcceptEula | Out-Null;\nGet-VmsCamera"
+  },
+  {
+   "code": "Import-Module MilestonePSTools; Connect-Vms -Name 'XProtectAssistant-vms' -AcceptEula | Out-Null;\nGet-VmsCamera",
+   "out": "Import-Module MilestonePSTools; Connect-Vms -Name 'XProtectAssistant-vms' -AcceptEula | Out-Null;\nGet-VmsCamera"
+  },
+  {
+   "code": "",
+   "out": ""
+  },
+  {
+   "code": "Import-Module MilestonePSTools; Connect-Vms -Name 'XProtectAssistant-vms' -AcceptEula | Out-Null\nGet-X",
+   "out": "Import-Module MilestonePSTools; Connect-Vms -Name 'XProtectAssistant-vms' -AcceptEula | Out-Null\nGet-X"
+  }
+ ],
+ "server": [
+  {
+   "in": "vms",
+   "out": "http://vms",
+   "profile": "XProtectAssistant-vms"
+  },
+  {
+   "in": "http://vms",
+   "out": "http://vms",
+   "profile": "XProtectAssistant-vms"
+  },
+  {
+   "in": "HTTPS://Vms.lab.local/",
+   "out": "https://Vms.lab.local",
+   "profile": "XProtectAssistant-vms.lab.local"
+  },
+  {
+   "in": "rc-ms-01",
+   "out": "http://rc-ms-01",
+   "profile": "XProtectAssistant-rc-ms-01"
+  },
+  {
+   "in": "10.0.0.4",
+   "out": "http://10.0.0.4",
+   "profile": "XProtectAssistant-10.0.0.4"
+  },
+  {
+   "in": "ftp://x",
+   "error": 400
+  },
+  {
+   "in": "bad host!",
+   "error": 400
+  }
+ ],
+ "report_inputs": [
+  {
+   "id": "health",
+   "params": {},
+   "line": "$P = @{  }",
+   "shown": [
+    "Recording server: All recording servers"
+   ]
+  },
+  {
+   "id": "enable_camera",
+   "params": {
+    "camera": "11111111-2222-3333-4444-555555555555",
+    "state": "Disable",
+    "undo": "60"
+   },
+   "line": "$P = @{ camera = '11111111-2222-3333-4444-555555555555'; state = 'Disable'; undo = '60' }",
+   "shown": [
+    "Change to: Disabled",
+    "Switch back after: 1 hour"
+   ]
+  },
+  {
+   "id": "enable_camera",
+   "params": {
+    "camera": "not-a-guid",
+    "state": "Disable"
+   },
+   "error": 400
+  },
+  {
+   "id": "log",
+   "params": {},
+   "line": "$P = @{ logtype = 'System'; hours = '24' }",
+   "shown": [
+    "Log: System log",
+    "Period: Last 24 hours"
+   ]
+  },
+  {
+   "id": "sc_view",
+   "params": {
+    "group": "Ops",
+    "view": "Bob's view",
+    "url": "http://10.0.0.31:8000"
+   },
+   "line": "$P = @{ group = 'Ops'; view = 'Bob''s view'; url = 'http://10.0.0.31:8000' }",
+   "shown": [
+    "View group: Ops",
+    "View name: Bob's view",
+    "Page address: http://10.0.0.31:8000"
+   ]
+  },
+  {
+   "id": "evidence_add",
+   "params": {
+    "camera": "11111111-2222-3333-4444-555555555555",
+    "from": "2026-12-10T10:00",
+    "to": "2026-12-10 11:00",
+    "header": "Test"
+   },
+   "line": "$P = @{ camera = '11111111-2222-3333-4444-555555555555'; from = '2026-12-10T10:00:00'; to = '2026-12-10T11:00:00'; header = 'Test'; keepdays = '30' }",
+   "shown": [
+    "Footage from: 2026-12-10 10:00",
+    "Footage to: 2026-12-10 11:00",
+    "Title: Test",
+    "Keep for: 30 days"
+   ]
+  }
+ ],
+ "system_prompt_len": 24624
+}

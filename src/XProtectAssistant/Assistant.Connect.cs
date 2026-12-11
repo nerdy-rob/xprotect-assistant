@@ -1,0 +1,165 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace XProtectAssistant;
+
+public sealed partial class Assistant
+{
+    private readonly string ConnFile;
+    private static readonly Regex ServerRe = new(@"^https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~\-/]*)?$", RegexOptions.IgnoreCase);
+
+    // Parameters travel in environment variables and the password on stdin, so nothing user-supplied is ever
+    // pasted into script text and no secret is on a command line.
+    private const string ConnectScript = """
+
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        Import-Module MilestonePSTools
+        $p = @{ Name = $env:XPA_PROFILE; AcceptEula = $true }
+        if ($env:XPA_CHILD -eq '1') { $p.IncludeChildSites = $true }
+        if ($env:XPA_SERVER) {
+            $p.ServerAddress = $env:XPA_SERVER
+            if ($env:XPA_SECURE -eq '1') { $p.SecureOnly = $true }
+            if ($env:XPA_USER) {
+                $pw = [Console]::In.ReadLine()
+                $p.Credential = New-Object System.Management.Automation.PSCredential($env:XPA_USER, (ConvertTo-SecureString $pw -AsPlainText -Force))
+                if ($env:XPA_BASIC -eq '1') { $p.BasicUser = $true }
+            }
+        }
+        Connect-Vms @p | Out-Null
+        $ms = Get-VmsManagementServer
+        Write-Output ('CONNECTED|' + $ms.Name)
+        """;
+
+    public static string NormalizeServer(string raw)
+    {
+        var server = raw.Trim();
+        if (server.Length == 0) throw new ApiException(400, "Enter the management server address.");
+        if (server.Contains("://") && !Regex.IsMatch(server, "^https?://", RegexOptions.IgnoreCase))
+            throw new ApiException(400, "Use an http:// or https:// address, or just the server name.");
+        if (!Regex.IsMatch(server, "^https?://", RegexOptions.IgnoreCase)) server = "http://" + server;
+        server = Regex.Replace(server, "^https?", m => m.Value.ToLowerInvariant(), RegexOptions.IgnoreCase).TrimEnd('/');
+        if (!ServerRe.IsMatch(server))
+            throw new ApiException(400, "That server address is not valid. Use a name or URL such as http://my-server.");
+        return server;
+    }
+
+    /// <summary>A plain-English first sentence for the common connection failures.</summary>
+    public static string ConnectHint(string text, string mode)
+    {
+        var t = text.ToLowerInvariant();
+        if (t.Contains("vmo61008") || t.Contains("sufficient permissions"))
+        {
+            var who = mode is "windows" or "profile" ? "This Windows account" : "That account";
+            return $"{who} reached the server but is not in an XProtect role. Sign in with an account in the " +
+                   "Administrators role (choose 'Windows or Active Directory account'). Details: ";
+        }
+        if (t.Contains("vmo61002") || t.Contains("invalid credentials") || t.Contains("logon failure") || t.Contains("unknown user name"))
+            return "The user name or password was not accepted. Details: ";
+        if (t.Contains("could not be resolved") || t.Contains("no such host") || t.Contains("unable to connect") || t.Contains("timed out"))
+            return "The management server could not be reached. Check the name and that the server is running. Details: ";
+        return "";
+    }
+
+    public static string ProfileFor(string server)
+    {
+        var host = Uri.TryCreate(server, UriKind.Absolute, out var u) ? u.Host.Trim('[', ']').ToLowerInvariant() : "server";
+        if (host.Length == 0) host = "server";
+        var cleaned = Regex.Replace(host, @"[^A-Za-z0-9.\-]", "-");
+        return "XProtectAssistant-" + (cleaned.Length > 40 ? cleaned[..40] : cleaned);
+    }
+
+    public List<JsonObject> LoadRecent()
+    {
+        var data = LoadJsonFile(ConnFile) ?? new JsonObject();
+        return (data["recent"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Where(r => ProfileRe.IsMatch(ModelReply.Str(r["profile"]))).Select(r => (JsonObject)r.DeepClone()).ToList();
+    }
+
+    private void SaveRecent(JsonObject entry)
+    {
+        var recent = LoadRecent().Where(r => ModelReply.Str(r["profile"]) != ModelReply.Str(entry["profile"])).ToList();
+        recent.Insert(0, entry);
+        try
+        {
+            var o = new JsonObject { ["recent"] = new JsonArray(recent.Take(5).Select(r => (JsonNode)r).ToArray()) };
+            File.WriteAllText(ConnFile, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception) { }   // remembering recent connections is a convenience only
+    }
+
+    public JsonObject ConnectionState()
+    {
+        var o = Conn.ToJson();
+        o["recent"] = new JsonArray(LoadRecent().Select(r => (JsonNode)r).ToArray());
+        return o;
+    }
+
+    public async Task<JsonObject> Connect(JsonObject req)
+    {
+        var mode = ModelReply.Str(req["mode"]);
+        if (mode is not ("windows" or "credential" or "basic" or "profile")) throw new ApiException(422, "Choose how to sign in.");
+        var env = new Dictionary<string, string>();
+        var stdin = "";
+        var username = "";
+        var secureOnly = ModelReply.Truthy(req["secure_only"]);
+        var includeChild = ModelReply.Truthy(req["include_child_sites"]);
+        var known = LoadRecent().ToDictionary(r => ModelReply.Str(r["profile"]), r => r);
+        string profile;
+        string? server;
+        if (mode == "profile")
+        {
+            profile = ModelReply.Str(req["profile"]).Trim();
+            if (!ProfileRe.IsMatch(profile)) throw new ApiException(400, "Invalid profile name.");
+            server = known.TryGetValue(profile, out var k) && k["server"] is JsonValue sv && sv.TryGetValue<string>(out var ss) ? ss : null;
+        }
+        else
+        {
+            server = NormalizeServer(ModelReply.Str(req["server"]));
+            profile = ProfileFor(server);
+            env["XPA_SERVER"] = server;
+            if (secureOnly) env["XPA_SECURE"] = "1";
+            if (mode is "credential" or "basic")
+            {
+                username = ModelReply.Str(req["username"]).Trim();
+                var password = ModelReply.Str(req["password"]);
+                if (username.Length == 0 || password.Length == 0) throw new ApiException(400, "Enter a user name and password.");
+                if ((username + password).IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
+                    throw new ApiException(400, "User name and password cannot contain line breaks.");
+                env["XPA_USER"] = username;
+                stdin = password + "\n";
+                if (mode == "basic") env["XPA_BASIC"] = "1";
+            }
+        }
+        env["XPA_PROFILE"] = profile;
+        if (includeChild) env["XPA_CHILD"] = "1";
+
+        var result = await Ps.RunAsync(ConnectScript, env, stdin, Settings.ConnectTimeout);
+        var match = Regex.Match(result.Stdout, @"CONNECTED\|(.*)");
+        if (result.ExitCode != 0 || !match.Success)
+        {
+            var text = (result.Stderr.Length > 0 ? result.Stderr : result.Stdout).Trim();
+            var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(4);
+            var detail = Trunc(string.Join(" ", lines), 600);
+            if (detail.Length == 0) detail = "Could not connect.";
+            detail = ConnectHint(text, mode) + detail;
+            if (mode == "profile") detail += " (If this profile no longer exists, connect again with the server address.)";
+            throw new ApiException(401, detail);
+        }
+        var msName = match.Groups[1].Value.Trim();
+        Conn.Connected = true; Conn.Profile = profile; Conn.Server = server; Conn.Auth = mode;
+        Conn.Name = msName.Length > 0 ? msName : server ?? profile;
+        Conn.IncludeChildSites = includeChild;
+        var prior = known.GetValueOrDefault(profile) ?? new JsonObject();
+        SaveRecent(new JsonObject
+        {
+            ["profile"] = profile, ["server"] = server, ["name"] = Conn.Name,
+            ["auth"] = mode == "profile" ? (prior["auth"]?.DeepClone() ?? mode) : mode,
+            ["username"] = mode == "profile" ? (prior["username"]?.DeepClone() ?? "") : username,
+            ["secure_only"] = mode == "profile" ? (prior["secure_only"]?.DeepClone() ?? false) : secureOnly,
+            ["include_child_sites"] = includeChild,
+        });
+        return ConnectionState();
+    }
+}

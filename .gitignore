@@ -8,3 +8,12 @@ scheduled_undo.json
 
 benchmarks/
 dist-module/
+
+# .NET
+bin/
+obj/
+publish/
+installer-out/
+/model/
+*.user
+.vs/

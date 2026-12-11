@@ -1,0 +1,251 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.ML.OnnxRuntimeGenAI;
+
+namespace XProtectAssistant;
+
+public sealed record ChatMessage(string Role, string Content);
+
+public interface ILlm
+{
+    string Name { get; }
+    string ModelLabel { get; }
+    bool Configured { get; }
+    Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default);
+}
+
+public static class LlmFactory
+{
+    public static ILlm Create(Settings s, HttpClient http) => s.Provider switch
+    {
+        "anthropic" => new AnthropicLlm(s, http),
+        "openai" => new OpenAiLlm(s, http),
+        _ => new LocalLlm(s),
+    };
+}
+
+internal static class Http
+{
+    public static async Task<JsonObject> PostJson(HttpClient http, HttpRequestMessage req, CancellationToken ct)
+    {
+        using var resp = await http.SendAsync(req, ct);
+        var text = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var detail = text;
+            try { detail = JsonNode.Parse(text)?["error"]?["message"]?.GetValue<string>() ?? text; } catch (Exception) { }
+            throw new InvalidOperationException($"HTTP {(int)resp.StatusCode}: {(detail.Length > 400 ? detail[..400] : detail)}");
+        }
+        return JsonNode.Parse(text)!.AsObject();
+    }
+
+    public static JsonArray Messages(IEnumerable<ChatMessage> msgs, string? system = null)
+    {
+        var a = new JsonArray();
+        if (system is not null) a.Add(new JsonObject { ["role"] = "system", ["content"] = system });
+        foreach (var m in msgs) a.Add(new JsonObject { ["role"] = m.Role, ["content"] = m.Content });
+        return a;
+    }
+}
+
+public sealed class AnthropicLlm(Settings s, HttpClient http) : ILlm
+{
+    public string Name => "anthropic";
+    public string ModelLabel => s.AnthropicModel;
+    public bool Configured => s.AnthropicKey.Length > 0;
+
+    public async Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = s.AnthropicModel, ["max_tokens"] = 4096, ["system"] = system,
+            ["tools"] = new JsonArray(new JsonObject
+            {
+                ["name"] = "respond",
+                ["description"] = "Return the explanation, PowerShell script and approval flag.",
+                ["input_schema"] = ModelReply.Schema.DeepClone(),
+            }),
+            ["tool_choice"] = new JsonObject { ["type"] = "tool", ["name"] = "respond" },
+            ["messages"] = Http.Messages(messages),
+        };
+        using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages")
+        {
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add("x-api-key", s.AnthropicKey);
+        req.Headers.Add("anthropic-version", "2023-06-01");
+        var resp = await Http.PostJson(http, req, ct);
+        var text = new StringBuilder();
+        foreach (var block in resp["content"]?.AsArray() ?? new JsonArray())
+        {
+            var type = block?["type"]?.GetValue<string>();
+            if (type == "tool_use" && block?["input"] is JsonObject input) return (JsonObject)input.DeepClone();
+            if (type == "text") text.Append(block?["text"]?.GetValue<string>());
+        }
+        return ModelReply.ParseLoose(text.ToString());
+    }
+}
+
+public sealed class OpenAiLlm(Settings s, HttpClient http) : ILlm
+{
+    public string Name => "openai";
+    public string ModelLabel => s.OpenAiModel;
+    public bool Configured => s.OpenAiKey.Length > 0 || !s.OpenAiBaseUrl.Contains("api.openai.com", StringComparison.OrdinalIgnoreCase);
+
+    public async Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = s.OpenAiModel,
+            ["response_format"] = new JsonObject { ["type"] = "json_object" },
+            ["messages"] = Http.Messages(messages, system),
+        };
+        using var req = new HttpRequestMessage(HttpMethod.Post, s.OpenAiBaseUrl + "/chat/completions")
+        {
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+        };
+        if (s.OpenAiKey.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", s.OpenAiKey);
+        var resp = await Http.PostJson(http, req, ct);
+        return ModelReply.ParseLoose(resp["choices"]?[0]?["message"]?["content"]?.GetValue<string>());
+    }
+}
+
+/// <summary>The model that ships with the app, run in-process with ONNX Runtime GenAI: on the graphics card through
+/// DirectML when there is one, otherwise on the processor. Nothing else to install.</summary>
+public sealed class LocalLlm(Settings s) : ILlm, IDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private Model? _model;
+    private Tokenizer? _tokenizer;
+    private string _device = "";
+    private string _loadError = "";
+    private Task? _loading;
+
+    public string Name => "local";
+    public string ModelLabel
+    {
+        get
+        {
+            var name = File.Exists(Path.Combine(s.LocalModelPath, "model_name.txt"))
+                ? File.ReadAllText(Path.Combine(s.LocalModelPath, "model_name.txt")).Trim() : Path.GetFileName(s.LocalModelPath.TrimEnd('\\', '/'));
+            return _device.Length > 0 ? $"{name} ({_device})" : name;
+        }
+    }
+    public bool Configured => File.Exists(Path.Combine(s.LocalModelPath, "genai_config.json"));
+    public string Status => _model is not null ? "ready" : _loadError.Length > 0 ? "error: " + _loadError : _loading is not null ? "loading" : "not loaded";
+
+    /// <summary>Starts loading in the background so the first question does not wait for it.</summary>
+    public Task WarmUpAsync() => _loading ??= Task.Run(Load);
+
+    private void Load()
+    {
+        if (_model is not null || !Configured) return;
+        var sw = Stopwatch.StartNew();
+        var order = s.LocalDevice switch { "cpu" => new[] { "cpu" }, "dml" => new[] { "dml" }, _ => new[] { "dml", "cpu" } };
+        var errors = new List<string>();
+        foreach (var device in order)
+        {
+            try
+            {
+                using var config = new Config(s.LocalModelPath);
+                config.ClearProviders();
+                if (device == "dml") config.AppendProvider("dml");
+                var model = new Model(config);
+                _tokenizer = new Tokenizer(model);
+                _model = model;
+                _device = device == "dml" ? "graphics card" : "processor";
+                Console.WriteLine($"[local] model loaded on the {_device} in {sw.Elapsed.TotalSeconds:0} s");
+                return;
+            }
+            catch (Exception e)
+            {
+                errors.Add($"{device}: {e.Message}");
+                Console.WriteLine($"[local] could not load the model with {device}: {e.Message}");
+            }
+        }
+        _loadError = string.Join("; ", errors);
+    }
+
+    /// <summary>Qwen3 chat format with thinking switched off (an empty think block), so the reply is the JSON.</summary>
+    public static string BuildPrompt(IReadOnlyList<ChatMessage> messages, string system)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<|im_start|>system\n").Append(system)
+          .Append("\n\nReply with one JSON object only: {\"explanation\": string, \"powershell_code\": string, \"requires_approval\": boolean}.")
+          .Append("<|im_end|>\n");
+        foreach (var m in messages)
+            sb.Append("<|im_start|>").Append(m.Role == "assistant" ? "assistant" : "user").Append('\n').Append(m.Content).Append("<|im_end|>\n");
+        sb.Append("<|im_start|>assistant\n<think>\n\n</think>\n\n");
+        return sb.ToString();
+    }
+
+    public async Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default)
+    {
+        if (!Configured)
+            throw new BadReplyException($"The built-in model was not found in {s.LocalModelPath}. Reinstall XProtect Assistant, or set " +
+                                        "AI_PROVIDER to anthropic or openai in the settings file. Quick reports still work without a model.");
+        await WarmUpAsync();
+        if (_model is null || _tokenizer is null)
+            throw new BadReplyException("The built-in model could not be loaded: " + _loadError +
+                                        ". Set LOCAL_DEVICE=cpu in the settings file and restart, or use anthropic or openai.");
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var prompt = BuildPrompt(messages, system);
+            var text = await Task.Run(() => Generate(prompt, ct), ct);
+            return ModelReply.ParseLoose(text);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private string Generate(string prompt, CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        using var sequences = _tokenizer!.Encode(prompt);
+        var promptTokens = sequences[0].Length;
+        using var gp = new GeneratorParams(_model!);
+        gp.SetSearchOption("max_length", promptTokens + s.LocalMaxTokens);
+        gp.SetSearchOption("do_sample", false);
+        var guided = false;
+        try
+        {
+            // Constrains the reply to the JSON schema where the runtime supports it (SetGuidance in newer releases).
+            var setGuidance = typeof(GeneratorParams).GetMethods().FirstOrDefault(m => m.Name == "SetGuidance");
+            if (setGuidance is not null)
+            {
+                var args = setGuidance.GetParameters().Select((p, i) => i switch
+                {
+                    0 => (object?)"json_schema", 1 => ModelReply.Schema.ToJsonString(),
+                    _ => p.HasDefaultValue ? p.DefaultValue : (p.ParameterType == typeof(bool) ? false : null),
+                }).ToArray();
+                setGuidance.Invoke(gp, args);
+                guided = true;
+            }
+        }
+        catch (Exception e) { Console.WriteLine("[local] JSON guidance not available: " + (e.InnerException ?? e).Message); }
+        using var generator = new Generator(_model!, gp);
+        generator.AppendTokenSequences(sequences);
+        using var stream = _tokenizer.CreateStream();
+        var sb = new StringBuilder();
+        var count = 0;
+        while (!generator.IsDone())
+        {
+            ct.ThrowIfCancellationRequested();
+            generator.GenerateNextToken();
+            var seq = generator.GetSequence(0);
+            sb.Append(stream.Decode(seq[^1]));
+            count++;
+        }
+        Console.WriteLine($"[local] {_device}: prompt {promptTokens} tokens, reply {count} tokens in {sw.Elapsed.TotalSeconds:0} s" +
+                          (guided ? " (schema)" : ""));
+        return sb.ToString().Replace("<|im_end|>", "").Trim();
+    }
+
+    public void Dispose()
+    {
+        _tokenizer?.Dispose();
+        _model?.Dispose();
+    }
+}

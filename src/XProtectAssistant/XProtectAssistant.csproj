@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>XProtectAssistant</AssemblyName>
+    <RootNamespace>XProtectAssistant</RootNamespace>
+    <Version>2.0.0</Version>
+    <Product>XProtect Assistant</Product>
+    <Company>nerdy-rob</Company>
+    <Description>Plain-English Milestone XProtect administration with MilestonePSTools</Description>
+    <ApplicationIcon>..\..\static\icon.ico</ApplicationIcon>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The page and data live in the repository root and are shared with the Python version until the merge. -->
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI.DirectML" Version="0.14.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\static\**\*" Link="static\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- data\reference holds lab material and is never shipped. -->
+    <Content Include="..\..\data\**\*" Exclude="..\..\data\reference\**" Link="data\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XProtectAssistant.Tests" />
+  </ItemGroup>
+
+</Project>

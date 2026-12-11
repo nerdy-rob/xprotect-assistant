@@ -1,0 +1,137 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.FileProviders;
+using XProtectAssistant;
+
+var settings = Settings.Load();
+var noBrowser = args.Contains("--no-browser");
+if (args.Contains("--version")) { Console.WriteLine(Settings.Version); return 0; }
+
+// First run: a settings file the user can open from the page or the Start menu folder.
+if (!File.Exists(settings.UserEnvPath))
+{
+    try { File.WriteAllText(settings.UserEnvPath, Settings.DefaultEnv + Environment.NewLine); } catch (Exception) { }
+    settings = Settings.Load();
+}
+if (args.Contains("--settings"))
+{
+    Process.Start(new ProcessStartInfo("notepad.exe", $"\"{settings.UserEnvPath}\"") { UseShellExecute = false });
+    return 0;
+}
+
+var url = settings.AppUrl();
+if (PortInUse(settings.Host is "0.0.0.0" or "::" ? "127.0.0.1" : settings.Host, settings.Port))
+{
+    // Already running (for example started from the Start menu twice): just open the page.
+    Console.WriteLine($"XProtect Assistant is already running at {url} (or another program uses port {settings.Port}; change PORT in {settings.UserEnvPath}).");
+    if (!noBrowser) OpenBrowser(url);
+    return 0;
+}
+
+var appDir = AppContext.BaseDirectory;
+var staticDir = Path.Combine(appDir, "static");
+var dataDirs = new[] { Path.Combine(settings.UserDir, "data"), Path.Combine(appDir, "data") };
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = appDir, WebRootPath = staticDir });
+builder.WebHost.UseUrls($"http://{settings.Host}:{settings.Port}");
+builder.Logging.ClearProviders();
+builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.ColorBehavior = Microsoft.Extensions.Logging.Console.LoggerColorBehavior.Disabled; });
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+
+var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+var llm = LlmFactory.Create(settings, http);
+var assistant = new Assistant(settings, CommandIndex.Load(dataDirs), ReportCatalog.Load(Path.Combine(appDir, "data")),
+                              new PowerShellRunner(settings), llm);
+builder.Services.AddSingleton(assistant);
+
+var app = builder.Build();
+var stopping = app.Lifetime.ApplicationStopping;
+
+// Only requests addressed to this PC (blocks DNS rebinding) and no cross-site posts; errors as {"detail": ...}.
+app.Use(async (ctx, next) =>
+{
+    var host = ctx.Request.Host.Host.ToLowerInvariant();
+    if (host is not ("127.0.0.1" or "localhost" or "[::1]" or "::1"))
+    {
+        await Detail(ctx, 403, "Local access only.");
+        return;
+    }
+    var origin = ctx.Request.Headers.Origin.ToString();
+    if (origin.Length > 0 && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method) && !HttpMethods.IsOptions(ctx.Request.Method))
+    {
+        var oh = Uri.TryCreate(origin, UriKind.Absolute, out var ou) ? ou.Host.Trim('[', ']').ToLowerInvariant() : "";
+        if (oh is not ("127.0.0.1" or "localhost" or "::1"))
+        {
+            await Detail(ctx, 403, "Cross-origin requests are not allowed.");
+            return;
+        }
+    }
+    try { await next(); }
+    catch (ApiException e) when (!ctx.Response.HasStarted) { await Detail(ctx, e.Status, e.Message); }
+    catch (BadReplyException e) when (!ctx.Response.HasStarted) { await Detail(ctx, 502, e.Message); }
+    catch (System.Text.Json.JsonException) when (!ctx.Response.HasStarted) { await Detail(ctx, 422, "The request was not valid JSON."); }
+});
+
+static async Task Detail(HttpContext ctx, int status, string detail)
+{
+    ctx.Response.StatusCode = status;
+    ctx.Response.ContentType = "application/json";
+    await ctx.Response.WriteAsync(new JsonObject { ["detail"] = detail }.ToJsonString());
+}
+
+static async Task<JsonObject> Body(HttpRequest req) =>
+    await JsonNode.ParseAsync(req.Body) as JsonObject ?? throw new ApiException(422, "Expected a JSON object.");
+
+static IResult Json(JsonNode node) => Results.Content(node.ToJsonString(), "application/json");
+
+app.MapGet("/api/status", () => Json(assistant.Status()));
+app.MapGet("/api/undo", () => Json(assistant.ListUndo()));
+app.MapPost("/api/undo/{uid}/{what}", async (string uid, string what) => Json(await assistant.ChangeUndo(uid, what)));
+app.MapGet("/api/reports", () => Json(assistant.Catalog.ListJson(settings.AppUrl())));
+app.MapGet("/api/options/{kind}", async (string kind, bool? refresh) => Json(await assistant.ListOptions(kind, refresh ?? false)));
+app.MapGet("/api/glance", () => Json(assistant.Glance()));
+app.MapPost("/api/glance/refresh", () => Json(assistant.StartGlanceRefresh()));
+app.MapPost("/api/chat", async (HttpRequest req) => Json(await assistant.Chat(await Body(req), req.HttpContext.RequestAborted)));
+app.MapPost("/api/execute", async (HttpRequest req) =>
+    Json(await assistant.Execute(ModelReply.Str((await Body(req))["approval_id"]))));
+app.MapGet("/api/connection", () => Json(assistant.ConnectionState()));
+app.MapPost("/api/connect", async (HttpRequest req) => Json(await assistant.Connect(await Body(req))));
+app.MapGet("/api/download/{fid}/{name}", (string fid, string name) =>
+{
+    if (!PowerShellRunner.DownloadIdRe.IsMatch(fid) || !PowerShellRunner.DownloadNameRe.IsMatch(name))
+        throw new ApiException(404, "Not found.");
+    var path = Path.Combine(PowerShellRunner.DownloadDir, fid, name);
+    if (!File.Exists(path)) throw new ApiException(404, "This download has expired. Run the report again.");
+    var type = PowerShellRunner.DownloadTypes.GetValueOrDefault(Path.GetExtension(path)) ?? "application/octet-stream";
+    return Results.File(path, type, name);
+});
+app.UseStaticFiles(new StaticFileOptions { RequestPath = "/static", FileProvider = new PhysicalFileProvider(staticDir) });
+app.MapGet("/favicon.ico", () => Results.File(Path.Combine(staticDir, "icon.ico"), "image/x-icon"));
+app.MapGet("/", () => Results.File(Path.Combine(staticDir, "index.html"), "text/html; charset=utf-8"));
+
+_ = Task.Run(() => assistant.UndoLoop(stopping));
+_ = Task.Run(() => assistant.GlanceLoop(stopping));
+if (llm is LocalLlm local && local.Configured) _ = local.WarmUpAsync();
+
+Console.WriteLine($"XProtect Assistant {Settings.Version} running at {url}  (close this window or press Ctrl+C to stop)");
+Console.WriteLine($"AI: {llm.Name} {llm.ModelLabel}. Settings: {settings.UserEnvPath}");
+if (!llm.Configured) Console.WriteLine($"Warning: {llm.Name} is not set up. Quick reports still work. Edit {settings.UserEnvPath}.");
+app.Lifetime.ApplicationStarted.Register(() => { if (!noBrowser) OpenBrowser(url); });
+await app.RunAsync();
+return 0;
+
+static bool PortInUse(string host, int port)
+{
+    try
+    {
+        using var c = new TcpClient();
+        return c.ConnectAsync(host, port).Wait(300) && c.Connected;
+    }
+    catch (Exception) { return false; }
+}
+
+static void OpenBrowser(string url)
+{
+    try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception) { }
+}

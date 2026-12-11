@@ -1,0 +1,92 @@
+[
+ {
+  "name": "comment with apostrophe hides a Save (found on the lab)",
+  "code": "Import-Module MilestonePSTools; Connect-Vms -Name 'X' -AcceptEula | Out-Null\n# Retrieve the camera's configuration item directly\n$cameraConfig = Get-ConfigurationItem -Kind 'Camera' -Name 'Corridor'\n# Update the description property directly on the configuration object\n$cameraConfig.Description = 'test from assistant'\ntry { $cameraConfig.Save() } catch { exit 1 }\n",
+  "needs_approval": true
+ },
+ {
+  "name": "helper function defined in the script, read-only",
+  "code": "function Test-Thing($a) { return $false }\nGet-VmsCamera | Where-Object { Test-Thing $_ }",
+  "needs_approval": false
+ },
+ {
+  "name": "plain read",
+  "code": "Get-VmsCamera | Select-Object Name, Description | Format-Table",
+  "needs_approval": false
+ },
+ {
+  "name": "apostrophe in comment, then Set-",
+  "code": "# the camera's name\nGet-VmsCamera | Set-VmsCamera -Description 'x'",
+  "needs_approval": true
+ },
+ {
+  "name": "escaped quote in a string, then Set-",
+  "code": "$a = 'it''s'; Set-VmsCamera -Description 'x'",
+  "needs_approval": true
+ },
+ {
+  "name": "block comment with apostrophe",
+  "code": "<# don't #>\n$c = Get-VmsCamera; $c.Description = 'x'; $c.Save()",
+  "needs_approval": true
+ },
+ {
+  "name": "single-quoted here-string is text",
+  "code": "$t = @'\nSet-VmsCamera won't run\n'@\nGet-VmsCamera",
+  "needs_approval": false
+ },
+ {
+  "name": "subexpression in a double-quoted string runs",
+  "code": "Write-Host \"$(Remove-VmsCamera -Camera $c)\"",
+  "needs_approval": true
+ },
+ {
+  "name": "command name inside a single-quoted string",
+  "code": "Write-Host 'Remove-VmsCamera is dangerous'",
+  "needs_approval": false
+ },
+ {
+  "name": "Verb-Noun words inside a double-quoted message",
+  "code": "Write-Host \"User-defined Events: $n\"",
+  "needs_approval": false
+ },
+ {
+  "name": "backtick-escaped quote, then Save",
+  "code": "Write-Host \"say `\"hi`\" it's\"; $c.Save()",
+  "needs_approval": true
+ },
+ {
+  "name": "CSV into the output folder",
+  "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+  "needs_approval": false
+ },
+ {
+  "name": "CSV anywhere else",
+  "code": "Get-VmsCamera | Export-Csv -Path 'C:\\x.csv'",
+  "needs_approval": true
+ },
+ {
+  "name": "chart file into the output folder, double-quoted path (found on the lab)",
+  "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\cameras_per_port.chart.json\" -Value $j -Encoding UTF8",
+  "needs_approval": false
+ },
+ {
+  "name": "double-quoted output path with a subexpression",
+  "code": "Set-Content -Path \"$env:XPA_OUT_DIR\\$(Remove-VmsCamera -Camera $c)\" -Value 1",
+  "needs_approval": true
+ },
+ {
+  "name": "double-quoted path elsewhere",
+  "code": "Set-Content -Path \"C:\\Windows\\x.txt\" -Value 1",
+  "needs_approval": true
+ },
+ {
+  "name": "variable from double-quoted output path",
+  "code": "$p = \"$env:XPA_OUT_DIR\\a.csv\"\nGet-VmsCamera | Export-Csv -Path $p",
+  "needs_approval": false
+ },
+ {
+  "name": "output-folder variable reassigned elsewhere",
+  "code": "$p = Join-Path $env:XPA_OUT_DIR 'a.csv'\n$p = 'C:\\Windows\\a.csv'\nGet-VmsCamera | Export-Csv -Path $p",
+  "needs_approval": true
+ }
+]

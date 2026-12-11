@@ -1,0 +1,139 @@
+using System.Reflection;
+
+namespace XProtectAssistant;
+
+/// <summary>Settings from environment variables, then %LOCALAPPDATA%\XProtectAssistant\.env, then a .env beside the exe.</summary>
+public sealed class Settings
+{
+    public string AppDir { get; private init; } = AppContext.BaseDirectory;
+    public string UserDir { get; private init; } = "";
+    private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
+
+    public static Settings Load(string? appDir = null, string? userDir = null)
+    {
+        appDir ??= AppContext.BaseDirectory;
+        userDir ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XProtectAssistant");
+        try { Directory.CreateDirectory(userDir); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        var s = new Settings { AppDir = appDir, UserDir = userDir };
+        s.ReadEnv(Path.Combine(appDir, ".env"));
+        s.ReadEnv(Path.Combine(userDir, ".env"));   // the user's own file wins over one beside the exe
+        return s;
+    }
+
+    public static Settings FromValues(IDictionary<string, string> values, string? appDir = null)
+    {
+        var s = new Settings { AppDir = appDir ?? AppContext.BaseDirectory, UserDir = Path.GetTempPath() };
+        foreach (var kv in values) s._values[kv.Key] = kv.Value;
+        return s;
+    }
+
+    private void ReadEnv(string path)
+    {
+        string[] lines;
+        try { lines = File.ReadAllLines(path); } catch (IOException) { return; } catch (UnauthorizedAccessException) { return; }
+        foreach (var raw in lines)
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            if (line.StartsWith("export ", StringComparison.Ordinal)) line = line[7..].TrimStart();
+            var eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            var key = line[..eq].Trim();
+            var value = line[(eq + 1)..].Trim();
+            if (value.Length >= 2 && (value[0] == '"' || value[0] == '\'') && value[^1] == value[0])
+                value = value[1..^1];
+            else
+            {
+                var hash = value.IndexOf(" #", StringComparison.Ordinal);
+                if (hash >= 0) value = value[..hash].TrimEnd();
+            }
+            _values[key] = value;
+        }
+    }
+
+    /// <summary>A setting, or the default when it is missing or blank.</summary>
+    public string Get(string name, string fallback = "")
+    {
+        var env = Environment.GetEnvironmentVariable(name);
+        if (!string.IsNullOrWhiteSpace(env)) return env.Trim();
+        return _values.TryGetValue(name, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : fallback;
+    }
+
+    public int GetInt(string name, int fallback) => int.TryParse(Get(name), out var v) ? v : fallback;
+
+    public double GetDouble(string name, double fallback) =>
+        double.TryParse(Get(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
+
+    public string Provider => Get("AI_PROVIDER", "local").ToLowerInvariant();
+    public string AnthropicKey => Get("ANTHROPIC_API_KEY");
+    public string AnthropicModel => Get("ANTHROPIC_MODEL", "claude-sonnet-5-5");
+    public string OpenAiKey => Get("OPENAI_API_KEY");
+    public string OpenAiModel => Get("OPENAI_MODEL", "gpt-4o");
+    public string OpenAiBaseUrl => Get("OPENAI_BASE_URL", "https://api.openai.com/v1").TrimEnd('/');
+    public string LocalModelPath => Get("LOCAL_MODEL_PATH", Path.Combine(AppDir, "model"));
+    /// <summary>auto (graphics card through DirectML, else the processor), dml or cpu.</summary>
+    public string LocalDevice => Get("LOCAL_DEVICE", "auto").ToLowerInvariant();
+    public bool CompactPrompt => Provider == "local" && Get("LOCAL_PROMPT", "compact").ToLowerInvariant() == "compact";
+    public int LocalMaxTokens => Math.Clamp(GetInt("LOCAL_MAX_TOKENS", 4096), 256, 16384);
+    public int ConnectTimeout => GetInt("CONNECT_TIMEOUT", 45);
+    public int ScriptTimeout => GetInt("SCRIPT_TIMEOUT", 120);
+    public double GlanceMinutes => GetDouble("GLANCE_MINUTES", 5);
+    public string Host => Get("HOST", "127.0.0.1");
+    public int Port => GetInt("PORT", 8000);
+    public string PowerShellExe => Get("POWERSHELL_EXE").Trim('"');
+
+    public string UserEnvPath => Path.Combine(UserDir, ".env");
+
+    public static string Version
+    {
+        get
+        {
+            var v = typeof(Settings).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
+            var plus = v.IndexOf('+');
+            return plus > 0 ? v[..plus] : v;
+        }
+    }
+
+    /// <summary>This app's own address, as a browser on this PC reaches it.</summary>
+    public string AppUrl()
+    {
+        var host = Host;
+        if (host is "0.0.0.0" or "::" or "localhost") host = "127.0.0.1";
+        return $"http://{host}:{Port}";
+    }
+
+    public const string DefaultEnv = """
+        # XProtect Assistant settings. Restart the app after changing this file.
+
+        # Which AI to use: local (the model that comes with the app, nothing to set up), anthropic or openai
+        AI_PROVIDER=local
+
+        # Claude (AI_PROVIDER=anthropic)
+        ANTHROPIC_API_KEY=
+        ANTHROPIC_MODEL=claude-sonnet-5-5
+
+        # OpenAI or any OpenAI-compatible server such as LM Studio (AI_PROVIDER=openai)
+        OPENAI_API_KEY=
+        OPENAI_MODEL=gpt-4o
+        OPENAI_BASE_URL=https://api.openai.com/v1
+
+        # Built-in model: auto uses the graphics card when it can, otherwise the processor (auto, dml or cpu)
+        LOCAL_DEVICE=auto
+        # Folder of another ONNX Runtime GenAI model to use instead of the built-in one
+        LOCAL_MODEL_PATH=
+        # compact sends the small model a shorter prompt; full sends everything
+        LOCAL_PROMPT=compact
+        LOCAL_MAX_TOKENS=4096
+
+        # Seconds to wait for the connection step, and for a script
+        CONNECT_TIMEOUT=45
+        SCRIPT_TIMEOUT=120
+        # Full path to powershell.exe or pwsh.exe if auto-detection fails
+        POWERSHELL_EXE=
+        # Minutes between status strip refreshes (0 turns the strip off)
+        GLANCE_MINUTES=5
+
+        HOST=127.0.0.1
+        PORT=8000
+        """;
+}

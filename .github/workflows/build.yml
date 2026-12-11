@@ -1,0 +1,108 @@
+name: Build
+
+# Every push and pull request: build and test.
+# Pushes to main (and v* tags): also build the MSI installer with the bundled model and publish a GitHub release.
+on:
+  push:
+    branches: [main, dotnet]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  MODEL_ID: Qwen/Qwen3-1.7B
+  MODEL_CACHE_KEY: qwen3-1.7b-int4-dml-v1
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: dotnet build XProtectAssistant.slnx -c Release
+      - name: Test
+        run: dotnet test XProtectAssistant.slnx -c Release --no-build --logger "console;verbosity=normal"
+
+  model:
+    # The model is converted once and cached; the cache key changes only when the model does.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_CACHE_KEY }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Convert the model
+        run: tools/build_model.sh model
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: model
+          retention-days: 1
+          compression-level: 0
+
+  package:
+    needs: [test, model]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $base = (Get-Content VERSION -Raw).Trim()
+          $parts = $base.Split('.')
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
+          else { $v = "$($parts[0]).$($parts[1]).$env:GITHUB_RUN_NUMBER" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $v"
+      - name: Publish the app
+        run: dotnet publish src/XProtectAssistant/XProtectAssistant.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.version.outputs.version }} -o publish
+      - uses: actions/download-artifact@v4
+        with:
+          name: model
+          path: publish/model
+      - name: Build the installer
+        run: dotnet build installer/XProtectAssistant.Installer.wixproj -c Release -p:Version=${{ steps.version.outputs.version }} -p:PublishDir=${{ github.workspace }}\publish\ -o installer-out
+      - name: Installer size
+        shell: pwsh
+        run: Get-ChildItem installer-out -Filter *.msi | ForEach-Object { "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: installer-out/*.msi
+          retention-days: 7
+          compression-level: 0
+      - name: Create the release
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          $msi = (Get-ChildItem installer-out -Filter *.msi | Select-Object -First 1).FullName
+          gh release create "v$v" $msi --target $env:GITHUB_SHA --title "XProtect Assistant $v" --generate-notes

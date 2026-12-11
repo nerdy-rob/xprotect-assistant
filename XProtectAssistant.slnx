@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/XProtectAssistant/XProtectAssistant.csproj" />
+  <Project Path="tests/XProtectAssistant.Tests/XProtectAssistant.Tests.csproj" />
+</Solution>
