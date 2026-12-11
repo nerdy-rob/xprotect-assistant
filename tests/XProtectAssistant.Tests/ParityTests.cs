@@ -185,6 +185,18 @@ public class ParityTests
     }
 
     [Fact]
+    public void CompactPromptIsMuchSmaller()
+    {
+        var a = NewAssistant();
+        const string q = "Which cameras have motion detection enabled?";
+        var full = Index.BuildSystemPrompt(q, null, a.Preamble(), compact: false);
+        var compact = Index.BuildSystemPrompt(q, null, a.Preamble(), compact: true);
+        Assert.True(compact.Length < 13_000, $"compact prompt is {compact.Length} characters");
+        Assert.True(compact.Length < full.Length * 0.65, $"compact {compact.Length} vs full {full.Length}");
+        Assert.Contains("Get-VmsCamera", compact);
+    }
+
+    [Fact]
     public void EveryReportHasItsScript()
     {
         Assert.Equal(23, Catalog.Reports.Count);

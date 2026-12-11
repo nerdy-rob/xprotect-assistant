@@ -15,6 +15,9 @@ Rebuilt on .NET 10 so it installs in one step, following feedback from a Milesto
   takes its text from this file and comes with a SHA-256 checksum.
 - **Weekly dependency and security checks**: Dependabot for NuGet packages and GitHub Actions, and CodeQL
   scanning.
+- The built-in model gets a shorter prompt: the core commands plus the ones relevant to the request instead of
+  all 291, and fewer reference docs. That is about 40% fewer tokens to read, so answers come sooner. The
+  check for invented commands still uses the full list.
 - If the graphics card runs out of memory (for example while another program holds a model on it), the
   built-in model switches to the processor and still answers.
 - A plain-English hint when the server does not accept this PC's Windows sign-in ("Failed to receive token

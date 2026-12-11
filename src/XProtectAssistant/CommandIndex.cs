@@ -166,6 +166,30 @@ public sealed class CommandIndex
         return scored.Take(limit).Select(t => t.Name).ToList();
     }
 
+    // Commands almost every request builds on; always listed for the small model alongside the relevant ones.
+    private static readonly string[] CoreCommands =
+    {
+        "Get-VmsCamera", "Set-VmsCamera", "Get-VmsHardware", "Set-VmsHardware", "Get-VmsRecordingServer",
+        "Get-VmsStorage", "Get-VmsDeviceStatus", "Get-VmsCameraReport", "Get-VmsManagementServer",
+        "Get-VmsRole", "Get-VmsBasicUser", "Get-VmsDeviceGroup", "Get-VmsCameraStream", "Get-Snapshot",
+    };
+
+    /// <summary>The full index lists all ~290 commands (about 2,500 tokens). The built-in model is slow to read
+    /// that on a processor, so it gets the core commands plus the ~30 most relevant to the request. The check for
+    /// invented commands still uses the full index.</summary>
+    public string CompactIndexText(string userText, int relevant = 30)
+    {
+        var picked = new List<string>();
+        foreach (var n in CoreCommands.Concat(RelevantCommands(userText, relevant)))
+            if (NameSet.Contains(n) && !picked.Contains(n)) picked.Add(n);
+        return string.Join(", ", picked.Select(n =>
+        {
+            var ver = FromVersion.GetValueOrDefault(n) ?? "";
+            var major = ver.Split('.')[0];
+            return major.Length > 0 && int.TryParse(major, out var m) && m >= 24 ? $"{n}@{ver}" : n;
+        }));
+    }
+
     private static readonly Regex StorageWord = new(@"\bstorage\b");
     private static readonly Regex CameraWord = new(@"\bcameras?\b");
 
@@ -184,20 +208,22 @@ public sealed class CommandIndex
                 "profile the script changed.");
         }
         if (Names.Count > 0)
-            parts.Add("COMMAND INDEX (MilestonePSTools; each line is Verb-Noun combinations):\n" + IndexText);
+            parts.Add(compact
+                ? "COMMAND INDEX (the MilestonePSTools commands most relevant to this request):\n" + CompactIndexText(userText)
+                : "COMMAND INDEX (MilestonePSTools; each line is Verb-Noun combinations):\n" + IndexText);
         var chunks = new List<string>();
-        var names = RelevantCommands(userText, compact ? 4 : 6);
+        var names = RelevantCommands(userText, compact ? 3 : 6);
         var low = userText.ToLowerInvariant();
         if (StorageWord.IsMatch(low) && CameraWord.IsMatch(low) && NameSet.Contains("Set-VmsDeviceStorage"))
             names = new[] { "Set-VmsDeviceStorage" }.Concat(names.Where(n => n != "Set-VmsDeviceStorage")).ToList();
-        foreach (var name in names.Take(compact ? 5 : 7))
+        foreach (var name in names.Take(compact ? 3 : 7))
         {
             if (!Docs.TryGetValue(name, out var d)) continue;
             var c = new List<string> { $"### {name}", d.Synopsis };
             if (d.Syntax.Count > 0)
             {
-                var syn = string.Join("\n", d.Syntax.Take(compact ? 2 : 4));
-                var max = compact ? 800 : 1500;
+                var syn = string.Join("\n", d.Syntax.Take(compact ? 1 : 4));
+                var max = compact ? 500 : 1500;
                 c.Add("Syntax:\n" + (syn.Length > max ? syn[..max] : syn));
             }
             foreach (var ex in d.Examples.Take(compact ? 1 : 2))
