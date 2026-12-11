@@ -2,9 +2,12 @@
 
 ## 2.0.1
 
-- **Built-in AI on more PCs**: the installer now includes the Microsoft Visual C++ runtime that the AI engine
-  needs. On PCs without a recent copy, questions failed with "Unable to load DLL 'onnxruntime-genai' ... DLL
-  initialization routine failed (0x8007045A)". If it ever happens again, the message says how to fix it.
+- **Built-in AI on newer Windows builds**: questions could fail with "Unable to load DLL 'onnxruntime-genai'
+  ... DLL initialization routine failed (0x8007045A)". Newer Windows builds include their own, older
+  `onnxruntime.dll` and `DirectML.dll` in System32, and the engine could be handed those instead of the app's
+  copies, especially when the app was started from a PowerShell window in System32. The app now loads its own
+  engine files first and always runs from its install folder. The installer also includes the Visual C++
+  runtime the engine needs.
 - **Scheduled reports**: **Browse…** in the wizard now brings the Windows folder picker in front of the
   browser. Before, it opened behind the browser window, so the button seemed to do nothing.
 - The PowerShell module fixes from 2.0.0.1 and 2.0.0.2 (Windows PowerShell 5.1 support, and starting the app

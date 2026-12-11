@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.ML.OnnxRuntimeGenAI;
@@ -141,9 +142,33 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
 
     private void Load() => Load(s.LocalDevice switch { "cpu" => new[] { "cpu" }, "dml" => new[] { "dml" }, _ => new[] { "dml", "cpu" } });
 
+    private static bool _preloaded;
+
+    /// <summary>Loads the app's own engine files by full path before the engine needs them. Newer Windows builds
+    /// carry their own older onnxruntime.dll and DirectML.dll in System32; if Windows hands the engine that copy it
+    /// fails with "DLL initialization routine failed" (0x8007045A). A DLL that is already loaded wins over any other
+    /// copy, so loading ours first makes Windows use it.</summary>
+    internal static void PreloadEngine()
+    {
+        if (_preloaded) return;
+        _preloaded = true;
+        foreach (var dll in new[] { "DirectML.dll", "onnxruntime.dll", "onnxruntime-genai.dll" })
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, dll);
+            if (!File.Exists(path)) continue;
+            try
+            {
+                NativeLibrary.Load(path);
+                Console.WriteLine($"[local] loaded {dll} {FileVersionInfo.GetVersionInfo(path).FileVersion}");
+            }
+            catch (Exception e) { Console.WriteLine($"[local] could not preload {dll}: {e.Message}"); }
+        }
+    }
+
     private void Load(string[] order)
     {
         if (_model is not null || !Configured) return;
+        PreloadEngine();
         var sw = Stopwatch.StartNew();
         var errors = new List<string>();
         foreach (var device in order)
@@ -168,9 +193,9 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
         }
         _loadError = string.Join("; ", errors);
         if (_loadError.Contains("0x8007045A") || _loadError.Contains("0x8007007E") || _loadError.Contains("Unable to load DLL"))
-            _loadError += ". The AI engine needs the Microsoft Visual C++ runtime: install the latest x64 Visual C++ " +
-                          "Redistributable from https://aka.ms/vs/17/release/vc_redist.x64.exe, then quit XProtect Assistant " +
-                          "from the tray and start it again";
+            _loadError += ". The AI engine's files could not start. Quit XProtect Assistant from the tray and start it from " +
+                          "the Start menu; if that does not help, install the latest x64 Visual C++ Redistributable " +
+                          "(https://aka.ms/vc14/vc_redist.x64.exe) and send the tray's Open log to the developer";
     }
 
     /// <summary>Qwen3 chat format with thinking switched off (an empty think block), so the reply is the JSON.</summary>

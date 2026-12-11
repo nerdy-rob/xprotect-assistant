@@ -4,6 +4,9 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.FileProviders;
 using XProtectAssistant;
 
+// Always work from the install folder, whatever folder the app was started from (for example an administrator
+// PowerShell in C:\Windows\System32), so Windows never picks up other copies of the app's DLLs from there.
+try { Environment.CurrentDirectory = AppContext.BaseDirectory; } catch (Exception) { }
 var settings = Settings.Load();
 var noBrowser = args.Contains("--no-browser");
 var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings");

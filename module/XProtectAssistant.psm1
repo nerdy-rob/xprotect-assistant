@@ -136,9 +136,9 @@ function Start-XProtectAssistant {
     if ($admin) {
         # From an administrator window, start it through Explorer so it runs as you without administrator rights:
         # the app runs PowerShell scripts, and those should not get more rights than they need.
-        Start-Process explorer.exe -ArgumentList "`"$($exe.FullName)`""
+        Start-Process explorer.exe -ArgumentList "`"$($exe.FullName)`"" -WorkingDirectory $exe.DirectoryName
     } else {
-        Start-Process $exe.FullName
+        Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName
     }
 }
 
