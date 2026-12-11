@@ -47,6 +47,14 @@ jobs:
           Import-Module ./module/XProtectAssistant.psd1 -Force
           (Get-Command -Module XProtectAssistant).Name
           Get-Help Install-XProtectAssistant | Select-Object -ExpandProperty Synopsis
+      - name: Check the PowerShell module in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-ExecutionPolicy -Scope Process Bypass -Force
+          Import-Module .\module\XProtectAssistant.psd1 -Force
+          (Get-Command -Module XProtectAssistant).Name -join ', '
+          Get-XProtectAssistant -Offline | Format-List
       - name: Test
         run: dotnet test XProtectAssistant.slnx -c Release --no-build --logger "console;verbosity=normal"
 
