@@ -278,9 +278,9 @@ public sealed partial class Assistant
             if (reportId is not null && Llm.Configured && IsDetailedQuestion(text)) reportId = null;
             if (reportId is not null)
             {
-                var result = await RunReport(reportId, null);
-                if (Llm.Configured) result["ask_ai"] = true;
-                return result;
+                var quick = await RunReport(reportId, null);
+                if (Llm.Configured) quick["ask_ai"] = true;   // the page offers "Ask the AI instead"
+                return quick;
             }
         }
         if (!Llm.Configured)

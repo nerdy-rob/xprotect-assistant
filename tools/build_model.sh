@@ -7,7 +7,7 @@ OUT="${1:-model}"
 MODEL_ID="${MODEL_ID:-Qwen/Qwen3-1.7B}"
 python -m pip install --quiet --upgrade pip
 python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-python -m pip install --quiet onnxruntime-genai onnxruntime onnx transformers huggingface_hub sentencepiece
+python -m pip install --quiet onnxruntime-genai onnxruntime onnx onnx_ir transformers huggingface_hub sentencepiece
 python -m onnxruntime_genai.models.builder -m "$MODEL_ID" -o "$OUT" -p int4 -e dml -c hf_cache
 python - "$OUT" "$MODEL_ID" <<'PY'
 import shutil, sys
