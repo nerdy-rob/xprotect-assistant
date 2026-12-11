@@ -1,0 +1,145 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32;
+
+namespace XProtectAssistant;
+
+/// <summary>Runs the app without a console window: output goes to a log file and the app lives in the system tray
+/// (Open, Settings, Open log, Start with Windows, Quit).</summary>
+public static class Tray
+{
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValue = "XProtectAssistant";
+
+    [DllImport("kernel32.dll")]
+    private static extern bool AttachConsole(int processId);
+
+    /// <summary>For command-line use (--selftest, --version): print to the console that started the exe, if any.</summary>
+    public static void AttachParentConsole()
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows() || !AttachConsole(-1)) return;
+            var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+            Console.SetOut(stdout);
+            Console.SetError(stdout);
+        }
+        catch (Exception) { }
+    }
+
+    public static string LogPath(Settings s) => Path.Combine(s.UserDir, "logs", "XProtectAssistant.log");
+
+    /// <summary>Sends everything the app prints to %LOCALAPPDATA%\XProtectAssistant\logs\XProtectAssistant.log
+    /// (the previous run is kept as .old.log).</summary>
+    public static void LogToFile(Settings s)
+    {
+        try
+        {
+            var path = LogPath(s);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var old = Path.ChangeExtension(path, ".old.log");
+            if (File.Exists(path)) File.Move(path, old, true);
+            var w = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false))
+                { AutoFlush = true };
+            var sync = TextWriter.Synchronized(new TimestampWriter(w));
+            Console.SetOut(sync);
+            Console.SetError(sync);
+        }
+        catch (Exception) { }
+    }
+
+    private sealed class TimestampWriter(TextWriter inner) : TextWriter
+    {
+        private bool _lineStart = true;
+        public override Encoding Encoding => inner.Encoding;
+        public override void Write(char value)
+        {
+            if (_lineStart && value != '\n') inner.Write(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss "));
+            inner.Write(value);
+            _lineStart = value == '\n';
+        }
+        public override void Write(string? value) { foreach (var c in value ?? "") Write(c); }
+        public override void Flush() => inner.Flush();
+    }
+
+    public static bool StartsWithWindows
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(RunValue) is string;
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (value) key.SetValue(RunValue, $"\"{Environment.ProcessPath}\" --no-browser");
+            else key.DeleteValue(RunValue, false);
+        }
+    }
+
+    /// <summary>Keeps the Start with Windows entry pointing at this copy of the exe (after an install moves it).</summary>
+    public static void RefreshStartupEntry()
+    {
+        try { if (StartsWithWindows) StartsWithWindows = true; } catch (Exception) { }
+    }
+
+    private static void Open(string target)
+    {
+        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch (Exception) { }
+    }
+
+    /// <summary>Shows the tray icon on its own UI thread. quit is called when the user chooses Quit.</summary>
+    public static Thread Run(Settings s, string url, string iconPath, Action quit, Func<string> status)
+    {
+        var t = new Thread(() =>
+        {
+            System.Windows.Forms.Application.EnableVisualStyles();
+            using var icon = File.Exists(iconPath) ? new System.Drawing.Icon(iconPath) : System.Drawing.SystemIcons.Application;
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            var header = new System.Windows.Forms.ToolStripMenuItem($"XProtect Assistant {Settings.Version}") { Enabled = false };
+            var openItem = new System.Windows.Forms.ToolStripMenuItem("Open XProtect Assistant", null, (_, _) => Open(url))
+                { Font = new System.Drawing.Font(menu.Font, System.Drawing.FontStyle.Bold) };
+            var startup = new System.Windows.Forms.ToolStripMenuItem("Start with Windows") { CheckOnClick = true };
+            try { startup.Checked = StartsWithWindows; } catch (Exception) { }
+            startup.CheckedChanged += (_, _) => { try { StartsWithWindows = startup.Checked; } catch (Exception) { } };
+            menu.Items.AddRange(new System.Windows.Forms.ToolStripItem[]
+            {
+                header, new System.Windows.Forms.ToolStripSeparator(), openItem,
+                new System.Windows.Forms.ToolStripMenuItem("Settings", null, (_, _) =>
+                {
+                    try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{s.UserEnvPath}\"") { UseShellExecute = false }); } catch (Exception) { }
+                }),
+                new System.Windows.Forms.ToolStripMenuItem("Open log", null, (_, _) => Open(LogPath(s))),
+                startup, new System.Windows.Forms.ToolStripSeparator(),
+                new System.Windows.Forms.ToolStripMenuItem("Quit", null, (_, _) => { quit(); System.Windows.Forms.Application.ExitThread(); }),
+            });
+            using var notify = new System.Windows.Forms.NotifyIcon
+            {
+                Icon = icon, ContextMenuStrip = menu, Visible = true, Text = "XProtect Assistant",
+            };
+            notify.DoubleClick += (_, _) => Open(url);
+            menu.Opening += (_, _) =>
+            {
+                var text = $"XProtect Assistant: {status()}";
+                notify.Text = text.Length > 63 ? text[..63] : text;
+            };
+            System.Windows.Forms.Application.Run();
+            notify.Visible = false;
+        })
+        { IsBackground = true, Name = "Tray" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return t;
+    }
+
+    public static void ShowError(string message)
+    {
+        try
+        {
+            System.Windows.Forms.MessageBox.Show(message, "XProtect Assistant", System.Windows.Forms.MessageBoxButtons.OK,
+                System.Windows.Forms.MessageBoxIcon.Warning);
+        }
+        catch (Exception) { }
+    }
+}

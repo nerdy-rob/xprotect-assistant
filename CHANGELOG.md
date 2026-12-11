@@ -15,6 +15,8 @@ Rebuilt on .NET 10 so it installs in one step, following feedback from a Milesto
   takes its text from this file and comes with a SHA-256 checksum.
 - **Weekly dependency and security checks**: Dependabot for NuGet packages and GitHub Actions, and CodeQL
   scanning.
+- **No console window**: the app runs in the system tray with Open, Settings, Open log, Start with Windows
+  and Quit, and writes its output to a log file. Starting it again while it runs just opens the page.
 - The built-in model gets a shorter prompt: the core commands plus the ones relevant to the request instead of
   all 291, and fewer reference docs. That is about 40% fewer tokens to read, so answers come sooner. The
   check for invented commands still uses the full list.

@@ -10,8 +10,10 @@ version 1.
    [Releases](https://github.com/nerdy-rob/xprotect-assistant/releases) page.
 2. Run it and click through the wizard. It installs to `C:\Program Files\XProtect Assistant` and adds
    **XProtect Assistant** and **XProtect Assistant settings** to the Start menu.
-3. Start **XProtect Assistant**. A console window opens (close it to stop the app) and the page opens in your
-   browser at http://127.0.0.1:8000.
+3. Start **XProtect Assistant**. The page opens in your browser at http://127.0.0.1:8000, and the app keeps
+   running in the system tray (next to the clock). Right-click the tray icon for **Open**, **Settings**,
+   **Open log**, **Start with Windows** and **Quit**. There is no console window; what it used to show is in
+   `%LOCALAPPDATA%\XProtectAssistant\logs\XProtectAssistant.log`.
 
 The PC still needs Windows PowerShell 5.1 (part of Windows) and the
 [MilestonePSTools](https://www.milestonepstools.com) module, because every script runs through it.

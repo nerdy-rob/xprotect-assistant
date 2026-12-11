@@ -104,7 +104,8 @@ jobs:
         timeout-minutes: 20
         shell: pwsh
         run: |
-          .\publish\XProtectAssistant.exe --selftest "list all cameras with their name and whether they are enabled"
+          # Piping makes PowerShell wait for the exe, which is a windowed (tray) app, and keeps its exit code.
+          .\publish\XProtectAssistant.exe --selftest "list all cameras with their name and whether they are enabled" | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "The built-in model did not return a script (exit $LASTEXITCODE)" }
       - name: Build the installer
         run: dotnet build installer/XProtectAssistant.Installer.wixproj -c Release -p:Version=${{ steps.version.outputs.version }} -p:PublishDir=${{ github.workspace }}\publish\ -o installer-out

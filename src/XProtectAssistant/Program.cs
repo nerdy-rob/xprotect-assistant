@@ -6,6 +6,10 @@ using XProtectAssistant;
 
 var settings = Settings.Load();
 var noBrowser = args.Contains("--no-browser");
+var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings");
+// The app has no console window: command-line options print to the console that started them, and the running
+// app writes its output to a log file (tray icon > Open log).
+if (commandLine) Tray.AttachParentConsole(); else if (!args.Contains("--console")) Tray.LogToFile(settings);
 if (args.Contains("--version")) { Console.WriteLine(Settings.Version); return 0; }
 
 // First run: a settings file the user can open from the page or the Start menu folder.
@@ -44,9 +48,16 @@ var url = settings.AppUrl();
 if (PortInUse(settings.Host is "0.0.0.0" or "::" ? "127.0.0.1" : settings.Host, settings.Port))
 {
     // Already running (for example started from the Start menu twice): just open the page.
-    Console.WriteLine($"XProtect Assistant is already running at {url} (or another program uses port {settings.Port}; change PORT in {settings.UserEnvPath}).");
-    if (!noBrowser) OpenBrowser(url);
-    return 0;
+    if (await IsThisApp(url))
+    {
+        // Already running (for example started from the Start menu twice): just open the page.
+        Console.WriteLine($"XProtect Assistant is already running at {url}.");
+        if (!noBrowser) OpenBrowser(url);
+        return 0;
+    }
+    Tray.ShowError($"Another program is using port {settings.Port}, so XProtect Assistant cannot start.\n\n" +
+                   $"Close that program, or open the settings (Start menu > XProtect Assistant settings) and change PORT.");
+    return 1;
 }
 
 var appDir = AppContext.BaseDirectory;
@@ -134,12 +145,39 @@ _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));
 if (llm is LocalLlm local && local.Configured) _ = local.WarmUpAsync();
 
-Console.WriteLine($"XProtect Assistant {Settings.Version} running at {url}  (close this window or press Ctrl+C to stop)");
+Console.WriteLine($"XProtect Assistant {Settings.Version} running at {url}  (tray icon > Quit to stop)");
 Console.WriteLine($"AI: {llm.Name} {llm.ModelLabel}. Settings: {settings.UserEnvPath}");
 if (!llm.Configured) Console.WriteLine($"Warning: {llm.Name} is not set up. Quick reports still work. Edit {settings.UserEnvPath}.");
-app.Lifetime.ApplicationStarted.Register(() => { if (!noBrowser) OpenBrowser(url); });
-await app.RunAsync();
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    Tray.RefreshStartupEntry();
+    Tray.Run(settings, url, Path.Combine(staticDir, "icon.ico"), () => app.Lifetime.StopApplication(),
+             () => assistant.Conn.Connected ? $"connected to {assistant.Conn.Name}" : "not connected");
+    if (!noBrowser) OpenBrowser(url);
+});
+try
+{
+    await app.RunAsync();
+}
+catch (Exception e)
+{
+    Console.WriteLine("Stopped: " + e);
+    Tray.ShowError($"XProtect Assistant stopped: {e.Message}\n\nDetails are in {Tray.LogPath(settings)}");
+    return 1;
+}
+Console.WriteLine("Stopped.");
 return 0;
+
+static async Task<bool> IsThisApp(string url)
+{
+    try
+    {
+        using var c = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        var j = System.Text.Json.Nodes.JsonNode.Parse(await c.GetStringAsync(url + "/api/status"));
+        return j?["version"] is not null;
+    }
+    catch (Exception) { return false; }
+}
 
 static bool PortInUse(string host, int port)
 {

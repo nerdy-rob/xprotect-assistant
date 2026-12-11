@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- No console window: the app lives in the system tray and logs to a file. -->
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>XProtectAssistant</AssemblyName>
@@ -30,6 +33,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Windows Forms is only used for the tray icon (fully qualified there); keep its names out of the rest of the code. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
     <InternalsVisibleTo Include="XProtectAssistant.Tests" />
   </ItemGroup>
 
