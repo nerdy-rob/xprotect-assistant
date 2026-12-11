@@ -48,8 +48,9 @@ jobs:
       - name: Add the app's prompts
         shell: pwsh
         run: |
+          # The app works from its own folder, so give it full paths.
           dotnet publish src/XProtectAssistant/XProtectAssistant.csproj -c Release -r win-x64 --self-contained false -o app
-          ./app/XProtectAssistant.exe --prompts training/out/questions.jsonl training/out/all.jsonl | Out-Host
+          ./app/XProtectAssistant.exe --prompts "$PWD/training/out/questions.jsonl" "$PWD/training/out/all.jsonl" | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "--prompts failed ($LASTEXITCODE)" }
           python -c "import json; rows=[json.loads(l) for l in open('training/out/all.jsonl',encoding='utf-8')]; [open(f'training/out/{s}.jsonl','w',encoding='utf-8').writelines(json.dumps(r,ensure_ascii=False)+'\n' for r in rows if r['split']==s) for s in ('train','eval')]; print(len(rows), 'rows')"
           Get-ChildItem training/out | Format-Table Name, Length
