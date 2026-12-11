@@ -47,4 +47,4 @@ jobs:
             -ReleaseNotes "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v$v"
           Test-ModuleManifest "$stage/XProtectAssistant.psd1" | Format-List Name, Version, ExportedFunctions
           Publish-Module -Path $stage -NuGetApiKey $env:PSGALLERY_API_KEY -Verbose
-          Write-Host "Published XProtectAssistant $v: https://www.powershellgallery.com/packages/XProtectAssistant/$v"
+          Write-Host "Published XProtectAssistant ${v}: https://www.powershellgallery.com/packages/XProtectAssistant/$v"
