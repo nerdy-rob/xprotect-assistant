@@ -86,6 +86,12 @@ jobs:
         with:
           name: model
           path: publish/model
+      - name: Check the built-in model answers (processor only on the build machine)
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          .\publish\XProtectAssistant.exe --selftest "list all cameras with their name and whether they are enabled"
+          if ($LASTEXITCODE -ne 0) { throw "The built-in model did not return a script (exit $LASTEXITCODE)" }
       - name: Build the installer
         run: dotnet build installer/XProtectAssistant.Installer.wixproj -c Release -p:Version=${{ steps.version.outputs.version }} -p:PublishDir=${{ github.workspace }}\publish\ -o installer-out
       - name: Installer size

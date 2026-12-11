@@ -20,6 +20,26 @@ if (args.Contains("--settings"))
     return 0;
 }
 
+// --selftest "question": ask the configured AI once, without XProtect, and print its reply (used by the build).
+if (args.Length >= 2 && args[0] == "--selftest")
+{
+    using var testHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+    var testLlm = LlmFactory.Create(settings, testHttp);
+    var testIndex = CommandIndex.Load(Path.Combine(AppContext.BaseDirectory, "data"));
+    var testPs = new PowerShellRunner(settings);
+    var tester = new Assistant(settings, testIndex, ReportCatalog.Load(Path.Combine(AppContext.BaseDirectory, "data")), testPs, testLlm);
+    Console.WriteLine($"AI: {testLlm.Name} {testLlm.ModelLabel}, configured: {testLlm.Configured}");
+    var sw = Stopwatch.StartNew();
+    var system = testIndex.BuildSystemPrompt(args[1], null, tester.Preamble(), settings.CompactPrompt);
+    var reply = await testLlm.AskAsync(new[] { new ChatMessage("user", args[1]) }, system);
+    var code = tester.EnsurePreamble(ModelReply.Str(reply["powershell_code"]));
+    Console.WriteLine($"Model: {testLlm.ModelLabel}. Reply in {sw.Elapsed.TotalSeconds:0} s:");
+    Console.WriteLine(reply.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    Console.WriteLine("Needs approval: " + string.Join(", ", Safety.ClassifyScript(code, testIndex)));
+    Console.WriteLine("Unknown commands: " + string.Join(", ", Safety.FindUnknownCommands(code, testIndex)));
+    return code.Length > 0 ? 0 : 2;
+}
+
 var url = settings.AppUrl();
 if (PortInUse(settings.Host is "0.0.0.0" or "::" ? "127.0.0.1" : settings.Host, settings.Port))
 {
