@@ -111,6 +111,20 @@ jobs:
           Write-Host "Version $v ($label)"
       - name: Publish the app
         run: dotnet publish src/XProtectAssistant/XProtectAssistant.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.version.outputs.version }} -p:InformationalVersion=${{ steps.version.outputs.label }} -p:FileVersion=${{ steps.version.outputs.file }} -o publish
+      - name: Bundle the Visual C++ runtime
+        # The AI engine (onnxruntime) needs the Visual C++ 2015-2022 runtime. PCs with none, or an older one, fail
+        # with "DLL initialization routine failed" (0x8007045A). Microsoft allows these files to ship next to the
+        # app, and Windows loads the app's own copy first, so no separate redistributable install is needed.
+        shell: pwsh
+        run: |
+          $files = 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll',
+                   'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll'
+          foreach ($f in $files) {
+            $src = Join-Path "$env:SystemRoot\System32" $f
+            if (-not (Test-Path $src)) { throw "$f is missing on the build machine" }
+            if (-not (Test-Path "publish\$f")) { Copy-Item $src publish\ }
+            "{0,-28} {1}" -f $f, (Get-Item "publish\$f").VersionInfo.FileVersion
+          }
       - uses: actions/download-artifact@v8
         with:
           name: model

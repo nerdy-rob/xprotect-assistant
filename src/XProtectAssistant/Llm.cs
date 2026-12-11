@@ -167,6 +167,10 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
             }
         }
         _loadError = string.Join("; ", errors);
+        if (_loadError.Contains("0x8007045A") || _loadError.Contains("0x8007007E") || _loadError.Contains("Unable to load DLL"))
+            _loadError += ". The AI engine needs the Microsoft Visual C++ runtime: install the latest x64 Visual C++ " +
+                          "Redistributable from https://aka.ms/vs/17/release/vc_redist.x64.exe, then quit XProtect Assistant " +
+                          "from the tray and start it again";
     }
 
     /// <summary>Qwen3 chat format with thinking switched off (an empty think block), so the reply is the JSON.</summary>

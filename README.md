@@ -295,6 +295,9 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
 - **"Not in an XProtect role" (VMO61008) or "Failed to receive token from IDP" when connecting**: the server
   did not accept that account. Sign in with **Windows or Active Directory account** using an account in an
   XProtect role.
+- **"Unable to load DLL 'onnxruntime-genai'" (0x8007045A)**: version 2.0.0 needs the Microsoft Visual C++
+  runtime; install the x64 redistributable from https://aka.ms/vs/17/release/vc_redist.x64.exe and restart the
+  app. From 2.0.1 the installer includes it.
 - **AI answers are slow**: without a graphics card the built-in model runs on the processor. Quick reports
   never need the model, or set `AI_PROVIDER` to anthropic or openai.
 - **PowerShell not found**: set `POWERSHELL_EXE` in the settings to the full path.
