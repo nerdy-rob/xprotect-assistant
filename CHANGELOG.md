@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+- **Scheduled reports**: **Browse…** in the wizard now brings the Windows folder picker in front of the
+  browser. Before, it opened behind the browser window, so the button seemed to do nothing.
+- The PowerShell module fixes from 2.0.0.1 and 2.0.0.2 (Windows PowerShell 5.1 support, and starting the app
+  without administrator rights) are now released together with the app, as 2.0.1.
+
 ## Module 2.0.0.2 (PowerShell Gallery only; the app is still 2.0.0)
 
 - The `XProtectAssistant` module loads in Windows PowerShell 5.1 (2.0.0 only worked in PowerShell 7).

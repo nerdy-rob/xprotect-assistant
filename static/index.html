@@ -1342,9 +1342,9 @@ function showStep() {
     inp.placeholder = 'C:\\Reports or \\\\server\\share\\Reports';
     lab.append(inp); row.append(lab);
     const browse = el('button', null, 'Browse…'); browse.type = 'button';
-    browse.title = 'Opens the Windows folder picker on this PC (it may appear behind the browser)';
+    browse.title = 'Opens the Windows folder picker on this PC';
     browse.onclick = async () => {
-      browse.disabled = true; browse.textContent = 'Choose in the window…';
+      browse.disabled = true; browse.textContent = 'Choose in the folder window…';
       try { const r = await api('POST', '/api/schedules/browse', { folder: inp.value }); if (r.folder) inp.value = r.folder; }
       catch (e) { err.textContent = String(e.message || e); err.hidden = false; }
       browse.disabled = false; browse.textContent = 'Browse…'; inp.focus();

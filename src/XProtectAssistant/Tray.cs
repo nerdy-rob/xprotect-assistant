@@ -15,6 +15,28 @@ public static class Tray
     [DllImport("kernel32.dll")]
     private static extern bool AttachConsole(int processId);
 
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumThreadWindows(uint threadId, EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+
+    /// <summary>Puts a window in front of the browser. Windows normally stops a background (tray) program from doing
+    /// that, so this marks it always-on-top and taps Alt, which lets SetForegroundWindow through.</summary>
+    private static void ForceToFront(IntPtr hwnd)
+    {
+        const uint noSizeMove = 0x0001 | 0x0002 | 0x0040;   // SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+        SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, noSizeMove);   // HWND_TOPMOST
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);                        // Alt down
+        keybd_event(0x12, 0, 0x0002, UIntPtr.Zero);                   // Alt up
+        SetForegroundWindow(hwnd);
+        BringWindowToTop(hwnd);
+    }
+
     /// <summary>For command-line use (--selftest, --version): print to the console that started the exe, if any.</summary>
     public static void AttachParentConsole()
     {
@@ -149,13 +171,30 @@ public static class Tray
                     FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, Opacity = 0,
                 };
                 owner.Show();
-                owner.Activate();
+                ForceToFront(owner.Handle);
                 using var dlg = new System.Windows.Forms.FolderBrowserDialog
                 {
                     Description = "Choose where XProtect Assistant saves scheduled reports",
                     UseDescriptionForTitle = true, ShowNewFolderButton = true,
                 };
                 if (!string.IsNullOrEmpty(start) && Directory.Exists(start)) dlg.InitialDirectory = start;
+                // Once the picker window exists (it is created on this thread, owned by the hidden form), bring it
+                // in front of the browser; otherwise it opens behind it and the Browse button seems to do nothing.
+                var tid = GetCurrentThreadId();
+                var tries = 0;
+                using var timer = new System.Windows.Forms.Timer { Interval = 100 };
+                timer.Tick += (_, _) =>
+                {
+                    var found = IntPtr.Zero;
+                    EnumThreadWindows(tid, (h, _) =>
+                    {
+                        if (h != owner.Handle && IsWindowVisible(h) && GetWindow(h, 4) == owner.Handle) { found = h; return false; }   // GW_OWNER
+                        return true;
+                    }, IntPtr.Zero);
+                    if (found != IntPtr.Zero) { ForceToFront(found); timer.Stop(); }
+                    else if (++tries > 50) timer.Stop();
+                };
+                timer.Start();
                 tcs.TrySetResult(dlg.ShowDialog(owner) == System.Windows.Forms.DialogResult.OK ? dlg.SelectedPath : null);
             }
             catch (Exception e) { tcs.TrySetException(e); }
