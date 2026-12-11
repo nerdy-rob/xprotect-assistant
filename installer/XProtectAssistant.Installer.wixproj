@@ -6,8 +6,9 @@
     <InstallerPlatform>x64</InstallerPlatform>
     <PublishDir Condition="'$(PublishDir)' == ''">..\publish\</PublishDir>
     <DefineConstants>Version=$(Version);PublishDir=$(PublishDir)</DefineConstants>
-    <!-- The bundled model is large: one compressed cabinet, kept inside the MSI. -->
-    <SuppressValidation>false</SuppressValidation>
+    <!-- A per-machine install puts the Start menu shortcuts in the all-users Start menu with an HKLM key path.
+         ICE38, ICE43 and ICE57 assume a per-user Start menu and report that as an error. -->
+    <SuppressIces>ICE38;ICE43;ICE57</SuppressIces>
   </PropertyGroup>
 
   <ItemGroup>
