@@ -87,10 +87,15 @@ jobs:
         run: |
           $v = if ($env:REQUESTED) { $env:REQUESTED } else { (Get-Content VERSION -Raw).Trim() }
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Version '$v' is not in the form 2.0.1" }
+          # Test builds share the VERSION number, so the app shows which build it is (for example 2.0.0-build.14)
+          # and its files carry the build number, so installing a newer test build replaces them.
+          $label = if ($env:REQUESTED) { $v } else { "$v-build.$env:GITHUB_RUN_NUMBER" }
           "version=$v" >> $env:GITHUB_OUTPUT
-          Write-Host "Version $v"
+          "label=$label" >> $env:GITHUB_OUTPUT
+          "file=$v.$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $v ($label)"
       - name: Publish the app
-        run: dotnet publish src/XProtectAssistant/XProtectAssistant.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.version.outputs.version }} -o publish
+        run: dotnet publish src/XProtectAssistant/XProtectAssistant.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.version.outputs.version }} -p:InformationalVersion=${{ steps.version.outputs.label }} -p:FileVersion=${{ steps.version.outputs.file }} -o publish
       - uses: actions/download-artifact@v4
         with:
           name: model

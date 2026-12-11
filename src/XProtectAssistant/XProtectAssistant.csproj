@@ -12,6 +12,7 @@
     <Description>Plain-English Milestone XProtect administration with MilestonePSTools</Description>
     <ApplicationIcon>..\..\static\icon.ico</ApplicationIcon>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- The page and data live in the repository root and are shared with the Python version until the merge. -->
     <EnableDefaultContentItems>false</EnableDefaultContentItems>
