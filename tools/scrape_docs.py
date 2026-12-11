@@ -22,7 +22,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-BASE = Path(__file__).parent
+BASE = Path(__file__).resolve().parent.parent  # the repository root
 RAW_URL = "https://raw.githubusercontent.com/milestonesys/MilestonePSTools/main/docs/commands/en-US/{name}.md"
 WORKERS = 6
 RETRIES = 3

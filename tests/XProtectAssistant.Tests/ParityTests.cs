@@ -4,7 +4,7 @@ using Xunit;
 namespace XProtectAssistant.Tests;
 
 /// <summary>The .NET port must give the same answers as the Python app did (tests/data/golden.json was recorded
-/// from main.py by tools/make_golden.py), and must pass the original read-only safety cases.</summary>
+/// from version 1, the Python app), and must pass the original read-only safety cases.</summary>
 public class ParityTests
 {
     private static readonly string Root = FindRoot();

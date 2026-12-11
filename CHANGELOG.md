@@ -1,9 +1,9 @@
 # Changelog
 
-## 2.0.0 (in progress on the dotnet branch)
+## 2.0.0 (in progress)
 
 Rebuilt on .NET 10 so it installs in one step, following feedback from a Milestone developer. See
-[docs/DOTNET.md](docs/DOTNET.md).
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 - **No Python or Ollama**: an MSI installer (WiX) with the app self-contained and a built-in model
   (Qwen3-1.7B int4) run in-process by ONNX Runtime GenAI, on the graphics card through DirectML or on the
@@ -20,6 +20,9 @@ Rebuilt on .NET 10 so it installs in one step, following feedback from a Milesto
 - The built-in model gets a shorter prompt: the core commands plus the ones relevant to the request instead of
   all 291, and fewer reference docs. That is about 40% fewer tokens to read, so answers come sooner. The
   check for invented commands still uses the full list.
+- **Removed**: the Python app, `install.bat`, `start.bat`, the single-file exe build, the PowerShell Gallery
+  module and Ollama support. Scheduled reports (`schedule_report.bat`) were part of the Python app and are
+  not in version 2 yet.
 - If the graphics card runs out of memory (for example while another program holds a model on it), the
   built-in model switches to the processor and still answers.
 - A plain-English hint when the server does not accept this PC's Windows sign-in ("Failed to receive token
