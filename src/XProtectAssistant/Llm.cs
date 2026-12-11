@@ -268,14 +268,19 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
         }
         catch (Exception e) { Console.WriteLine("[local] JSON guidance not available: " + (e.InnerException ?? e).Message); }
         using var generator = new Generator(_model!, gp);
-        // Feed the prompt in pieces: processing ~5,000 tokens at once needs more graphics memory than many cards
-        // have ("Not enough memory resources" from DirectML). Pieces of 512 keep the peak small.
-        var tokens = sequences[0].ToArray();
-        const int piece = 512;
-        for (var i = 0; i < tokens.Length; i += piece)
+        // On the graphics card (DirectML) the whole prompt goes in at once: DirectML does not support adding it in
+        // pieces ("continuous decoding"). On the processor it goes in pieces of 512 tokens, which keeps memory low.
+        if (_device == "graphics card")
+            generator.AppendTokenSequences(sequences);
+        else
         {
-            ct.ThrowIfCancellationRequested();
-            generator.AppendTokens(tokens.AsSpan(i, Math.Min(piece, tokens.Length - i)));
+            var tokens = sequences[0].ToArray();
+            const int piece = 512;
+            for (var i = 0; i < tokens.Length; i += piece)
+            {
+                ct.ThrowIfCancellationRequested();
+                generator.AppendTokens(tokens.AsSpan(i, Math.Min(piece, tokens.Length - i)));
+            }
         }
         using var stream = _tokenizer.CreateStream();
         var sb = new StringBuilder();

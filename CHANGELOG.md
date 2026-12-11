@@ -2,6 +2,11 @@
 
 ## 2.0.1
 
+- **Built-in AI on the graphics card**: it failed with "Continuous decoding is not supported on the selected
+  device type (DirectML)" and fell back to the processor; the question now goes to the graphics card in one
+  piece. Tested on a Radeon RX 9070 XT.
+- **Snapshots**: "show me a snapshot of each camera" and similar now open the Live snapshot wall report
+  instead of asking the AI model.
 - **Built-in AI on newer Windows builds**: questions could fail with "Unable to load DLL 'onnxruntime-genai'
   ... DLL initialization routine failed (0x8007045A)". Newer Windows builds include their own, older
   `onnxruntime.dll` and `DirectML.dll` in System32, and the engine could be handed those instead of the app's

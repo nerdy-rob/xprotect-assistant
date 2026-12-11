@@ -100,6 +100,15 @@ public class ParityTests
             Assert.True((bool)c["out"]! == StorageRules.WantsStorageChange((string)c["text"]!), (string)c["text"]!);
     }
 
+    [Theory]
+    [InlineData("show me a snapshot of each camera", "snapshots")]
+    [InlineData("can you show me snapshot of all of my cameras", "snapshots")]
+    [InlineData("live images from every camera", "snapshots")]
+    [InlineData("show the front door camera as it was at 2pm yesterday", null)]
+    [InlineData("change the snapshot settings on the cameras", null)]
+    public void SnapshotRequestsUseTheSnapshotWall(string text, string? want) =>
+        Assert.Equal(want, ReportCatalog.MatchReport(text));
+
     [Fact]
     public void RelevantCommandsMatchPython()
     {

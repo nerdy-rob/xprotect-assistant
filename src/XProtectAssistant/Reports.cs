@@ -85,6 +85,9 @@ public sealed class ReportCatalog
             return "camera_streams";
         if (M(t, @"\b(brands?|makes?|manufacturers?|vendors?|models?)\b") && M(t, @"\b(cameras?|hardware|devices?)\b") && Breakdown.IsMatch(t))
             return "camera_models";
+        if (M(t, @"\b(snap\s?shots?|live\s+(?:images?|pictures?|views?|feeds?)|(?:images?|pictures?|photos?|stills?)\s+(?:of|from))\b") &&
+            M(t, @"\b(cameras?|all|each|every)\b") && !M(t, @"\b(yesterday|ago|at\s+\d|recorded|playback|from\s+\d)\b"))
+            return "snapshots";
         if ((Chart.IsMatch(t) && StorageRe.IsMatch(t)) || (Recorder.IsMatch(t) && M(t, @"\b(disk|disks|drive|drives|space|storage|capacity|usage)\b")))
             return "storage";
         return null;
