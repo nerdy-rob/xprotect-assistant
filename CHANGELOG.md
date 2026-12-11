@@ -10,8 +10,9 @@ Rebuilt on .NET 10 so it installs in one step, following feedback from a Milesto
   processor. Claude and OpenAI remain options.
 - **Same page and behaviour**: the page is unchanged and the server behind it gives the same answers; parity
   tests compare it with answers recorded from version 1.
-- **Automatic builds and releases**: every push is built and tested by GitHub Actions; pushes to main
-  publish the MSI as a GitHub release.
+- **Automatic builds and releases**: every push is built and tested by GitHub Actions, including an
+  installer test build. A release is published when you push a version tag or run the Release workflow; it
+  takes its text from this file and comes with a SHA-256 checksum.
 - **Weekly dependency and security checks**: Dependabot for NuGet packages and GitHub Actions, and CodeQL
   scanning.
 - A script the model writes with its own `Connect-Vms` line (for example `-ShowDialog`, which would open a

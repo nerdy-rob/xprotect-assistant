@@ -1,0 +1,108 @@
+name: Release
+
+# Publishes a GitHub release with the MSI installer, its SHA-256 checksum and the CHANGELOG notes.
+#
+# Start it either way:
+#   - push a tag:   git tag v2.0.1 && git push origin v2.0.1
+#   - or on GitHub: Actions > Release > Run workflow, type 2.0.1 (the tag is created for you)
+#
+# Before releasing: set VERSION to the new number and add a "## 2.0.1" section to CHANGELOG.md, on main.
+# The release stops without publishing anything if either is missing, if the commit is not on main,
+# or if that version has already been released.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, such as 2.0.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check the version, VERSION file, CHANGELOG and branch
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then v="${GITHUB_REF_NAME#v}"; else v="${INPUT_VERSION#v}"; fi
+          v="$(echo "$v" | tr -d '[:space:]')"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$v' is not a version like 2.0.1"; exit 1; }
+          file="$(tr -d '[:space:]' < VERSION)"
+          [ "$file" = "$v" ] || { echo "::error::VERSION says $file but the release is $v. Update VERSION on main first."; exit 1; }
+          git fetch -q origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Releases are made from main; this commit is not on main."; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" != "push" ] && git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then
+            echo "::error::Tag v$v already exists. Pick a new version."; exit 1
+          fi
+          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$v already exists."; exit 1
+          fi
+          python3 tools/release_notes.py "$v" > notes.md
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Releasing $v"; cat notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: notes.md
+          retention-days: 7
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum *.msi > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          {
+            cat notes.md
+            echo
+            echo "### Install"
+            echo "Download **$(cd dist && ls *.msi)** and run it. See [docs/DOTNET.md](https://github.com/$GITHUB_REPOSITORY/blob/v$V/docs/DOTNET.md)."
+            echo
+            echo "SHA-256: \`$(cut -d' ' -f1 dist/SHA256SUMS.txt)\`"
+          } > body.md
+          extra=()
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then extra+=(--verify-tag); else extra+=(--target "$GITHUB_SHA"); fi
+          gh release create "v$V" dist/*.msi dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+            --title "XProtect Assistant $V" --notes-file body.md "${extra[@]}"

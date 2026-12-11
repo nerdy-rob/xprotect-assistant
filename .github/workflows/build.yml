@@ -1,20 +1,28 @@
 name: Build
 
 # Every push and pull request: build and test.
-# Pushes to main (and v* tags): also build the MSI installer with the bundled model and publish a GitHub release.
+# Every push: also build the MSI installer with the bundled model (kept as a build artifact for 7 days).
+# Releases are made by release.yml, which runs this workflow with the release's version number.
 on:
   push:
     branches: [main, dotnet]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version number for the app and installer (default: the VERSION file)"
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # github.workflow is the caller's name when release.yml runs this, so a release never cancels a push build.
+  group: ${{ github.workflow }}-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'Build' }}
 
 env:
   DOTNET_NOLOGO: true
@@ -66,8 +74,6 @@ jobs:
   package:
     needs: [test, model]
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -76,11 +82,11 @@ jobs:
       - name: Version
         id: version
         shell: pwsh
+        env:
+          REQUESTED: ${{ inputs.version }}
         run: |
-          $base = (Get-Content VERSION -Raw).Trim()
-          $parts = $base.Split('.')
-          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
-          else { $v = "$($parts[0]).$($parts[1]).$env:GITHUB_RUN_NUMBER" }
+          $v = if ($env:REQUESTED) { $env:REQUESTED } else { (Get-Content VERSION -Raw).Trim() }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Version '$v' is not in the form 2.0.1" }
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "Version $v"
       - name: Publish the app
@@ -106,12 +112,3 @@ jobs:
           path: installer-out/*.msi
           retention-days: 7
           compression-level: 0
-      - name: Create the release
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $v = '${{ steps.version.outputs.version }}'
-          $msi = (Get-ChildItem installer-out -Filter *.msi | Select-Object -First 1).FullName
-          gh release create "v$v" $msi --target $env:GITHUB_SHA --title "XProtect Assistant $v" --generate-notes

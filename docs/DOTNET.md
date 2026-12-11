@@ -58,8 +58,30 @@ Everything is built by GitHub Actions ([.github/workflows/build.yml](../.github/
 |---|---|---|
 | test | every push and pull request | builds the solution and runs the xUnit tests |
 | model | pushes | converts Qwen3-1.7B to ONNX int4 with `tools/build_model.sh` (cached, so only when the model or runtime version changes) |
-| package | pushes | publishes the app self-contained for win-x64, asks the bundled model a test question, builds the MSI with WiX |
-| release | pushes to `main` and `v*` tags | creates a GitHub release with the MSI, version `<major>.<minor>.<build number>` from `VERSION` |
+| package | pushes | publishes the app self-contained for win-x64, asks the bundled model a test question, builds the MSI with WiX (kept as a build artifact for 7 days) |
+
+Pushes never publish a release. Releases are made by [release.yml](../.github/workflows/release.yml), below.
+
+### Making a release
+
+1. On `main`, set `VERSION` to the new number (for example `2.0.1`) and add a section for it at the top of
+   `CHANGELOG.md`, headed `## 2.0.1`. That section becomes the release text, so write it for users.
+2. Push, and wait for the Build check on that commit to pass.
+3. Start the release, either way:
+   - On GitHub: **Actions > Release > Run workflow**, type `2.0.1`, and click **Run workflow**. The tag
+     `v2.0.1` is created for you.
+   - Or from a terminal: `git tag v2.0.1` then `git push origin v2.0.1`.
+4. About 15 minutes later the release appears under **Releases** with the MSI, `SHA256SUMS.txt` and the notes.
+
+The release workflow first checks that the version looks like `2.0.1`, matches `VERSION`, has a CHANGELOG
+section, is on `main`, and has not been released before. If any check fails it stops before building, and
+the error says what to fix. It then runs the full build and tests with that version number, so the exe, the
+installer and the release all carry the same version.
+
+To check a download, compare `Get-FileHash .\XProtectAssistant-2.0.1.msi` with the line in `SHA256SUMS.txt`.
+
+Test builds from pushes use the number in `VERSION`, so installing a newer test build of the same version
+replaces the older one.
 
 The tests in `tests/XProtectAssistant.Tests` include parity tests: `tools/make_golden.py` recorded the Python
 app's answers (safety check, report matching, command lookup, reply parsing, report inputs and so on) into

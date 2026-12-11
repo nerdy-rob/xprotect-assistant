@@ -8,7 +8,8 @@
            Scope="perMachine">
 
     <SummaryInformation Description="XProtect Assistant: plain-English Milestone XProtect administration" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of XProtect Assistant is already installed." />
+    <!-- Test builds of one version share its number, so an install of the same version replaces the old one. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of XProtect Assistant is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="low" />
 
     <Icon Id="AppIcon" SourceFile="..\static\icon.ico" />
