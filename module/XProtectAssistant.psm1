@@ -131,7 +131,15 @@ function Start-XProtectAssistant {
     param()
     $exe = Get-InstalledExe
     if (-not $exe) { throw 'XProtect Assistant is not installed. Run Install-XProtectAssistant first.' }
-    Start-Process $exe.FullName
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($admin) {
+        # From an administrator window, start it through Explorer so it runs as you without administrator rights:
+        # the app runs PowerShell scripts, and those should not get more rights than they need.
+        Start-Process explorer.exe -ArgumentList "`"$($exe.FullName)`""
+    } else {
+        Start-Process $exe.FullName
+    }
 }
 
 function Uninstall-XProtectAssistant {

@@ -34,7 +34,9 @@ be wrong, and the small built-in model in particular needs checking.
    `%LOCALAPPDATA%\XProtectAssistant\logs\XProtectAssistant.log`.
 
 Or from PowerShell, with the module on the PowerShell Gallery (it downloads the latest release, checks its
-SHA-256 and installs it; Windows asks for administrator permission):
+SHA-256 and installs it). An administrator PowerShell window works best: there are no prompts during the
+install, and the app is still started without administrator rights. From a normal window, Windows asks for
+administrator permission when it installs:
 
 ```powershell
 Install-Module XProtectAssistant -Scope CurrentUser
