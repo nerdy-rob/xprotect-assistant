@@ -239,7 +239,15 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
         }
         catch (Exception e) { Console.WriteLine("[local] JSON guidance not available: " + (e.InnerException ?? e).Message); }
         using var generator = new Generator(_model!, gp);
-        generator.AppendTokenSequences(sequences);
+        // Feed the prompt in pieces: processing ~5,000 tokens at once needs more graphics memory than many cards
+        // have ("Not enough memory resources" from DirectML). Pieces of 512 keep the peak small.
+        var tokens = sequences[0].ToArray();
+        const int piece = 512;
+        for (var i = 0; i < tokens.Length; i += piece)
+        {
+            ct.ThrowIfCancellationRequested();
+            generator.AppendTokens(tokens.AsSpan(i, Math.Min(piece, tokens.Length - i)));
+        }
         using var stream = _tokenizer.CreateStream();
         var sb = new StringBuilder();
         var count = 0;
