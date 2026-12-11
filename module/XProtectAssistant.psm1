@@ -1,0 +1,152 @@
+# XProtect Assistant installer module. The app itself is a Windows installer (MSI) on the GitHub releases page;
+# these commands download it, check its SHA-256 against the release's SHA256SUMS.txt, and install it.
+
+$script:Repo = 'nerdy-rob/xprotect-assistant'
+$script:DisplayName = 'XProtect Assistant'
+
+function Get-InstalledExe {
+    $exe = Join-Path $env:ProgramFiles 'XProtect Assistant\XProtectAssistant.exe'
+    if (Test-Path $exe) { Get-Item $exe }
+}
+
+function ConvertTo-BaseVersion([string]$Text) {
+    # "2.0.0-build.20" or "2.0.0+abc" -> [version]2.0.0
+    if ($Text -match '^(\d+)\.(\d+)\.(\d+)') { [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])" }
+}
+
+function Get-Release([string]$Version) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $uri = if ($Version) { "https://api.github.com/repos/$script:Repo/releases/tags/v$($Version.TrimStart('v'))" }
+           else { "https://api.github.com/repos/$script:Repo/releases/latest" }
+    try { $r = Invoke-RestMethod -Uri $uri -Headers @{ 'User-Agent' = 'XProtectAssistant-module' } -ErrorAction Stop }
+    catch { throw "Could not find $(if ($Version) { "version $Version" } else { 'the latest version' }) of XProtect Assistant on GitHub: $($_.Exception.Message)" }
+    $msi = $r.assets | Where-Object name -like '*.msi' | Select-Object -First 1
+    $sums = $r.assets | Where-Object name -eq 'SHA256SUMS.txt' | Select-Object -First 1
+    if (-not $msi) { throw "Release $($r.tag_name) has no installer attached." }
+    [pscustomobject]@{
+        Version   = ConvertTo-BaseVersion $r.tag_name.TrimStart('v')
+        Tag       = $r.tag_name
+        MsiName   = $msi.name
+        MsiUrl    = $msi.browser_download_url
+        SizeMB    = [math]::Round($msi.size / 1MB)
+        SumsUrl   = if ($sums) { $sums.browser_download_url }
+        Published = $r.published_at
+        Url       = $r.html_url
+    }
+}
+
+function Get-XProtectAssistant {
+    <#
+    .SYNOPSIS
+    Shows the installed version of XProtect Assistant, the latest release, and whether it is running.
+    #>
+    [CmdletBinding()]
+    param([switch]$Offline)
+    $exe = Get-InstalledExe
+    $installed = if ($exe) { $exe.VersionInfo.ProductVersion }
+    $latest = if (-not $Offline) { try { Get-Release } catch { Write-Warning $_; $null } }
+    [pscustomobject]@{
+        Installed        = $installed
+        InstallPath      = if ($exe) { $exe.DirectoryName }
+        Running          = [bool](Get-Process XProtectAssistant -ErrorAction SilentlyContinue)
+        Latest           = if ($latest) { $latest.Version }
+        UpdateAvailable  = [bool]($latest -and (-not $installed -or (ConvertTo-BaseVersion $installed) -lt $latest.Version))
+        ReleasePage      = if ($latest) { $latest.Url }
+    }
+}
+
+function Install-XProtectAssistant {
+    <#
+    .SYNOPSIS
+    Downloads XProtect Assistant from its GitHub release, checks the download, and installs it.
+    .DESCRIPTION
+    Downloads the MSI installer (about 1.4 GB, including the built-in AI model), checks its SHA-256 against the
+    release's SHA256SUMS.txt, stops the app if it is running, and installs it with a progress bar. Windows asks
+    for administrator permission. The app then starts in the tray and opens its page in your browser.
+    .PARAMETER Version
+    A release such as 2.0.1. Default: the latest release.
+    .PARAMETER NoStart
+    Do not start the app after installing.
+    .EXAMPLE
+    Install-XProtectAssistant
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string]$Version, [switch]$NoStart, [switch]$KeepDownload)
+    $rel = Get-Release $Version
+    if (-not $PSCmdlet.ShouldProcess("$script:DisplayName $($rel.Version)", "Download $($rel.SizeMB) MB and install")) { return }
+    $file = Join-Path $env:TEMP $rel.MsiName
+    Write-Host "Downloading $($rel.MsiName) ($($rel.SizeMB) MB) from $($rel.Tag)..."
+    if (Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue) {
+        Start-BitsTransfer -Source $rel.MsiUrl -Destination $file -Description "XProtect Assistant $($rel.Version)"
+    } else {
+        $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+        try { Invoke-WebRequest -Uri $rel.MsiUrl -OutFile $file -UseBasicParsing } finally { $ProgressPreference = $old }
+    }
+    if ($rel.SumsUrl) {
+        $sums = (Invoke-WebRequest -Uri $rel.SumsUrl -UseBasicParsing).Content
+        if ($sums -is [byte[]]) { $sums = [Text.Encoding]::UTF8.GetString($sums) }
+        $line = ($sums -split "`n") | Where-Object { $_ -match [regex]::Escape($rel.MsiName) } | Select-Object -First 1
+        $expected = if ($line) { ($line -split '\s+')[0].Trim().ToLower() }
+        $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+        if (-not $expected -or $expected -ne $actual) {
+            Remove-Item $file -Force -ErrorAction SilentlyContinue
+            throw "The download does not match the release's SHA-256 checksum, so it was deleted and nothing was installed."
+        }
+        Write-Host "Checksum OK ($actual)."
+    } else {
+        Write-Warning "This release has no SHA256SUMS.txt, so the download could not be checked."
+    }
+    $running = Get-Process XProtectAssistant -ErrorAction SilentlyContinue
+    if ($running) { Write-Host 'Stopping XProtect Assistant...'; $running | Stop-Process -Force; Start-Sleep -Seconds 2 }
+    Write-Host 'Installing (approve the Windows administrator prompt)...'
+    $p = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /passive /norestart" -Verb RunAs -Wait -PassThru
+    if (-not $KeepDownload) { Remove-Item $file -Force -ErrorAction SilentlyContinue }
+    if ($p.ExitCode -notin 0, 3010) { throw "The installer finished with code $($p.ExitCode); XProtect Assistant may not be installed." }
+    Write-Host "XProtect Assistant $($rel.Version) is installed."
+    if (-not $NoStart) { Start-XProtectAssistant }
+}
+
+function Update-XProtectAssistant {
+    <#
+    .SYNOPSIS
+    Installs the latest XProtect Assistant release if it is newer than the one installed.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([switch]$Force, [switch]$NoStart)
+    $info = Get-XProtectAssistant
+    if (-not $info.Latest) { throw 'Could not check for the latest version.' }
+    if (-not $Force -and $info.Installed -and -not $info.UpdateAvailable) {
+        Write-Host "XProtect Assistant $($info.Installed) is up to date (latest release: $($info.Latest))."
+        return
+    }
+    Install-XProtectAssistant -Version $info.Latest.ToString() -NoStart:$NoStart
+}
+
+function Start-XProtectAssistant {
+    <#
+    .SYNOPSIS
+    Starts XProtect Assistant (it runs in the tray and opens its page in your browser).
+    #>
+    [CmdletBinding()]
+    param()
+    $exe = Get-InstalledExe
+    if (-not $exe) { throw 'XProtect Assistant is not installed. Run Install-XProtectAssistant first.' }
+    Start-Process $exe.FullName
+}
+
+function Uninstall-XProtectAssistant {
+    <#
+    .SYNOPSIS
+    Removes XProtect Assistant. Your settings, schedules and saved reports are kept.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    $app = Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object DisplayName -eq $script:DisplayName | Select-Object -First 1
+    if (-not $app) { Write-Host 'XProtect Assistant is not installed.'; return }
+    if (-not $PSCmdlet.ShouldProcess("$script:DisplayName $($app.DisplayVersion)", 'Uninstall')) { return }
+    Get-Process XProtectAssistant -ErrorAction SilentlyContinue | Stop-Process -Force
+    $p = Start-Process msiexec.exe -ArgumentList "/x $($app.PSChildName) /passive /norestart" -Verb RunAs -Wait -PassThru
+    if ($p.ExitCode -notin 0, 3010) { throw "The uninstaller finished with code $($p.ExitCode)." }
+    Write-Host 'XProtect Assistant was removed. Settings and schedules in %LOCALAPPDATA%\XProtectAssistant were kept.'
+}

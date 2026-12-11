@@ -33,6 +33,17 @@ be wrong, and the small built-in model in particular needs checking.
    **Open log**, **Start with Windows** and **Quit**. There is no console window; what it used to show is in
    `%LOCALAPPDATA%\XProtectAssistant\logs\XProtectAssistant.log`.
 
+Or from PowerShell, with the module on the PowerShell Gallery (it downloads the latest release, checks its
+SHA-256 and installs it; Windows asks for administrator permission):
+
+```powershell
+Install-Module XProtectAssistant -Scope CurrentUser
+Install-XProtectAssistant          # later: Update-XProtectAssistant
+```
+
+`Get-XProtectAssistant` shows the installed and latest versions, and `Uninstall-XProtectAssistant` removes the
+app (your settings and schedules are kept).
+
 The PC still needs Windows PowerShell 5.1 (part of Windows) and the
 [MilestonePSTools](https://www.milestonepstools.com) module, because every script runs through it.
 

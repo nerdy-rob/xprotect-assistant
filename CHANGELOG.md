@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (in progress)
+## 2.0.0
 
 Rebuilt on .NET 10 so it installs in one step, following feedback from a Milestone developer. See
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
@@ -25,6 +25,9 @@ Rebuilt on .NET 10 so it installs in one step, following feedback from a Milesto
   Delete. The app runs them itself while it runs in the tray, so no Task Scheduler or administrator rights
   are needed; a run missed while it was closed happens when it next starts. Each run saves a folder with
   report.html (charts included, printable to PDF), output.txt and the report's CSV or zip files.
+- **PowerShell Gallery**: `Install-Module XProtectAssistant` then `Install-XProtectAssistant` downloads the
+  latest release's installer, checks its SHA-256 and installs it. `Update-XProtectAssistant`,
+  `Get-XProtectAssistant`, `Start-XProtectAssistant` and `Uninstall-XProtectAssistant` do what they say.
 - **Removed**: the Python app, `install.bat`, `start.bat`, the single-file exe build, the PowerShell Gallery
   module and Ollama support.
 - If the graphics card runs out of memory (for example while another program holds a model on it), the

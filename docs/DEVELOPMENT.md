@@ -30,6 +30,14 @@ section, is on `main`, and has not been released before. If any check fails it s
 the error says what to fix. It then runs the full build and tests with that version number, so the exe, the
 installer and the release all carry the same version.
 
+After the GitHub release, the release workflow publishes the `XProtectAssistant` module in `module/` to the
+PowerShell Gallery with the same version ([publish-module.yml](../.github/workflows/publish-module.yml)). It
+needs the repository secret `PSGALLERY_API_KEY`: create an API key at powershellgallery.com (Account > API
+Keys, glob pattern `XProtectAssistant`, scope "Push new packages and package versions"), then add it under
+Settings > Secrets and variables > Actions. Without it the release still happens and the module step says it
+was skipped; run **Actions > Publish module** afterwards to publish that version. The module is only an
+installer: it downloads the MSI from the GitHub release and checks it against `SHA256SUMS.txt`.
+
 To check a download, compare `Get-FileHash .\XProtectAssistant-2.0.1.msi` with the line in `SHA256SUMS.txt`.
 
 Test builds from pushes use the number in `VERSION`, so installing a newer test build of the same version

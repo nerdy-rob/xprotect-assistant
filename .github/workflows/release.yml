@@ -1,6 +1,7 @@
 name: Release
 
-# Publishes a GitHub release with the MSI installer, its SHA-256 checksum and the CHANGELOG notes.
+# Publishes a GitHub release with the MSI installer, its SHA-256 checksum and the CHANGELOG notes,
+# then the installer module to the PowerShell Gallery (publish-module.yml).
 #
 # Start it either way:
 #   - push a tag:   git tag v2.0.1 && git push origin v2.0.1
@@ -106,3 +107,13 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then extra+=(--verify-tag); else extra+=(--target "$GITHUB_SHA"); fi
           gh release create "v$V" dist/*.msi dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
             --title "XProtect Assistant $V" --notes-file body.md "${extra[@]}"
+
+  module:
+    # Publishes the installer module to the PowerShell Gallery with the same version.
+    needs: [check, publish]
+    uses: ./.github/workflows/publish-module.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+    secrets:
+      PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+

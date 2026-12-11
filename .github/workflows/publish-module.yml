@@ -1,0 +1,50 @@
+name: Publish module
+
+# Publishes the XProtectAssistant installer module to the PowerShell Gallery, with the same version as the release.
+# release.yml runs this after each release; it can also be run on its own (Actions > Publish module > Run workflow)
+# to retry. Needs the repository secret PSGALLERY_API_KEY (an API key from powershellgallery.com with
+# permission to push XProtectAssistant); without it the job explains how to add it and stops.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+    secrets:
+      PSGALLERY_API_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, such as 2.0.0 (must already be released on GitHub)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish to the PowerShell Gallery
+        shell: pwsh
+        env:
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          $v = $env:VERSION.Trim().TrimStart('v')
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Version '$v' is not in the form 2.0.1" }
+          if (-not $env:PSGALLERY_API_KEY) {
+            Write-Host "::warning::Not published: add the repository secret PSGALLERY_API_KEY (Settings > Secrets and variables > Actions), then run Actions > Publish module with version $v."
+            exit 0
+          }
+          $stage = Join-Path $env:RUNNER_TEMP 'XProtectAssistant'
+          New-Item -ItemType Directory $stage -Force | Out-Null
+          Copy-Item module/XProtectAssistant.psd1, module/XProtectAssistant.psm1, LICENSE -Destination $stage
+          Update-ModuleManifest -Path "$stage/XProtectAssistant.psd1" -ModuleVersion $v `
+            -ReleaseNotes "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v$v"
+          Test-ModuleManifest "$stage/XProtectAssistant.psd1" | Format-List Name, Version, ExportedFunctions
+          Publish-Module -Path $stage -NuGetApiKey $env:PSGALLERY_API_KEY -Verbose
+          Write-Host "Published XProtectAssistant $v: https://www.powershellgallery.com/packages/XProtectAssistant/$v"
