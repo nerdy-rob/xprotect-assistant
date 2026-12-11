@@ -8,14 +8,15 @@ MODEL_ID="${MODEL_ID:-Qwen/Qwen3-1.7B}"
 python -m pip install --quiet --upgrade pip
 python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
 python -m pip install --quiet onnxruntime-genai onnxruntime onnx onnx_ir transformers huggingface_hub sentencepiece
-python -m onnxruntime_genai.models.builder -m "$MODEL_ID" -o "$OUT" -p int4 -e dml -c hf_cache
+# The model is public: download it without a Hugging Face token, then convert from the local copy.
+python -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], local_dir='hf_model', token=False)" "$MODEL_ID"
+python -m onnxruntime_genai.models.builder -m "$MODEL_ID" -i hf_model -o "$OUT" -p int4 -e dml -c hf_cache --extra_options hf_token=false
 python - "$OUT" "$MODEL_ID" <<'PY'
 import shutil, sys
-from huggingface_hub import hf_hub_download
 out, model_id = sys.argv[1], sys.argv[2]
-shutil.copy(hf_hub_download(model_id, "LICENSE"), f"{out}/LICENSE.txt")
+shutil.copy("hf_model/LICENSE", f"{out}/LICENSE.txt")
 open(f"{out}/model_name.txt", "w").write(model_id.split("/")[-1] + " int4\n")
 PY
-rm -rf hf_cache
+rm -rf hf_cache hf_model
 ls -la "$OUT"
 du -sh "$OUT"
