@@ -34,7 +34,7 @@
       <Shortcut Id="SettingsShortcut" Name="XProtect Assistant settings" Description="Choose the AI and other settings"
                 Target="[INSTALLFOLDER]XProtectAssistant.exe" Arguments="--settings" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
       <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
-      <RegistryValue Root="HKMU" Key="Software\XProtectAssistant" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\XProtectAssistant" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
     <!-- Wizard: welcome, licence, folder, install, then an option to start the app. -->
