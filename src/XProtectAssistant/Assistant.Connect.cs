@@ -55,6 +55,12 @@ public sealed partial class Assistant
             return $"{who} reached the server but is not in an XProtect role. Sign in with an account in the " +
                    "Administrators role (choose 'Windows or Active Directory account'). Details: ";
         }
+        if (t.Contains("failed to receive token from idp"))
+            return mode == "windows"
+                ? "The server did not accept this PC's Windows sign-in. Choose 'Windows or Active Directory account' " +
+                  "or 'Milestone basic user' and enter an account the server knows. Details: "
+                : "The server's identity provider did not issue a sign-in token. Check the account and that the server's " +
+                  "Identity Provider service is running. Details: ";
         if (t.Contains("vmo61002") || t.Contains("invalid credentials") || t.Contains("logon failure") || t.Contains("unknown user name"))
             return "The user name or password was not accepted. Details: ";
         if (t.Contains("could not be resolved") || t.Contains("no such host") || t.Contains("unable to connect") || t.Contains("timed out"))

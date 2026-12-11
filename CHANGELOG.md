@@ -15,6 +15,10 @@ Rebuilt on .NET 10 so it installs in one step, following feedback from a Milesto
   takes its text from this file and comes with a SHA-256 checksum.
 - **Weekly dependency and security checks**: Dependabot for NuGet packages and GitHub Actions, and CodeQL
   scanning.
+- If the graphics card runs out of memory (for example while another program holds a model on it), the
+  built-in model switches to the processor and still answers.
+- A plain-English hint when the server does not accept this PC's Windows sign-in ("Failed to receive token
+  from IDP").
 - A script the model writes with its own `Connect-Vms` line (for example `-ShowDialog`, which would open a
   sign-in window nobody sees) now gets the app's connection line instead.
 

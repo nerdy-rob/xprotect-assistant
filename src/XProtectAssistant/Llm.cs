@@ -139,11 +139,12 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
     /// <summary>Starts loading in the background so the first question does not wait for it.</summary>
     public Task WarmUpAsync() => _loading ??= Task.Run(Load);
 
-    private void Load()
+    private void Load() => Load(s.LocalDevice switch { "cpu" => new[] { "cpu" }, "dml" => new[] { "dml" }, _ => new[] { "dml", "cpu" } });
+
+    private void Load(string[] order)
     {
         if (_model is not null || !Configured) return;
         var sw = Stopwatch.StartNew();
-        var order = s.LocalDevice switch { "cpu" => new[] { "cpu" }, "dml" => new[] { "dml" }, _ => new[] { "dml", "cpu" } };
         var errors = new List<string>();
         foreach (var device in order)
         {
@@ -194,7 +195,19 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
         try
         {
             var prompt = BuildPrompt(messages, system);
-            var text = await Task.Run(() => Generate(prompt, ct), ct);
+            string text;
+            try { text = await Task.Run(() => Generate(prompt, ct), ct); }
+            catch (Exception e) when (e is not OperationCanceledException && _device == "graphics card" && s.LocalDevice == "auto")
+            {
+                // The graphics card can run out of memory (for example when another program holds a model on it).
+                // Switch to the processor for the rest of this session and answer this question there.
+                Console.WriteLine($"[local] the graphics card failed ({e.Message.Split('\n')[0]}); switching to the processor");
+                _tokenizer?.Dispose(); _model?.Dispose();
+                _tokenizer = null; _model = null; _device = "";
+                await Task.Run(() => Load(new[] { "cpu" }), ct);
+                if (_model is null) throw new BadReplyException("The built-in model failed on the graphics card and could not load on the processor: " + _loadError);
+                text = await Task.Run(() => Generate(prompt, ct), ct);
+            }
             return ModelReply.ParseLoose(text);
         }
         finally { _gate.Release(); }

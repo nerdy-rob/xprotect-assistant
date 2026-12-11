@@ -74,7 +74,7 @@ public sealed class Settings
     /// <summary>auto (graphics card through DirectML, else the processor), dml or cpu.</summary>
     public string LocalDevice => Get("LOCAL_DEVICE", "auto").ToLowerInvariant();
     public bool CompactPrompt => Provider == "local" && Get("LOCAL_PROMPT", "compact").ToLowerInvariant() == "compact";
-    public int LocalMaxTokens => Math.Clamp(GetInt("LOCAL_MAX_TOKENS", 4096), 256, 16384);
+    public int LocalMaxTokens => Math.Clamp(GetInt("LOCAL_MAX_TOKENS", 2048), 256, 16384);
     public int ConnectTimeout => GetInt("CONNECT_TIMEOUT", 45);
     public int ScriptTimeout => GetInt("SCRIPT_TIMEOUT", 120);
     public double GlanceMinutes => GetDouble("GLANCE_MINUTES", 5);
@@ -123,7 +123,7 @@ public sealed class Settings
         LOCAL_MODEL_PATH=
         # compact sends the small model a shorter prompt; full sends everything
         LOCAL_PROMPT=compact
-        LOCAL_MAX_TOKENS=4096
+        LOCAL_MAX_TOKENS=2048
 
         # Seconds to wait for the connection step, and for a script
         CONNECT_TIMEOUT=45
