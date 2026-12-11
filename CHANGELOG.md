@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0 (in progress on the dotnet branch)
+
+Rebuilt on .NET 10 so it installs in one step, following feedback from a Milestone developer. See
+[docs/DOTNET.md](docs/DOTNET.md).
+
+- **No Python or Ollama**: an MSI installer (WiX) with the app self-contained and a built-in model
+  (Qwen3-1.7B int4) run in-process by ONNX Runtime GenAI, on the graphics card through DirectML or on the
+  processor. Claude and OpenAI remain options.
+- **Same page and behaviour**: the page is unchanged and the server behind it gives the same answers; parity
+  tests compare it with answers recorded from version 1.
+- **Automatic builds and releases**: every push is built and tested by GitHub Actions; pushes to main
+  publish the MSI as a GitHub release.
+- **Weekly dependency and security checks**: Dependabot for NuGet packages and GitHub Actions, and CodeQL
+  scanning.
+- A script the model writes with its own `Connect-Vms` line (for example `-ShowDialog`, which would open a
+  sign-in window nobody sees) now gets the app's connection line instead.
+
 ## 1.1.1
 
 Fixes from testing the AI model against a live system.

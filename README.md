@@ -8,6 +8,9 @@ immediately. Anything that changes or deletes waits for your **Approve & Execute
 (Windows PowerShell 5.1), with local models on a CPU-only VM and on an NVIDIA Tesla T4.
 See [CHANGELOG.md](CHANGELOG.md) for what is included.
 
+**Version 2 preview:** a .NET 10 version with an MSI installer and a built-in AI model (no Python, no Ollama)
+is being built on the `dotnet` branch. See [docs/DOTNET.md](docs/DOTNET.md).
+
 ## Screenshots
 
 Taken on a test system with a local model (`qwen3.5:9b` on an NVIDIA Tesla T4).

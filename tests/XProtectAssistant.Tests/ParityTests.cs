@@ -127,6 +127,17 @@ public class ParityTests
     }
 
     [Fact]
+    public void ModelWrittenConnectionLinesAreReplaced()
+    {
+        var a = NewAssistant();
+        Assert.Equal(a.Preamble() + "\nGet-VmsCamera | Select-Object Name, Enabled",
+                     a.EnsurePreamble("Connect-Vms -ShowDialog -AcceptEula; Get-VmsCamera | Select-Object Name, Enabled"));
+        Assert.Equal(a.Preamble() + "\nGet-VmsCamera",
+                     a.EnsurePreamble("Import-Module MilestonePSTools\nConnect-Vms -ServerAddress http://x -AcceptEula\nGet-VmsCamera"));
+        Assert.Equal("", a.EnsurePreamble("Connect-Vms -ShowDialog"));
+    }
+
+    [Fact]
     public void ServerNamesMatchPython()
     {
         foreach (var c in Cases("server"))

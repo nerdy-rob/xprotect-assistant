@@ -63,6 +63,10 @@ public sealed partial class Assistant
 
     private static readonly Regex FenceRe = new(@"^```(?:powershell|ps1|pwsh)?\s*\n(.*?)\n```$", RegexOptions.Singleline | RegexOptions.IgnoreCase);
     private static readonly Regex Spaces = new(@"\s+");
+    // A connection line the model wrote itself (seen with the small built-in model: Connect-Vms -ShowDialog, which
+    // would open a sign-in window nobody can see). The app's own preamble replaces it.
+    private static readonly Regex OwnConnectRe = new(@"^\s*(?:Import-Module\s+MilestonePSTools\b[^;\n]*|Connect-Vms\b[^;\n]*)\s*;?[ \t]*\r?\n?",
+                                                     RegexOptions.IgnoreCase);
 
     public string EnsurePreamble(string code)
     {
@@ -72,7 +76,10 @@ public sealed partial class Assistant
         if (code.Length == 0) return "";
         var preamble = Preamble();
         static string Norm(string s) => Spaces.Replace(s, " ").Trim().TrimEnd(';').Trim().ToLowerInvariant();
-        return Norm(code).StartsWith(Norm(preamble), StringComparison.Ordinal) ? code : $"{preamble}\n{code}";
+        if (Norm(code).StartsWith(Norm(preamble), StringComparison.Ordinal)) return code;
+        while (OwnConnectRe.Match(code) is { Success: true, Length: > 0 } m) code = code[m.Length..];
+        code = code.Trim();
+        return code.Length == 0 ? "" : $"{preamble}\n{code}";
     }
 
     public JsonObject Status() => new()
