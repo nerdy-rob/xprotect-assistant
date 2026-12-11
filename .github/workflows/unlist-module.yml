@@ -1,0 +1,42 @@
+name: Unlist module versions
+
+# Hides versions of the XProtectAssistant module on the PowerShell Gallery (Actions > Unlist module versions >
+# Run workflow). Unlisted versions stay installable by exact version number but are no longer offered by
+# Install-Module or shown on the Gallery. Uses the PSGALLERY_API_KEY secret, which needs the "Unlist package" scope.
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: Versions to unlist, separated by commas, such as 2.0.0, 2.0.0.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  unlist:
+    runs-on: windows-latest
+    steps:
+      - name: Unlist
+        shell: pwsh
+        env:
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          if (-not $env:PSGALLERY_API_KEY) { throw 'The repository secret PSGALLERY_API_KEY is missing.' }
+          $failed = 0
+          foreach ($v in ($env:VERSIONS -split ',' | ForEach-Object { $_.Trim().TrimStart('v') } | Where-Object { $_ })) {
+            if ($v -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { Write-Host "::error::'$v' is not a version"; $failed++; continue }
+            try {
+              Invoke-WebRequest -Method Delete -Uri "https://www.powershellgallery.com/api/v2/package/XProtectAssistant/$v" `
+                -Headers @{ 'X-NuGet-ApiKey' = $env:PSGALLERY_API_KEY } -UseBasicParsing | Out-Null
+              Write-Host "Unlisted XProtectAssistant ${v}"
+            } catch {
+              $code = $_.Exception.Response.StatusCode.value__
+              $hint = if ($code -eq 403) { ' (the API key needs the "Unlist package" scope)' } else { '' }
+              Write-Host "::error::Could not unlist ${v}: HTTP $code$hint"
+              $failed++
+            }
+          }
+          if ($failed) { exit 1 }
