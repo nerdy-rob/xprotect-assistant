@@ -29,7 +29,7 @@ function Get-Release([string]$Version) {
         MsiName   = $msi.name
         MsiUrl    = $msi.browser_download_url
         SizeMB    = [math]::Round($msi.size / 1MB)
-        SumsUrl   = if ($sums) { $sums.browser_download_url }
+        SumsUrl   = $(if ($sums) { $sums.browser_download_url })
         Published = $r.published_at
         Url       = $r.html_url
     }
@@ -47,11 +47,11 @@ function Get-XProtectAssistant {
     $latest = if (-not $Offline) { try { Get-Release } catch { Write-Warning $_; $null } }
     [pscustomobject]@{
         Installed        = $installed
-        InstallPath      = if ($exe) { $exe.DirectoryName }
+        InstallPath      = $(if ($exe) { $exe.DirectoryName })
         Running          = [bool](Get-Process XProtectAssistant -ErrorAction SilentlyContinue)
-        Latest           = if ($latest) { $latest.Version }
+        Latest           = $(if ($latest) { $latest.Version })
         UpdateAvailable  = [bool]($latest -and (-not $installed -or (ConvertTo-BaseVersion $installed) -lt $latest.Version))
-        ReleasePage      = if ($latest) { $latest.Url }
+        ReleasePage      = $(if ($latest) { $latest.Url })
     }
 }
 
