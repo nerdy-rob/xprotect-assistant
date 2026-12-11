@@ -268,10 +268,10 @@ Find-ConfigurationItem -ItemType Hardware -Name 'Axis' | ForEach-Object {
 } | Format-Table -AutoSize | Out-String -Width 200
 ### Find-VmsVideoOSItem | no | Search for anything named 'Warehouse' across cameras and microphones, returning at most 20 results.
 ### EXPLAIN Searches cameras and microphones for 'Warehouse', up to 20 results each. Read-only.
-foreach ($kind in 'Camera', 'Microphone') {
+$(foreach ($kind in 'Camera', 'Microphone') {
     Find-VmsVideoOSItem -SearchText 'Warehouse' -Kind $kind -FolderType No -MaxCount 20 |
         Select-Object @{ n = 'Kind'; e = { $kind } }, Name
-} | Format-Table -AutoSize | Out-String -Width 200
+}) | Format-Table -AutoSize | Out-String -Width 200
 ### Find-XProtectDevice | no | Which camera has MAC address 00:40:8C:12:34:56, and which recording server is it on?
 ### EXPLAIN Finds the hardware with MAC address 00:40:8C:12:34:56 and shows its recording server. Read-only.
 Find-XProtectDevice -ItemType Hardware -MacAddress '00408C123456' | Format-List | Out-String -Width 200
@@ -303,9 +303,9 @@ Get-Bookmark -StartTime (Get-Date).AddDays(-7).ToUniversalTime() -EndTime (Get-D
 ### EXPLAIN Summarises the motion sequences for every camera over the last 24 hours. Read-only.
 $cams = Get-VmsCamera
 $stats = Get-CameraRecordingStats -Id $cams.Id -StartTime (Get-Date).AddDays(-1) -EndTime (Get-Date) -SequenceType MotionSequence -AsHashTable
-foreach ($cam in $cams) {
+$(foreach ($cam in $cams) {
     $stats[$cam.Id] | Select-Object @{ n = 'Camera'; e = { $cam.Name } }, *
-} | Format-Table -AutoSize | Out-String -Width 200
+}) | Format-Table -AutoSize | Out-String -Width 200
 ### Get-CameraSetting | no | Show the general settings of the Lobby camera using Get-CameraSetting.
 ### EXPLAIN Get-CameraSetting is deprecated, so this uses Get-VmsDeviceGeneralSetting to show the Lobby camera's general settings. Read-only.
 Get-VmsCamera -Name 'Lobby' | Get-VmsDeviceGeneralSetting | Format-List | Out-String -Width 200

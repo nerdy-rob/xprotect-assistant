@@ -70,13 +70,13 @@ $cams | Set-VmsDeviceStorage -Destination 'Longterm' -PassThru -Confirm:$false |
 ### Set-VmsDeviceStreamSetting | yes | Set Video stream 2 to 640x360 at 10 fps on every camera in the Corridors group.
 ### EXPLAIN Sets the resolution of 'Video stream 2' to 640x360 and frame rate to 10 on each camera in the Corridors group, then reads the values back. Cameras that don't support these values report an error and are skipped.
 $cams = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Corridors' | Get-VmsDeviceGroupMember
-foreach ($cam in $cams) {
+$(foreach ($cam in $cams) {
     try {
         $cam | Set-VmsDeviceStreamSetting -StreamName 'Video stream 2' -Settings @{ Resolution = '640x360'; FPS = 10 } -Confirm:$false -ErrorAction Stop
         $s = Get-VmsCamera -Id $cam.Id | Get-VmsDeviceStreamSetting -StreamName 'Video stream 2'
         [pscustomobject]@{ Camera = $cam.Name; Resolution = $s.Resolution; FPS = $s.FPS }
     } catch { [pscustomobject]@{ Camera = $cam.Name; Resolution = 'error'; FPS = $_.Exception.Message } }
-} | Format-Table -AutoSize | Out-String -Width 200
+}) | Format-Table -AutoSize | Out-String -Width 200
 ### Set-VmsFailoverGroup | yes | Rename failover group 'FO Group 1' to 'Melbourne Failover'.
 ### EXPLAIN Renames the failover group 'FO Group 1' to 'Melbourne Failover'.
 $g = Get-VmsFailoverGroup -Name 'FO Group 1'
