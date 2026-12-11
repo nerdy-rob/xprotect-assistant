@@ -26,7 +26,8 @@ class Examples(Dataset):
             p = tok(r["prompt"], add_special_tokens=False)["input_ids"]
             c = tok(reply, add_special_tokens=False)["input_ids"]
             if len(p) + len(c) > max_len:
-                p = p[-(max_len - len(c)):]  # keep the end of the prompt (the question) if it is too long
+                print(f"Skipped {r['id']}: {len(p) + len(c)} tokens is over --max-len {max_len}")
+                continue
             self.items.append((p + c, [-100] * len(p) + c))
     def __len__(self):
         return len(self.items)
