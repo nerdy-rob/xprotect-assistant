@@ -5,7 +5,7 @@
     Author               = 'nerdy-rob'
     CompanyName          = 'nerdy-rob'
     Copyright            = '(c) nerdy-rob. MIT licence.'
-    Description          = 'Installs, updates and starts XProtect Assistant: a local app that turns plain-English Milestone XProtect admin tasks into MilestonePSTools PowerShell, with a built-in AI model. Downloads the installer from the project's GitHub release and checks its SHA-256 before installing.'
+    Description          = 'Installs, updates and starts XProtect Assistant: a local app that turns plain-English Milestone XProtect admin tasks into MilestonePSTools PowerShell, with a built-in AI model. Downloads the installer from the project''s GitHub release and checks its SHA-256 before installing.'
     PowerShellVersion    = '5.1'
     CompatiblePSEditions = @('Desktop', 'Core')
     FunctionsToExport    = @('Install-XProtectAssistant', 'Update-XProtectAssistant', 'Get-XProtectAssistant',
