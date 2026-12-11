@@ -1,0 +1,75 @@
+name: Training data
+
+# Builds the fine-tuning data from training/examples and the official command examples, with the exact prompt the
+# app sends to its built-in model (train.jsonl, eval.jsonl). Every run keeps them as a build artifact; run it from the
+# Actions tab with "publish" ticked to also put them on the "training-data" pre-release, where
+# training/train_colab.ipynb downloads them. A pre-release never replaces the latest app release.
+on:
+  push:
+    branches: [main]
+    paths: ['training/**', 'data/**', 'src/XProtectAssistant/CommandIndex.cs', 'src/XProtectAssistant/Llm.cs']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish train.jsonl and eval.jsonl on the training-data pre-release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: training-data
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  data:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Check the examples
+        shell: pwsh
+        run: |
+          python training/examples.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./training/parse_examples.ps1
+      - name: Build the question list
+        run: python training/build_dataset.py
+      - name: Add the app's prompts
+        shell: pwsh
+        run: |
+          dotnet publish src/XProtectAssistant/XProtectAssistant.csproj -c Release -r win-x64 --self-contained false -o app
+          ./app/XProtectAssistant.exe --prompts training/out/questions.jsonl training/out/all.jsonl | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "--prompts failed ($LASTEXITCODE)" }
+          python -c "import json; rows=[json.loads(l) for l in open('training/out/all.jsonl',encoding='utf-8')]; [open(f'training/out/{s}.jsonl','w',encoding='utf-8').writelines(json.dumps(r,ensure_ascii=False)+'\n' for r in rows if r['split']==s) for s in ('train','eval')]; print(len(rows), 'rows')"
+          Get-ChildItem training/out | Format-Table Name, Length
+      - uses: actions/upload-artifact@v7
+        with:
+          name: training-data
+          path: |
+            training/out/train.jsonl
+            training/out/eval.jsonl
+      - name: Publish as the training-data pre-release
+        if: inputs.publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "Fine-tuning data for the built-in model, built from commit $env:GITHUB_SHA by the Training data workflow. See training/README.md."
+          gh release view training-data 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create training-data --prerelease --title "Training data" --notes $notes --target $env:GITHUB_SHA
+          } else {
+            gh release edit training-data --notes $notes
+          }
+          gh release upload training-data training/out/train.jsonl training/out/eval.jsonl --clobber

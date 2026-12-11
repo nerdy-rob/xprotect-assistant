@@ -1,0 +1,311 @@
+### Add-Bookmark | yes | Bookmark the last 5 minutes on every camera in the Lobby group with the header 'Incident 42'.
+### EXPLAIN Finds the Lobby camera group and adds a bookmark called 'Incident 42' on each of its cameras, covering 2.5 minutes either side of 5 minutes ago, then lists the new bookmarks.
+$group = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Lobby'
+if (-not $group) { throw "No camera group named 'Lobby'." }
+$cams = $group | Get-VmsDeviceGroupMember
+$time = (Get-Date).ToUniversalTime().AddMinutes(-5)
+foreach ($cam in $cams) {
+    Add-Bookmark -DeviceId $cam.Id -Timestamp $time -Header 'Incident 42' -Description 'Added by XProtect Assistant' -MarginSeconds 150 | Out-Null
+}
+Get-Bookmark -StartTime $time.AddMinutes(-5) -EndTime (Get-Date).ToUniversalTime() -SearchText 'Incident 42' |
+    Select-Object Header, TimeBegin, TimeEnd | Format-Table -AutoSize | Out-String -Width 200
+### Add-EvidenceLock | yes | Put an evidence lock on the Car Park camera and its related devices from 9am to 10am today, kept for 30 days.
+### EXPLAIN Creates an evidence lock on the Car Park camera and its related devices (microphones, metadata) for 9:00 to 10:00 today, expiring in 30 days.
+$cam = Get-VmsCamera -Name 'Car Park'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Car Park', found $(@($cam).Count)." }
+$from = (Get-Date).Date.AddHours(9)
+Add-EvidenceLock -Header 'Car Park 9-10am' -Description 'Requested via XProtect Assistant' -CameraIds $cam.Id -IncludeRelatedDevices -FootageFrom $from -FootageTo $from.AddHours(1) -ExpireDate (Get-Date).AddDays(30) | Out-Null
+Get-EvidenceLock -SearchText 'Car Park 9-10am' | Select-Object Header, FootageFrom, FootageTo, ExpireDate | Format-Table -AutoSize | Out-String -Width 200
+### Add-GenericEvent | yes | Create a generic event called 'Door Forced' that fires when a message containing DOOR_FORCED arrives.
+### EXPLAIN Creates a generic event named 'Door Forced' that triggers when an incoming message contains DOOR_FORCED. Stops if one already exists.
+if (Get-GenericEvent | Where-Object Name -eq 'Door Forced') { throw "A generic event named 'Door Forced' already exists." }
+Add-GenericEvent -Name 'Door Forced' -Expression 'DOOR_FORCED' -ExpressionType Search -Priority 1 | Out-Null
+Get-GenericEvent | Where-Object Name -eq 'Door Forced' | Format-List Name, Expression, ExpressionType, Priority | Out-String -Width 200
+### Add-RegisteredService | yes | Register our access control web service at https://acs.lab.local/api so other integrations can find it.
+### EXPLAIN Adds a registered service entry named 'Access Control API' pointing to https://acs.lab.local/api.
+$type = [guid]::NewGuid()
+Add-RegisteredService -Name 'Access Control API' -Description 'Added by XProtect Assistant' -ServiceType $type -InstanceId ([guid]::NewGuid()) -Uri 'https://acs.lab.local/api' | Out-Null
+Get-RegisteredService -Name 'Access Control API' | Format-List Name, Description, UriArray | Out-String -Width 200
+### Add-Stream | no | Use Add-Stream to show me which streams the Lobby camera has.
+### EXPLAIN Add-Stream is deprecated, so this uses Get-VmsCameraStream instead. It lists each stream on the Lobby camera and whether it is enabled, the live default, or recorded. Changes are made with Set-VmsCameraStream.
+Get-VmsCamera -Name 'Lobby' | Get-VmsCameraStream | Select-Object Name, Enabled, LiveDefault, PlaybackDefault, Recorded | Format-Table -AutoSize | Out-String -Width 200
+### Add-UserDefinedEvent | yes | Create user-defined events called Lockdown Start and Lockdown End, skipping any that already exist.
+### EXPLAIN Creates the user-defined events 'Lockdown Start' and 'Lockdown End', skipping any that already exist.
+$existing = Get-UserDefinedEvent | Select-Object -ExpandProperty Name
+foreach ($name in 'Lockdown Start', 'Lockdown End') {
+    if ($existing -contains $name) { "Already exists: $name"; continue }
+    Add-UserDefinedEvent -Name $name | Out-Null
+}
+Get-UserDefinedEvent | Where-Object Name -like 'Lockdown*' | Select-Object Name, Id | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsArchiveStorage | yes | On recording server REC1, add an archive to the Primary storage at E:\Archive that keeps 60 days, 500 GB max, reduced to 5 fps.
+### EXPLAIN Adds an archive named 'Archive 60 days' under the Primary storage on REC1: folder E:\Archive, 60 days retention, 500 GB maximum, frame rate reduced to 5 fps.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$storage = $rs | Get-VmsStorage -Name 'Primary'
+if (-not $storage) { throw "No storage named 'Primary' on REC1." }
+$storage | Add-VmsArchiveStorage -Name 'Archive 60 days' -Path 'E:\Archive' -Retention (New-TimeSpan -Days 60) -MaximumSizeMB (500 * 1024) -ReduceFramerate -TargetFramerate 5 | Out-Null
+$storage | Get-VmsArchiveStorage | Select-Object Name, DiskPath, RetainMinutes, MaxSize | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsDeviceGroupMember | yes | Put every camera whose name contains 'Entrance' into a camera group called Entrances, creating the group if needed.
+### EXPLAIN Adds every camera with 'Entrance' in its name to the camera group 'Entrances', creating the group first if it does not exist.
+$group = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Entrances'
+if (-not $group) { $group = New-VmsDeviceGroup -Type Camera -Name 'Entrances' }
+$cams = Get-VmsCamera | Where-Object Name -like '*Entrance*'
+if (-not $cams) { throw 'No cameras with Entrance in the name.' }
+$group | Add-VmsDeviceGroupMember -Device $cams
+$group | Get-VmsDeviceGroupMember | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsFailoverRecorder | yes | Add all unassigned failover recorders to the failover group 'FO Group 1'.
+### EXPLAIN Adds every unassigned failover recording server to the failover group 'FO Group 1'.
+$group = Get-VmsFailoverGroup -Name 'FO Group 1'
+if (-not $group) { throw "No failover group named 'FO Group 1'." }
+$free = Get-VmsFailoverRecorder -Unassigned
+if (-not $free) { 'There are no unassigned failover recorders.'; return }
+foreach ($fo in $free) { $group | Add-VmsFailoverRecorder -FailoverRecorder $fo | Out-Null }
+$group | Get-VmsFailoverRecorder | Select-Object Name, HostName, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsHardware | yes | Add the camera at 10.1.1.50 to REC1 as 'Loading Dock' using the driver's default credentials.
+### EXPLAIN Scans 10.1.1.50 from recording server REC1 with the default credentials for each driver, and if the scan finds the camera, adds it to REC1 as 'Loading Dock'. Nothing is added if the scan fails.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+if (@($rs).Count -ne 1) { throw "Expected one recording server named 'REC1'." }
+$scan = $rs | Start-VmsHardwareScan -Address 'http://10.1.1.50' -UseDefaultCredentials
+$found = $scan | Where-Object HardwareScanValidated | Select-Object -First 1
+if (-not $found) { throw 'The scan did not find a camera at 10.1.1.50 with default credentials.' }
+Add-VmsHardware -HardwareScan $found -Name 'Loading Dock' | Out-Null
+Get-VmsHardware -Name 'Loading Dock' | Select-Object Name, Address, Model, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsLoginProviderClaim | yes | Register a case-insensitive 'groups' claim on our external login provider so roles can map to it.
+### EXPLAIN Registers a claim named 'groups' (display name Groups) on the external login provider so roles can be mapped to it.
+$lp = Get-VmsLoginProvider
+if (@($lp).Count -ne 1) { throw "Expected one login provider, found $(@($lp).Count)." }
+$lp | Add-VmsLoginProviderClaim -Name 'groups' -DisplayName 'Groups' | Out-Null
+$lp | Get-VmsLoginProviderClaim | Select-Object Name, DisplayName, CaseSensitive | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsLprMatchListEntry | yes | Add plates ABC123 and XYZ789 to the Staff match list with an Owner field, creating the list if it doesn't exist.
+### EXPLAIN Adds plates ABC123 and XYZ789, each with an Owner field, to the Staff match list, creating the list if needed. Existing entries are updated.
+if (-not (Get-VmsLprMatchList -Name 'Staff' -ErrorAction SilentlyContinue)) { New-VmsLprMatchList -Name 'Staff' | Out-Null }
+Add-VmsLprMatchListEntry -Name 'Staff' -RegistrationNumber 'ABC123' -CustomFields @{ Owner = 'J. Smith' } -Force | Out-Null
+Add-VmsLprMatchListEntry -Name 'Staff' -RegistrationNumber 'XYZ789' -CustomFields @{ Owner = 'A. Lee' } -Force | Out-Null
+Get-VmsLprMatchList -Name 'Staff' | Get-VmsLprMatchListEntry | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsRoleClaim | yes | Give the Operators role the claim groups = vms-operators from our login provider.
+### EXPLAIN Adds the claim groups = vms-operators to the Operators role, so users from the login provider with that group get the role.
+$lp = Get-VmsLoginProvider | Select-Object -First 1
+if (-not $lp) { throw 'No external login provider is configured.' }
+Get-VmsRole -Name 'Operators' | Add-VmsRoleClaim -LoginProvider $lp -ClaimName 'groups' -ClaimValue 'vms-operators' | Out-Null
+Get-VmsRole -Name 'Operators' | Get-VmsRoleClaim | Select-Object ClaimName, ClaimValue | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsRoleMember | yes | Add the AD group LAB\SecurityDesk to the Operators role and show the role's members afterwards.
+### EXPLAIN Adds the Windows group LAB\SecurityDesk to the Operators role and lists the role's members.
+$role = Get-VmsRole -Name 'Operators'
+if (-not $role) { throw "No role named 'Operators'." }
+$role | Add-VmsRoleMember -AccountName 'LAB\SecurityDesk'
+Get-VmsRole -Name 'Operators' | Get-VmsRoleMember | Select-Object AccountName, Domain, MemberType | Format-Table -AutoSize | Out-String -Width 200
+### Add-VmsStorage | no | Add a new storage to REC1.
+### EXPLAIN I need a few details before adding a storage to REC1: 1. Name? Suggest 'Local 30 days'. 2. Folder path? Suggest D:\MediaDatabase. 3. Retention time? Suggest 30 days. 4. Maximum size? Suggest 1000 GB. 5. Make it the default storage for new cameras? Suggest no.
+### Assert-VmsLicensedFeature | no | Before I build Smart Wall views, check that Smart Wall is licensed and tell me clearly if not.
+### EXPLAIN Checks whether Smart Wall is licensed and says clearly either way. Read-only.
+try {
+    Assert-VmsLicensedFeature -Name SmartWall
+    'Smart Wall is licensed on this system.'
+} catch {
+    "Smart Wall is NOT licensed: $($_.Exception.Message)"
+}
+### Assert-VmsRequirementsMet | no | Write a function that refuses to run unless the VMS is version 23.1 or newer, then call it.
+### EXPLAIN Defines a small function marked as needing VMS 23.1 or newer; Assert-VmsRequirementsMet stops it with an error on older systems. Read-only.
+function Get-NewFeatureReport {
+    [CmdletBinding()]
+    [MilestonePSTools.RequiresVmsVersion('23.1')]
+    param()
+    Assert-VmsRequirementsMet
+    Get-VmsManagementServer | Select-Object Name, Version
+}
+try { Get-NewFeatureReport | Format-List | Out-String -Width 200 } catch { "Requirement not met: $($_.Exception.Message)" }
+### Clear-VmsCache | no | I just renamed cameras in Management Client; refresh and list camera names so I see the new ones.
+### EXPLAIN Clears the module's cached configuration so the camera list is read fresh from the server, then lists the cameras.
+Clear-VmsCache
+Get-VmsCamera | Select-Object Name, Enabled | Sort-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Clear-VmsLprMatchList | yes | Empty the Visitors match list but keep the list itself, and confirm it's empty.
+### EXPLAIN Removes every plate from the Visitors match list (the list stays) and shows the count before and after.
+$list = Get-VmsLprMatchList -Name 'Visitors'
+if (-not $list) { throw "No match list named 'Visitors'." }
+$before = @($list | Get-VmsLprMatchListEntry).Count
+$list | Clear-VmsLprMatchList
+$after = @(Get-VmsLprMatchList -Name 'Visitors' | Get-VmsLprMatchListEntry).Count
+"Visitors had $before plates; now has $after."
+### Clear-VmsSiteInfo | yes | Back up the site information to CSV and then clear it all.
+### EXPLAIN Saves the current site information to siteinfo_backup.csv, then clears every site information field.
+$path = Join-Path $env:XPA_OUT_DIR 'siteinfo_backup.csv'
+Get-VmsSiteInfo | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8
+Clear-VmsSiteInfo -Confirm:$false
+"Backed up to siteinfo_backup.csv. Fields left after clearing: $(@(Get-VmsSiteInfo).Count)"
+### Clear-VmsView | yes | Clear all cameras out of the 'Temp Wall' view but keep the view.
+### EXPLAIN Removes all cameras and other items from the 'Temp Wall' view; the view itself is kept.
+$view = Get-VmsView -Name 'Temp Wall'
+if (@($view).Count -ne 1) { throw "Expected one view named 'Temp Wall', found $(@($view).Count)." }
+$view | Clear-VmsView -Confirm:$false
+Get-VmsView -Name 'Temp Wall' | Select-Object DisplayName, ViewSize | Format-Table -AutoSize | Out-String -Width 200
+### Connect-ManagementServer | no | Connect to the management server using the older Connect-ManagementServer command and show the server version.
+### EXPLAIN Reconnects with the older Connect-ManagementServer command to the local management server and shows its name and version. Connect-Vms is the newer equivalent.
+Disconnect-Vms
+Connect-ManagementServer -Server 'localhost' -AcceptEula -ErrorAction Stop
+Get-VmsManagementServer | Select-Object Name, Version | Format-List | Out-String -Width 200
+### Connect-Vms | no | Connect including all child sites and list every site in the federated hierarchy.
+### EXPLAIN Reconnects with child sites included and lists every site in the hierarchy. Read-only.
+Disconnect-Vms
+Connect-Vms -AcceptEula -IncludeChildSites | Out-Null
+Get-VmsSite -ListAvailable | Select-Object Name, FQID | Format-Table -AutoSize | Out-String -Width 200
+### ConvertFrom-ConfigurationApiProperties | no | Show the hardware driver settings of the camera hardware 'Axis Door' as readable names and values.
+### EXPLAIN Reads the driver settings of the hardware 'Axis Door' and shows them as readable names and values.
+$hw = Get-VmsHardware -Name 'Axis Door'
+if (-not $hw) { throw "No hardware named 'Axis Door'." }
+$props = $hw.HardwareDriverSettingsFolder.HardwareDriverSettings[0].HardwareDriverSettingsChildItems[0].Properties
+ConvertFrom-ConfigurationApiProperties -Properties $props -UseDisplayNames | Format-Table -AutoSize | Out-String -Width 200
+### ConvertFrom-ConfigurationItem | no | Find all disabled cameras with Find-ConfigurationItem and show them as normal camera objects with their hardware name.
+### EXPLAIN Finds disabled cameras quickly with the Configuration API, converts them to normal camera objects and shows each with its hardware.
+Find-ConfigurationItem -ItemType Camera -EnableFilter Disabled | ConvertFrom-ConfigurationItem | ForEach-Object {
+    [pscustomobject]@{ Camera = $_.Name; Hardware = ($_ | Get-VmsParentItem).Name }
+} | Format-Table -AutoSize | Out-String -Width 200
+### ConvertFrom-GisPoint | no | List every camera's GPS latitude and longitude, and flag the ones with no position set.
+### EXPLAIN Converts each camera's stored GPS position into latitude and longitude, marking cameras that have no position.
+Get-VmsCamera | ForEach-Object {
+    $loc = ConvertFrom-GisPoint -GisPoint $_.GisPoint
+    [pscustomobject]@{
+        Camera    = $_.Name
+        Latitude  = $loc.Latitude
+        Longitude = $loc.Longitude
+        Set       = -not ($loc.IsUnknown)
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### ConvertFrom-Snapshot | no | Take a live snapshot of each camera and tell me its image resolution, saving a copy of each image.
+### EXPLAIN Takes a live snapshot from up to 12 cameras, saves each image and reports its resolution.
+$i = 0
+Get-VmsCamera | Select-Object -First 12 | ForEach-Object {
+    $cam = $_
+    $snap = $cam | Get-Snapshot -Live -ErrorAction SilentlyContinue
+    if (-not $snap) { "$($cam.Name): no image"; return }
+    $img = $snap | ConvertFrom-Snapshot
+    $i++
+    $file = "cam$i.jpg"
+    $img.Save((Join-Path $env:XPA_OUT_DIR $file))
+    "XPA_IMAGE|$($cam.Name) live|$file"
+    "$($cam.Name): $($img.Width) x $($img.Height)"
+    $img.Dispose()
+}
+### ConvertTo-GisPoint | yes | Set the GPS position of the 'Front Gate' camera to -37.8136, 144.9631.
+### EXPLAIN Sets the GPS position of the Front Gate camera to latitude -37.8136, longitude 144.9631 and reads it back.
+$cam = Get-VmsCamera -Name 'Front Gate'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Front Gate'." }
+$cam | Set-VmsCamera -GisPoint (ConvertTo-GisPoint -Latitude -37.8136 -Longitude 144.9631)
+ConvertFrom-GisPoint -GisPoint (Get-VmsCamera -Id $cam.Id).GisPoint | Format-List | Out-String -Width 200
+### Copy-EvidenceLock | yes | Duplicate the evidence lock 'Case 1001' so a second investigator has their own copy.
+### EXPLAIN Creates a second evidence lock with the same cameras, times and expiry as 'Case 1001'.
+$lock = Get-EvidenceLock -SearchText 'Case 1001' | Select-Object -First 1
+if (-not $lock) { throw "No evidence lock matching 'Case 1001'." }
+$lock | Copy-EvidenceLock | Out-Null
+Get-EvidenceLock -SearchText 'Case 1001' | Select-Object Header, FootageFrom, FootageTo, ExpireDate | Format-Table -AutoSize | Out-String -Width 200
+### Copy-VmsClientProfile | yes | Make a copy of the default Smart Client profile called 'Night Shift'.
+### EXPLAIN Creates a new Smart Client profile named 'Night Shift' as a copy of the default profile.
+$default = Get-VmsClientProfile -DefaultProfile
+$default | Copy-VmsClientProfile -NewName 'Night Shift' | Out-Null
+Get-VmsClientProfile -Name 'Night Shift' | Select-Object Name, Description, Priority | Format-Table -AutoSize | Out-String -Width 200
+### Copy-VmsRole | yes | Create a role called 'Operators - Read Only' as a copy of Operators, then list both.
+### EXPLAIN Creates a new role 'Operators - Read Only' with the same settings and permissions as Operators.
+$role = Get-VmsRole -Name 'Operators'
+if (-not $role) { throw "No role named 'Operators'." }
+$role | Copy-VmsRole -NewName 'Operators - Read Only' | Out-Null
+Get-VmsRole | Where-Object Name -like 'Operators*' | Select-Object Name, Description | Format-Table -AutoSize | Out-String -Width 200
+### Copy-VmsView | yes | Copy the 'Entrances' view into the view group 'Night Shift'.
+### EXPLAIN Copies the Entrances view into the 'Night Shift' view group.
+$view = Get-VmsView -Name 'Entrances'
+$dest = Get-VmsViewGroup -Recurse | Where-Object DisplayName -eq 'Night Shift'
+if (@($view).Count -ne 1 -or @($dest).Count -ne 1) { throw 'Need exactly one Entrances view and one Night Shift view group.' }
+$view | Copy-VmsView -DestinationViewGroup $dest -PassThru | Select-Object DisplayName, Id | Format-Table -AutoSize | Out-String -Width 200
+### Copy-VmsViewGroup | yes | Duplicate the 'Main Site' view group.
+### EXPLAIN Creates a copy of the 'Main Site' view group with all its views.
+$vg = Get-VmsViewGroup -Name 'Main Site'
+if (@($vg).Count -ne 1) { throw "Expected one view group named 'Main Site'." }
+$vg | Copy-VmsViewGroup -PassThru | Select-Object DisplayName, Id | Format-Table -AutoSize | Out-String -Width 200
+### Disconnect-ManagementServer | no | Disconnect and reconnect, then confirm we're connected.
+### EXPLAIN Closes the connection, reconnects with the saved profile and confirms the connection works. Changes nothing on the VMS.
+Disconnect-ManagementServer
+Connect-Vms -AcceptEula | Out-Null
+"Connected: $(Test-VmsConnection)"
+### Disconnect-Vms | no | Disconnect from the VMS and confirm the session is closed.
+### EXPLAIN Closes this session's connection to the VMS. Changes nothing on the VMS.
+Disconnect-Vms
+"Still connected: $(Test-VmsConnection)"
+### Export-VmsClientProfile | no | Export all Smart Client profiles to a JSON file I can download.
+### EXPLAIN Exports every Smart Client profile to client_profiles.json for download. Read-only.
+$path = Join-Path $env:XPA_OUT_DIR 'client_profiles.json'
+Get-VmsClientProfile | Export-VmsClientProfile -Path $path
+"Exported $(@(Get-VmsClientProfile).Count) profiles to client_profiles.json"
+### Export-VmsHardware | no | Export only the enabled cameras on REC1 to a CSV I can download.
+### EXPLAIN Exports the enabled cameras on REC1 to rec1_cameras.csv for download and shows the first rows.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$path = Join-Path $env:XPA_OUT_DIR 'rec1_cameras.csv'
+$rs | Get-VmsHardware | Export-VmsHardware -Path $path -DeviceType Camera -EnableFilter Enabled
+Import-Csv $path | Select-Object -First 10 | Format-Table -AutoSize | Out-String -Width 200
+### Export-VmsLicenseRequest | no | Create an offline license request file I can upload to My Milestone.
+### EXPLAIN Creates license_request.lrq for offline activation on My Milestone. Read-only.
+$path = Join-Path $env:XPA_OUT_DIR 'license_request.lrq'
+Export-VmsLicenseRequest -Path $path -Force -PassThru | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
+### Export-VmsRole | no | Back up just the Operators and Supervisors roles to JSON.
+### EXPLAIN Exports the Operators and Supervisors roles to roles_backup.json. Read-only.
+$path = Join-Path $env:XPA_OUT_DIR 'roles_backup.json'
+Get-VmsRole | Where-Object Name -in 'Operators', 'Supervisors' | Export-VmsRole -Path $path
+"Saved roles_backup.json ($((Get-Item $path).Length) bytes)"
+### Export-VmsRule | no | Export only the disabled rules to a JSON file so I can review them.
+### EXPLAIN Exports every disabled rule to disabled_rules.json and lists their names. Read-only.
+$path = Join-Path $env:XPA_OUT_DIR 'disabled_rules.json'
+$rules = Get-VmsRule | Where-Object Enabled -eq $false
+if (-not $rules) { 'There are no disabled rules.'; return }
+$rules | Export-VmsRule -Path $path -Force
+$rules | Select-Object DisplayName | Format-Table -AutoSize | Out-String -Width 200
+### Export-VmsViewGroup | no | Back up every top-level view group to its own JSON file.
+### EXPLAIN Exports each top-level view group to its own JSON file. Read-only.
+foreach ($vg in Get-VmsViewGroup) {
+    $safe = ($vg.DisplayName -replace '[^\w\- ]', '_')
+    $vg | Export-VmsViewGroup -Path (Join-Path $env:XPA_OUT_DIR "viewgroup_$safe.json") -Force
+    "Exported $($vg.DisplayName)"
+}
+### Find-ConfigurationItem | no | Quickly find every Axis hardware device and show its address.
+### EXPLAIN Searches the configuration for hardware with Axis in the name and shows each address. Fast, and read-only.
+Find-ConfigurationItem -ItemType Hardware -Name 'Axis' | ForEach-Object {
+    [pscustomobject]@{ Name = $_.DisplayName; Address = ($_.Properties | Where-Object Key -eq 'Address').Value }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Find-VmsVideoOSItem | no | Search for anything named 'Warehouse' across cameras and microphones, returning at most 20 results.
+### EXPLAIN Searches cameras and microphones for 'Warehouse', up to 20 results each. Read-only.
+foreach ($kind in 'Camera', 'Microphone') {
+    Find-VmsVideoOSItem -SearchText 'Warehouse' -Kind $kind -FolderType No -MaxCount 20 |
+        Select-Object @{ n = 'Kind'; e = { $kind } }, Name
+} | Format-Table -AutoSize | Out-String -Width 200
+### Find-XProtectDevice | no | Which camera has MAC address 00:40:8C:12:34:56, and which recording server is it on?
+### EXPLAIN Finds the hardware with MAC address 00:40:8C:12:34:56 and shows its recording server. Read-only.
+Find-XProtectDevice -ItemType Hardware -MacAddress '00408C123456' | Format-List | Out-String -Width 200
+### Get-AlarmLine | no | Show the 20 newest alarms from the last 7 days that aren't closed.
+### EXPLAIN Lists the 20 newest alarms from the last 7 days that are not closed. Read-only.
+$c1 = New-AlarmCondition -Target Timestamp -Operator GreaterThan -Value (Get-Date).AddDays(-7).ToUniversalTime()
+$c2 = New-AlarmCondition -Target StateName -Operator NotEquals -Value 'Closed'
+$order = New-AlarmOrder -Target Timestamp -Order Descending
+Get-AlarmLine -Conditions $c1, $c2 -SortOrders $order -PageSize 20 -SinglePage |
+    Select-Object Timestamp, Message, SourceName, StateName, PriorityName | Format-Table -AutoSize | Out-String -Width 200
+### Get-AlarmStatistics | no | How many alarms are in each state right now?
+### EXPLAIN Shows how many alarms are in each state. Read-only.
+$stats = Get-AlarmStatistics
+$stats | Format-Table -AutoSize | Out-String -Width 200
+### Get-BankTable | no | How much recorded data is on disk for the Lobby camera in the last day? Use the media database tables.
+### EXPLAIN Finds the Lobby camera's storage and lists its media database tables from the last day. Read-only.
+$cam = Get-VmsCamera -Name 'Lobby'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Lobby'." }
+$storage = Get-VmsRecordingServer | Get-VmsStorage | Where-Object Path -eq $cam.RecordingStorage
+if (-not $storage) { throw 'Could not find the camera''s storage.' }
+$path = Join-Path $storage.DiskPath $storage.Id
+$tables = Get-BankTable -Path $path -DeviceId $cam.Id -StartTime (Get-Date).AddDays(-1) -EndTime (Get-Date)
+$tables | Select-Object Name, LastWriteTime | Format-Table -AutoSize | Out-String -Width 200
+### Get-Bookmark | no | List bookmarks made by any user in the last week containing 'theft', newest first.
+### EXPLAIN Lists bookmarks from the last 7 days that mention 'theft', newest first. Read-only.
+Get-Bookmark -StartTime (Get-Date).AddDays(-7).ToUniversalTime() -EndTime (Get-Date).ToUniversalTime() -SearchText 'theft' -PageSize 500 |
+    Sort-Object TimeBegin -Descending | Select-Object TimeBegin, Header, Description, UserName | Format-Table -AutoSize | Out-String -Width 200
+### Get-CameraRecordingStats | no | For every camera, summarise the motion sequences recorded in the last 24 hours.
+### EXPLAIN Summarises the motion sequences for every camera over the last 24 hours. Read-only.
+$cams = Get-VmsCamera
+$stats = Get-CameraRecordingStats -Id $cams.Id -StartTime (Get-Date).AddDays(-1) -EndTime (Get-Date) -SequenceType MotionSequence -AsHashTable
+foreach ($cam in $cams) {
+    $stats[$cam.Id] | Select-Object @{ n = 'Camera'; e = { $cam.Name } }, *
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-CameraSetting | no | Show the general settings of the Lobby camera using Get-CameraSetting.
+### EXPLAIN Get-CameraSetting is deprecated, so this uses Get-VmsDeviceGeneralSetting to show the Lobby camera's general settings. Read-only.
+Get-VmsCamera -Name 'Lobby' | Get-VmsDeviceGeneralSetting | Format-List | Out-String -Width 200

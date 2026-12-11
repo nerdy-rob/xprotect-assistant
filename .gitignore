@@ -10,3 +10,4 @@ installer-out/
 # Maintainer tools
 __pycache__/
 .venv/
+training/out/

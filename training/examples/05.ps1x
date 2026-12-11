@@ -1,0 +1,249 @@
+### Remove-VmsHardware | yes | Delete the hardware that has been disabled, but only on REC3.
+### EXPLAIN Lists every disabled hardware on REC3 and deletes it with all its cameras and other devices. Their recordings are deleted too. This cannot be undone.
+$rs = Get-VmsRecordingServer -Name 'REC3'
+if (@($rs).Count -ne 1) { throw "Expected one recording server named 'REC3'." }
+$hw = $rs | Get-VmsHardware | Where-Object { -not $_.Enabled }
+if (-not $hw) { 'No disabled hardware on REC3.'; return }
+$hw | Select-Object Name, Address, Model | Format-Table -AutoSize | Out-String -Width 200
+$hw | Remove-VmsHardware -Confirm:$false
+### Remove-VmsLoginProvider | yes | Remove the external login provider 'Auth0', even though users are linked to it.
+### EXPLAIN Removes the external login provider 'Auth0'. -Force also removes the external basic users and role claims linked to it, so those users can no longer log in.
+$lp = Get-VmsLoginProvider -Name 'Auth0'
+if (-not $lp) { throw "No login provider named 'Auth0'." }
+$lp | Remove-VmsLoginProvider -Force -Confirm:$false
+"Login providers left: $(@(Get-VmsLoginProvider).Count)"
+### Remove-VmsLoginProviderClaim | yes | Remove the 'groups' claim from our login provider.
+### EXPLAIN Removes the registered claim 'groups' from the login provider. Roles that map users with it must be updated.
+$lp = Get-VmsLoginProvider | Select-Object -First 1
+$lp | Remove-VmsLoginProviderClaim -ClaimName 'groups' -Force -Confirm:$false
+$lp | Get-VmsLoginProviderClaim | Select-Object Name, DisplayName | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsLprMatchList | yes | Delete every match list that has no plates in it.
+### EXPLAIN Finds LPR match lists with no plates, lists them and deletes them.
+$empty = Get-VmsLprMatchList | Where-Object { -not ($_ | Get-VmsLprMatchListEntry) }
+if (-not $empty) { 'Every match list has plates.'; return }
+$empty | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+$empty | Remove-VmsLprMatchList -Confirm:$false
+### Remove-VmsLprMatchListEntry | yes | Remove plate B865309 from every match list it's on.
+### EXPLAIN Removes plate B865309 from every LPR match list that contains it and shows which lists were changed.
+$lists = Get-VmsLprMatchList | Where-Object { $_ | Get-VmsLprMatchListEntry -RegistrationNumber 'B865309' }
+if (-not $lists) { 'B865309 is not on any match list.'; return }
+foreach ($l in $lists) { $l | Remove-VmsLprMatchListEntry -RegistrationNumber 'B865309' -Confirm:$false; "Removed from $($l.Name)" }
+### Remove-VmsRestrictedMedia | yes | Lift the playback restrictions with header 'Investigation'.
+### EXPLAIN Removes every playback restriction with the header 'Investigation', so that footage is viewable again by normal permissions.
+$r = Get-VmsRestrictedMedia | Where-Object Header -eq 'Investigation'
+if (-not $r) { "No restriction with header 'Investigation'."; return }
+$r | Remove-VmsRestrictedMedia -Confirm:$false
+"Removed $(@($r).Count) restrictions."
+### Remove-VmsRole | yes | Delete user-defined roles that have no members.
+### EXPLAIN Finds user-defined roles with no members, lists them and deletes them. Built-in roles are never touched.
+$roles = Get-VmsRole -RoleType UserDefined | Where-Object { -not ($_ | Get-VmsRoleMember) }
+if (-not $roles) { 'Every user-defined role has members.'; return }
+$roles | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+$roles | Remove-VmsRole -Confirm:$false
+### Remove-VmsRoleClaim | yes | Remove the claim groups=contractors from every role.
+### EXPLAIN Removes the claim groups=contractors from every role that has it.
+Get-VmsRole | Remove-VmsRoleClaim -ClaimName 'groups' -ClaimValue 'contractors' -ErrorAction SilentlyContinue -Confirm:$false
+Get-VmsRole | ForEach-Object { $r = $_; $r | Get-VmsRoleClaim | Select-Object @{ n = 'Role'; e = { $r.Name } }, ClaimName, ClaimValue } | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsRoleMember | yes | Remove LAB\jsmith from every role.
+### EXPLAIN Removes the account LAB\jsmith from every role it is a member of and lists the roles changed.
+foreach ($role in Get-VmsRole) {
+    $m = $role | Get-VmsRoleMember | Where-Object { "$($_.Domain)\$($_.AccountName)" -eq 'LAB\jsmith' }
+    if ($m) { $role | Remove-VmsRoleMember -User $m -Confirm:$false; "Removed from $($role.Name)" }
+}
+### Remove-VmsRule | yes | Delete the rules that start with 'TEMP'.
+### EXPLAIN Lists and deletes every rule whose name starts with 'TEMP'.
+$rules = Get-VmsRule | Where-Object DisplayName -like 'TEMP*'
+if (-not $rules) { "No rules start with 'TEMP'."; return }
+$rules | Select-Object DisplayName, Enabled | Format-Table -AutoSize | Out-String -Width 200
+$rules | Remove-VmsRule -Confirm:$false
+### Remove-VmsStorage | yes | Remove the storage 'Old Storage' from REC1.
+### EXPLAIN Removes the storage 'Old Storage' and its archives from REC1. It fails if cameras still record to it; move them first.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$st = $rs | Get-VmsStorage -Name 'Old Storage'
+if (-not $st) { throw "No storage named 'Old Storage' on REC1." }
+$st | Remove-VmsStorage -Confirm:$false
+$rs | Get-VmsStorage | Select-Object Name, DiskPath | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsTrustedIssuer | yes | Remove the trusted issuer for https://child-ms/IDP.
+### EXPLAIN Removes the trusted issuer whose address is https://child-ms/IDP.
+$ti = Get-VmsTrustedIssuer -Refresh | Where-Object Address -like 'https://child-ms*'
+if (-not $ti) { throw 'No trusted issuer for https://child-ms.' }
+$ti | Remove-VmsTrustedIssuer
+Get-VmsTrustedIssuer -Refresh | Select-Object Id, Address | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsView | yes | Delete every view that has no cameras in it.
+### EXPLAIN Finds views with no camera in any position, lists them and deletes them.
+$empty = Get-VmsView | Where-Object { ($_.ViewItemChildItems.ViewItemDefinitionXml -join '') -notmatch 'CameraId' }
+if (-not $empty) { 'Every view has at least one camera.'; return }
+$empty | Select-Object DisplayName | Format-Table -AutoSize | Out-String -Width 200
+$empty | Remove-VmsView -Confirm:$false
+### Remove-VmsViewGroup | yes | Delete the 'Temp' view group and everything in it.
+### EXPLAIN Deletes the view group 'Temp' with all its subgroups and views (-Recurse).
+$vg = Get-VmsViewGroup -Name 'Temp'
+if (-not $vg) { throw "No view group named 'Temp'." }
+$vg | Remove-VmsViewGroup -Recurse -Confirm:$false
+Get-VmsViewGroup | Select-Object DisplayName | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsWebhook | yes | Delete the webhook 'Teams Alerts'.
+### EXPLAIN Deletes the webhook 'Teams Alerts'. Rules that use it will no longer send to it.
+$w = Get-VmsWebhook -Name 'Teams Alerts'
+if (-not $w) { throw "No webhook named 'Teams Alerts'." }
+$w | Remove-VmsWebhook -Confirm:$false
+Get-VmsWebhook | Select-Object Name, Address | Format-Table -AutoSize | Out-String -Width 200
+### Resize-Image | no | Make a contact sheet: small 240-pixel-high live thumbnails of the first 12 cameras.
+### EXPLAIN Takes a live snapshot of up to 12 enabled cameras, shrinks each to 240 pixels high and shows them. Read-only.
+$i = 0
+Get-VmsCamera -EnableFilter Enabled | Select-Object -First 12 | ForEach-Object {
+    $cam = $_
+    $img = $cam | Get-Snapshot -Live -ErrorAction SilentlyContinue | ConvertFrom-Snapshot
+    if (-not $img) { "$($cam.Name): no image"; return }
+    $small = $img | Resize-Image -Height 240 -DisposeSource
+    $i++; $file = "thumb$i.jpg"
+    $small.Save((Join-Path $env:XPA_OUT_DIR $file))
+    $small.Dispose()
+    "XPA_IMAGE|$($cam.Name)|$file"
+}
+### Resolve-VmsDeviceGroupPath | no | Show the full group path of every camera group the Lobby camera is in.
+### EXPLAIN Checks every camera group for the Lobby camera and prints the full path of each group it is in. Read-only.
+$cam = Get-VmsCamera -Name 'Lobby'
+Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object { ($_ | Get-VmsDeviceGroupMember).Id -contains $cam.Id } | Resolve-VmsDeviceGroupPath
+### Save-VmsConnectionProfile | no | Save this connection as a profile called 'lab' so future scripts can use it.
+### EXPLAIN Saves the current connection as the profile 'lab' on this computer, replacing any profile with that name. Changes nothing on the VMS.
+Save-VmsConnectionProfile -Name 'lab' -Force
+Get-VmsConnectionProfile -Name 'lab' | Format-List | Out-String -Width 200
+### Select-Camera | no | Let me pick some cameras and then show their snapshots.
+### EXPLAIN Select-Camera opens a picker window, which can't appear when the assistant runs a script. Tell me the camera names, a name pattern (such as everything with 'Gate' in it) or a camera group, and I'll show snapshots of those cameras.
+### Select-VideoOSItem | no | Open the item picker so I can choose microphones.
+### EXPLAIN Select-VideoOSItem opens a picker window, which can't appear when the assistant runs a script. I can list every microphone instead so you can tell me which ones you mean.
+Get-VmsMicrophone | Select-Object Name, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Select-VmsSite | no | Switch to the child site 'Site B' and list its recording servers.
+### EXPLAIN Selects the site 'Site B' for this session, lists its recording servers, then switches back to the main site. Changes nothing.
+Disconnect-Vms
+Connect-Vms -AcceptEula -IncludeChildSites | Out-Null
+Select-VmsSite -Name 'Site B'
+Get-VmsRecordingServer | Select-Object Name, HostName | Format-Table -AutoSize | Out-String -Width 200
+Select-VmsSite -MainSite
+### Send-Alarm | yes | Send an alarm 'Fire panel fault' with a custom tag FIRE-01 from the Plant Room camera.
+### EXPLAIN Builds an alarm 'Fire panel fault' tagged FIRE-01 with the Plant Room camera as the source and sends it to the event server.
+$cam = Get-VmsCamera -Name 'Plant Room'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Plant Room'." }
+$item = $cam | Get-VmsVideoOSItem -Kind Camera
+$alarm = New-Alarm -Message 'Fire panel fault' -Source $item -CustomTag 'FIRE-01' -Vendor 'XProtect Assistant'
+Send-Alarm -Alarm $alarm
+'Alarm sent.'
+### Send-GenericEvent | yes | Send the text DOOR_FORCED to the generic event data source named 'Compatible'.
+### EXPLAIN Sends the string DOOR_FORCED to the event server through the 'Compatible' generic event data source, which triggers any generic event that matches it.
+Send-GenericEvent -EventString 'DOOR_FORCED' -DataSourceName 'Compatible' -ReadTimeout 2000
+'Sent DOOR_FORCED.'
+### Send-MipMessage | yes | Move the PTZ camera 'Car Park PTZ' to its first preset.
+### EXPLAIN Finds the first PTZ preset of the 'Car Park PTZ' camera and sends the trigger command to move the camera there.
+$cam = Get-VmsCamera -Name 'Car Park PTZ'
+$presets = Get-PlatformItem -Fqid ($cam | Get-VmsVideoOSItem -Kind Camera).FQID | ForEach-Object { $_.GetChildren() } | Where-Object { $_.FQID.Kind -eq [VideoOS.Platform.Kind]::Preset }
+if (-not $presets) { throw 'That camera has no presets.' }
+Send-MipMessage -MessageId Control.TriggerCommand -DestinationEndpoint $presets[0].FQID -UseEnvironmentManager
+"Moved to preset $($presets[0].Name)."
+### Send-UserDefinedEvent | yes | Trigger 'Lockdown Start' with the Reception and Lobby cameras attached.
+### EXPLAIN Triggers the user-defined event 'Lockdown Start' and attaches the Reception and Lobby cameras, so rules that use the event's devices act on them.
+$ude = Get-UserDefinedEvent -Name 'Lockdown Start'
+$cams = Get-VmsCamera | Where-Object Name -in 'Reception', 'Lobby'
+if (-not $ude -or -not $cams) { throw 'Need the event and both cameras.' }
+$ude | Send-UserDefinedEvent -Cameras $cams
+"Triggered $($ude.Name) with $(@($cams).Count) cameras."
+### Set-CameraSetting | yes | Use Set-CameraSetting to set the Lobby camera's brightness to 60.
+### EXPLAIN Set-CameraSetting is deprecated, so this uses Set-VmsDeviceGeneralSetting to set Brightness to 60 on the Lobby camera, then reads it back.
+$cam = Get-VmsCamera -Name 'Lobby'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Lobby'." }
+$cam | Set-VmsDeviceGeneralSetting -Settings @{ Brightness = 60 } -Confirm:$false
+"Brightness now: $((Get-VmsCamera -Id $cam.Id | Get-VmsDeviceGeneralSetting).Brightness)"
+### Set-ConfigurationItem | yes | Using the Configuration API, change the management server's description to 'Head office VMS'.
+### EXPLAIN Reads the management server's configuration item, sets its Description to 'Head office VMS', saves it and reads it back.
+$ms = Get-ConfigurationItem -Path /
+($ms.Properties | Where-Object Key -eq 'Description').Value = 'Head office VMS'
+$ms | Set-ConfigurationItem | Out-Null
+"Description: $(Get-ConfigurationItem -Path / | Get-ConfigurationItemProperty -Key Description)"
+### Set-ConfigurationItemProperty | yes | Set the description of every camera on the hardware 'Axis Door' to its hardware address, using the Configuration API.
+### EXPLAIN For each camera on 'Axis Door', sets its Description to the hardware address through the Configuration API and shows the saved values.
+$hw = Get-VmsHardware -Name 'Axis Door'
+$hw | Get-VmsCamera | ForEach-Object {
+    Get-ConfigurationItem -Path $_.Path | Set-ConfigurationItemProperty -Key Description -Value $hw.Address -PassThru | Set-ConfigurationItem | Out-Null
+}
+$hw | Get-VmsCamera | Select-Object Name, Description | Format-Table -AutoSize | Out-String -Width 200
+### Set-DeviceAcl | yes | Let the Guards role view live video on every camera in the Perimeter group.
+### EXPLAIN Gives the Guards role read and live-view permission on each camera in the Perimeter group.
+$role = Get-VmsRole -Name 'Guards'
+$cams = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Perimeter' | Get-VmsDeviceGroupMember
+if (-not $role -or -not $cams) { throw 'Need the Guards role and cameras in Perimeter.' }
+foreach ($cam in $cams) {
+    $acl = Get-DeviceAcl -Camera $cam -Role $role
+    $acl.SecurityAttributes['GENERIC_READ'] = 'True'
+    $acl.SecurityAttributes['VIEW_LIVE'] = 'True'
+    $acl | Set-DeviceAcl
+    "$($cam.Name): live view allowed"
+}
+### Set-HardwareSetting | yes | Set the HTTPS port to 443 on all Axis hardware that uses a different port.
+### EXPLAIN Finds Axis hardware whose HTTPSPort setting is not 443 and changes it to 443, showing old and new values.
+Get-VmsHardware | Where-Object Model -like '*Axis*' | ForEach-Object {
+    $old = ($_ | Get-HardwareSetting).HTTPSPort
+    if ($old -ne 443) {
+        $_ | Set-HardwareSetting -Name HTTPSPort -Value 443
+        [pscustomobject]@{ Hardware = $_.Name; Old = $old; New = (Get-VmsHardware -Id $_.Id | Get-HardwareSetting).HTTPSPort }
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-InputSetting | yes | Make every input on the hardware 'Door Controller' trigger when the circuit opens.
+### EXPLAIN Sets InputRiseTrigger to 'open' on every input of the hardware 'Door Controller' and shows the saved value.
+Get-VmsHardware -Name 'Door Controller' | Get-VmsInput | ForEach-Object {
+    $_ | Set-InputSetting -General -Name InputRiseTrigger -Value open
+    [pscustomobject]@{ Input = $_.Name; RiseTrigger = (Get-VmsInput -Id $_.Id | Get-InputSetting -General).InputRiseTrigger }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-MetadataSetting | yes | Set ValidTime to 10 seconds on all enabled metadata devices.
+### EXPLAIN Sets the ValidTime general setting to 10 on every enabled metadata device and shows the saved value.
+Get-VmsMetadata -EnableFilter Enabled | ForEach-Object {
+    $_ | Set-MetadataSetting -General -Name ValidTime -Value 10
+    [pscustomobject]@{ Metadata = $_.Name; ValidTime = (Get-VmsMetadata -Id $_.Id | Get-MetadataSetting -General).ValidTime }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-MicrophoneSetting | yes | Lower the input gain to 30 on every microphone whose gain is above 50.
+### EXPLAIN Finds microphones with AudioInputGain above 50, sets it to 30, and shows old and new values.
+Get-VmsMicrophone | ForEach-Object {
+    $old = [int]($_ | Get-MicrophoneSetting -General).AudioInputGain
+    if ($old -gt 50) {
+        $_ | Set-MicrophoneSetting -General -Name AudioInputGain -Value 30
+        [pscustomobject]@{ Microphone = $_.Name; Old = $old; New = (Get-VmsMicrophone -Id $_.Id | Get-MicrophoneSetting -General).AudioInputGain }
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-OutputSetting | yes | Make the 'Siren' outputs stay on for 5 seconds when triggered.
+### EXPLAIN Sets OutputTriggerTime to 5000 ms on every output with 'Siren' in its name and shows the saved values.
+Get-VmsOutput | Where-Object Name -like '*Siren*' | ForEach-Object {
+    $_ | Set-OutputSetting -General -Name OutputTriggerTime -Value 5000
+    [pscustomobject]@{ Output = $_.Name; TriggerTimeMs = (Get-VmsOutput -Id $_.Id | Get-OutputSetting -General).OutputTriggerTime }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-OverallSecurity | yes | Use Set-OverallSecurity to stop the Guards role from exporting video.
+### EXPLAIN Set-OverallSecurity is deprecated, so this uses Set-VmsRoleOverallSecurity to deny the export permission for cameras on the Guards role, then shows the camera permissions.
+$p = Get-VmsRoleOverallSecurity -Role 'Guards' -SecurityNamespace Cameras
+$p.EXPORT = 'Deny'
+Set-VmsRoleOverallSecurity -Role 'Guards' -SecurityNamespace Cameras -Permissions $p -Confirm:$false
+Get-VmsRoleOverallSecurity -Role 'Guards' -SecurityNamespace Cameras | Format-List | Out-String -Width 200
+### Set-SpeakerSetting | yes | Set the output gain of every speaker to 5.
+### EXPLAIN Sets AudioOutputGain to 5 on every speaker and shows the saved values.
+Get-VmsSpeaker | ForEach-Object {
+    $_ | Set-SpeakerSetting -General -Name AudioOutputGain -Value 5
+    [pscustomobject]@{ Speaker = $_.Name; Gain = (Get-VmsSpeaker -Id $_.Id | Get-SpeakerSetting -General).AudioOutputGain }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-Stream | yes | Use Set-Stream to make Video stream 2 the live default on the Lobby camera.
+### EXPLAIN Set-Stream is deprecated, so this uses Set-VmsCameraStream to make 'Video stream 2' the default live stream on the Lobby camera, then shows its streams.
+$cam = Get-VmsCamera -Name 'Lobby'
+$cam | Get-VmsCameraStream -Name 'Video stream 2' | Set-VmsCameraStream -LiveDefault -Confirm:$false
+Get-VmsCamera -Id $cam.Id | Get-VmsCameraStream -Enabled | Select-Object Name, LiveDefault, Recorded | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsAlarmDefinition | yes | Add the Lobby and Reception cameras as related cameras on the alarm 'Panic button'.
+### EXPLAIN Sets the related cameras of the alarm definition 'Panic button' to the Lobby and Reception cameras, keeping its other settings.
+$cams = Get-VmsCamera | Where-Object Name -in 'Lobby', 'Reception'
+$def = Get-VmsAlarmDefinition -Name 'Panic button'
+if (-not $def -or @($cams).Count -ne 2) { throw "Need the 'Panic button' alarm and both cameras." }
+$def | Set-VmsAlarmDefinition -RelatedCameras $cams.Path -PassThru | Select-Object Name, RelatedCameras | Format-List | Out-String -Width 200
+### Set-VmsBasicUser | yes | Unlock all basic users that are locked out and make them change their password at next login.
+### EXPLAIN Sets every locked-out basic user back to Active and requires a password change at next login.
+$users = Get-VmsBasicUser | Where-Object Status -ne 'Active'
+if (-not $users) { 'No locked-out basic users.'; return }
+$users | Set-VmsBasicUser -Status Active -ForcePasswordChange $true -PassThru -Confirm:$false | Select-Object Name, Status | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsCamera | yes | Set a 5-second pre-buffer in memory on every enabled camera in the Entrances group.
+### EXPLAIN Turns on a 5-second pre-buffer, kept in memory, for each enabled camera in the Entrances group, and reads the values back.
+$cams = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Entrances' | Get-VmsDeviceGroupMember -EnableFilter Enabled
+if (-not $cams) { throw 'No enabled cameras in Entrances.' }
+$cams | Set-VmsCamera -PrebufferEnabled $true -PrebufferInMemory $true -PrebufferSeconds 5 -Confirm:$false
+$cams | ForEach-Object { Get-VmsCamera -Id $_.Id } | Select-Object Name, PrebufferEnabled, PrebufferSeconds, PrebufferInMemory | Format-Table -AutoSize | Out-String -Width 200

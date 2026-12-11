@@ -1,0 +1,270 @@
+### Get-VmsDevice | no | Count every device type (cameras, microphones, inputs and so on) on each hardware model.
+### EXPLAIN Lists all child devices of every hardware and counts them by hardware model and device type. Read-only.
+Get-VmsHardware | ForEach-Object {
+    $hw = $_
+    $hw | Get-VmsDevice -Type Camera, Microphone, Speaker, Metadata, InputEvent, Output | ForEach-Object {
+        [pscustomobject]@{ Model = $hw.Model; Type = ($_.Path -split '\[')[0] }
+    }
+} | Group-Object Model, Type | Select-Object @{ n = 'Model, Type'; e = { $_.Name } }, Count | Sort-Object 'Model, Type' |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceEvent | no | Which cameras have the hardware motion event available but not used?
+### EXPLAIN Reads the device events of every camera and lists those that offer a hardware motion event that is not in use. Read-only.
+Get-VmsCamera | ForEach-Object {
+    $cam = $_
+    $cam | Get-VmsDeviceEvent -Name '*Motion*' | Where-Object { -not $_.Used } |
+        Select-Object @{ n = 'Camera'; e = { $cam.Name } }, DisplayName, Used, Enabled
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGeneralSetting | no | Compare the brightness and saturation settings of every camera on the same hardware model as Lobby.
+### EXPLAIN Finds the Lobby camera's hardware model, then reads the general settings of every camera on that model and shows brightness and saturation side by side. Read-only.
+$model = (Get-VmsCamera -Name 'Lobby' | Get-VmsParentItem).Model
+Get-VmsHardware | Where-Object Model -eq $model | Get-VmsCamera | ForEach-Object {
+    $s = $_ | Get-VmsDeviceGeneralSetting
+    [pscustomobject]@{ Camera = $_.Name; Brightness = $s.Brightness; Saturation = $s.Saturation }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Show the whole camera group tree with how many cameras are directly in each group.
+### EXPLAIN Lists every camera group, including subgroups, as a path with the number of cameras directly in it. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix); Cameras = @($_ | Get-VmsDeviceGroupMember).Count }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroupMember | no | Which cameras are not in any camera group?
+### EXPLAIN Collects every camera that belongs to a camera group and lists the cameras that are in none. Read-only.
+$grouped = @{}
+Get-VmsDeviceGroup -Type Camera -Recurse | Get-VmsDeviceGroupMember | ForEach-Object { $grouped[$_.Id] = $true }
+Get-VmsCamera | Where-Object { -not $grouped.ContainsKey($_.Id) } | Select-Object Name, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceStatus | no | Which cameras have motion right now, and are they recording?
+### EXPLAIN Reads live status from the recording servers and lists cameras that currently detect motion, with whether each is recording. Read-only.
+Get-VmsDeviceStatus -DeviceType Camera | Where-Object Motion | Select-Object DeviceName, RecorderName, Motion, Recording |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceStreamSetting | no | Show the codec, resolution and frame rate of every stream on every camera as a CSV.
+### EXPLAIN Reads every stream's settings for every enabled camera, keeps codec, resolution and frame rate, saves them to stream_settings.csv and shows the table. Read-only.
+$rows = Get-VmsCamera -EnableFilter Enabled | ForEach-Object {
+    $cam = $_
+    $cam | Get-VmsCameraStream | ForEach-Object {
+        $s = $cam | Get-VmsDeviceStreamSetting -StreamName $_.Name
+        [pscustomobject]@{ Camera = $cam.Name; Stream = $_.Name; Codec = $s.Codec; Resolution = $s.Resolution; FPS = $s.FPS }
+    }
+}
+$rows | Export-Csv (Join-Path $env:XPA_OUT_DIR 'stream_settings.csv') -NoTypeInformation -Encoding UTF8
+$rows | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsFailoverGroup | no | Show each failover group with its failover servers and which recording servers use it.
+### EXPLAIN Lists every failover group with its failover servers and the recording servers that use it as primary or secondary group. Read-only.
+$recorders = Get-VmsRecordingServer
+Get-VmsFailoverGroup | ForEach-Object {
+    $g = $_
+    [pscustomobject]@{
+        Group      = $g.Name
+        Failovers  = ($g | Get-VmsFailoverRecorder).Name -join ', '
+        UsedBy     = ($recorders | Where-Object { $_.RecordingServerFailoverFolder.RecordingServerFailovers[0].PrimaryFailoverGroup -eq $g.Path }).Name -join ', '
+    }
+} | Format-Table -AutoSize -Wrap | Out-String -Width 200
+### Get-VmsFailoverRecorder | no | List every failover recorder, including hot standby ones, and whether it is enabled.
+### EXPLAIN Lists all failover recording servers, in groups or as hot standby, with their host name and enabled state. Read-only.
+Get-VmsFailoverRecorder -Recurse | Select-Object Name, HostName, Enabled, Description | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsHardware | no | Group the hardware by model and show how many of each model are on each recording server.
+### EXPLAIN Counts hardware by model for each recording server, largest first. Read-only.
+Get-VmsRecordingServer | ForEach-Object {
+    $rs = $_
+    $rs | Get-VmsHardware | Group-Object Model | Select-Object @{ n = 'Recorder'; e = { $rs.Name } }, @{ n = 'Model'; e = { $_.Name } }, Count
+} | Sort-Object Recorder, Count -Descending | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsHardwareDriver | no | Which hardware is using a generic or ONVIF driver instead of a vendor driver?
+### EXPLAIN Reads the driver of every hardware and lists those using a Universal or ONVIF driver. Read-only.
+Get-VmsHardware | ForEach-Object {
+    $d = $_ | Get-VmsHardwareDriver
+    if ($d.Name -match 'Universal|ONVIF') { [pscustomobject]@{ Hardware = $_.Name; Model = $_.Model; Driver = $d.Name; DriverNumber = $d.Number } }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsHardwarePassword | no | Which hardware devices share the same password? Don't show the passwords.
+### EXPLAIN Reads each hardware password, groups hardware that use the same one and lists the groups, without printing any password. Read-only.
+$i = 0
+Get-VmsHardware | ForEach-Object { [pscustomobject]@{ Hardware = $_.Name; Key = ($_ | Get-VmsHardwarePassword).GetHashCode() } } |
+    Group-Object Key | Where-Object Count -gt 1 | ForEach-Object {
+        $i++
+        [pscustomobject]@{ Group = "Shared password $i"; Count = $_.Count; Hardware = $_.Group.Hardware -join ', ' }
+    } | Format-Table -AutoSize -Wrap | Out-String -Width 200
+### Get-VmsIServiceRegistrationService | no | List the services registered with the management server through the service registration service.
+### EXPLAIN Calls the service registration service directly and lists each registered service's name, type and addresses. Read-only.
+$svc = Get-VmsIServiceRegistrationService
+$svc.GetServices() | Select-Object Name, Type, @{ n = 'Endpoints'; e = { $_.Endpoints -join ', ' } } | Format-Table -AutoSize -Wrap | Out-String -Width 200
+### Get-VmsInput | no | List all enabled inputs with the hardware they belong to.
+### EXPLAIN Lists every enabled input device with its hardware name and address. Read-only.
+Get-VmsHardware | ForEach-Object {
+    $hw = $_
+    $hw | Get-VmsInput -EnableFilter Enabled | Select-Object Name, @{ n = 'Hardware'; e = { $hw.Name } }, @{ n = 'Address'; e = { $hw.Address } }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsLicenseDetails | no | Are any licenses in grace period or not licensed?
+### EXPLAIN Reads the license details and lists license types with devices in grace, grace expired or not licensed. Read-only.
+Get-VmsLicenseDetails | Where-Object { $_.InGrace -gt 0 -or $_.GraceExpired -gt 0 -or $_.NotLicensed -gt 0 } |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsLicenseInfo | no | What is our software license code (SLC), product and care level?
+### EXPLAIN Shows the product name, software license code, care level and whether automatic activation is on. Read-only.
+Get-VmsLicenseInfo | Format-List | Out-String -Width 200
+### Get-VmsLicenseOverview | no | Chart how many of each license type are activated.
+### EXPLAIN Reads the license overview, prints it, and draws a bar chart of activated licenses by type. Read-only.
+$o = Get-VmsLicenseOverview
+$o | Format-Table -AutoSize | Out-String -Width 200
+$chart = @{ kind = 'bar'; title = 'Activated licenses'; unit = 'licenses'; items = @($o | ForEach-Object { @{ label = $_.LicenseType; value = [int]$_.Activated } }) }
+$chart | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $env:XPA_OUT_DIR 'licenses.chart.json') -Encoding UTF8
+### Get-VmsLicensedProducts | no | Which licensed products expire in the next 90 days?
+### EXPLAIN Lists licensed products with an expiry date in the next 90 days. Read-only.
+Get-VmsLicensedProducts | Where-Object { $_.ExpirationDate -and [datetime]$_.ExpirationDate -lt (Get-Date).AddDays(90) } |
+    Select-Object DisplayName, Slc, ExpirationDate | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsLog | no | Show audit log entries from the last 2 hours for permission or role changes.
+### EXPLAIN Reads the last 2 hours of the audit log and keeps entries that mention roles or permissions. Read-only.
+Get-VmsLog -LogType Audit -StartTime (Get-Date).AddHours(-2) -EndTime (Get-Date) |
+    Where-Object { ($_ | Out-String) -match 'role|permission' } | Format-Table -AutoSize -Wrap | Out-String -Width 200
+### Get-VmsLoginProvider | no | Is an external login provider configured, and is it enabled?
+### EXPLAIN Shows each external login provider with its authority, client ID and whether it is enabled. Never shows the client secret. Read-only.
+$lp = Get-VmsLoginProvider
+if (-not $lp) { 'No external login provider is configured.'; return }
+$lp | Select-Object Name, Enabled, Authority, ClientId, UserNameClaim | Format-List | Out-String -Width 200
+### Get-VmsLoginProviderClaim | no | Which claims are registered on the login provider and which roles use each one?
+### EXPLAIN Lists every registered claim on the login provider and the roles that map users with it. Read-only.
+$lp = Get-VmsLoginProvider | Select-Object -First 1
+$roleClaims = Get-VmsRole | ForEach-Object { $r = $_; $r | Get-VmsRoleClaim | Select-Object @{ n = 'Role'; e = { $r.Name } }, ClaimName, ClaimValue }
+$lp | Get-VmsLoginProviderClaim | ForEach-Object {
+    $c = $_
+    [pscustomobject]@{ Claim = $c.Name; DisplayName = $c.DisplayName; Roles = ($roleClaims | Where-Object ClaimName -eq $c.Name | ForEach-Object { "$($_.Role)=$($_.ClaimValue)" }) -join ', ' }
+} | Format-Table -AutoSize -Wrap | Out-String -Width 200
+### Get-VmsLprEvent | no | Which plates on the Banned list were seen by any LPR camera in the last 7 days?
+### EXPLAIN Searches LPR detections from the last 7 days for plates on the Banned match list and lists them. Read-only.
+Get-VmsLprEvent -StartTime (Get-Date).AddDays(-7) -EndTime (Get-Date) -MatchList 'Banned' | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsLprMatchList | no | List every LPR match list with how many plates it contains.
+### EXPLAIN Lists every LPR match list with its number of plates. Read-only.
+Get-VmsLprMatchList | ForEach-Object { [pscustomobject]@{ MatchList = $_.Name; Plates = @($_ | Get-VmsLprMatchListEntry).Count } } |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsLprMatchListEntry | no | Is plate ABC123 on any match list?
+### EXPLAIN Searches every match list for plate ABC123 and shows which lists contain it. Read-only.
+$hits = Get-VmsLprMatchList | Get-VmsLprMatchListEntry -RegistrationNumber 'ABC123'
+if (-not $hits) { 'ABC123 is not on any match list.' } else { $hits | Format-Table -AutoSize | Out-String -Width 200 }
+### Get-VmsManagementServer | no | Show the management server's version, computer name and how many recording servers it has.
+### EXPLAIN Shows the management server's name, computer name and version, and counts its recording servers. Read-only.
+$ms = Get-VmsManagementServer
+[pscustomobject]@{ Name = $ms.Name; Computer = $ms.ComputerName; Version = $ms.Version; RecordingServers = @(Get-VmsRecordingServer).Count } |
+    Format-List | Out-String -Width 200
+### Get-VmsMetadata | no | Which metadata devices are enabled but have recording turned off?
+### EXPLAIN Lists enabled metadata devices whose recording is off. Read-only.
+Get-VmsMetadata -EnableFilter Enabled | Where-Object { -not $_.RecordingEnabled } | Select-Object Name, Enabled, RecordingEnabled | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsMetadataLiveRecord | no | Show the next 5 live metadata records from the Lobby camera.
+### EXPLAIN Waits for up to one minute and shows the next 5 live metadata records from the Lobby camera. Read-only.
+Get-VmsCamera -Name 'Lobby' | Get-VmsMetadataLiveRecord -Count 5 -Until (Get-Date).AddMinutes(1) | Format-List | Out-String -Width 200
+### Get-VmsMetadataRecord | no | Show the metadata recorded by the Lobby camera between 9:00 and 9:05 this morning.
+### EXPLAIN Reads recorded metadata from the Lobby camera for 9:00-9:05 today and shows up to 20 records. Read-only.
+$from = (Get-Date).Date.AddHours(9)
+Get-VmsCamera -Name 'Lobby' | Get-VmsMetadataRecord -Timestamp $from -Until $from.AddMinutes(5) -Count 20 | Format-List | Out-String -Width 200
+### Get-VmsMicrophone | no | Which cameras have a microphone that is disabled?
+### EXPLAIN Lists every disabled microphone with its hardware, so you can see which cameras have audio turned off. Read-only.
+Get-VmsHardware | ForEach-Object {
+    $hw = $_
+    $hw | Get-VmsMicrophone -EnableFilter Disabled | Select-Object Name, @{ n = 'Hardware'; e = { $hw.Name } }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsModuleConfig | no | Is telemetry or debug logging turned on in MilestonePSTools?
+### EXPLAIN Shows all MilestonePSTools module settings, including telemetry and debug logging. Read-only.
+Get-VmsModuleConfig | ConvertTo-Json -Depth 4
+### Get-VmsOpenIdConfig | no | Show the identity provider endpoints of our management server.
+### EXPLAIN Reads the OpenID Connect configuration from the management server's identity provider and shows its issuer and main endpoints. Read-only.
+Get-VmsOpenIdConfig | Select-Object issuer, authorization_endpoint, token_endpoint, jwks_uri | Format-List | Out-String -Width 200
+### Get-VmsOutput | no | List every output and whether it is enabled, grouped by hardware.
+### EXPLAIN Lists every output device with its hardware and enabled state. Read-only.
+Get-VmsHardware | ForEach-Object {
+    $hw = $_
+    $hw | Get-VmsOutput | Select-Object @{ n = 'Hardware'; e = { $hw.Name } }, Name, Enabled
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsParentItem | no | For the cameras whose name contains 'Gate', show the hardware and recording server each one is on.
+### EXPLAIN Walks up from each matching camera to its hardware and recording server. Read-only.
+Get-VmsCamera | Where-Object Name -like '*Gate*' | ForEach-Object {
+    $hw = $_ | Get-VmsParentItem
+    $rs = $hw | Get-VmsParentItem
+    [pscustomobject]@{ Camera = $_.Name; Hardware = $hw.Name; Address = $hw.Address; RecordingServer = $rs.Name }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsRecordingServer | no | Show each recording server with its host name, how many hardware and cameras it has, and its storages.
+### EXPLAIN Lists every recording server with its host name, hardware and camera counts and storage names. Read-only.
+Get-VmsRecordingServer | ForEach-Object {
+    $hw = $_ | Get-VmsHardware
+    [pscustomobject]@{
+        Name     = $_.Name
+        HostName = $_.HostName
+        Hardware = @($hw).Count
+        Cameras  = @($hw | Get-VmsCamera).Count
+        Storages = ($_ | Get-VmsStorage).Name -join ', '
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsRestrictedMedia | no | Are there any live or playback restrictions in place right now?
+### EXPLAIN Lists current live restrictions and playback restrictions with their devices and times. Read-only.
+'Live restrictions:'
+Get-VmsRestrictedMedia -Live | Format-Table -AutoSize | Out-String -Width 200
+'Playback restrictions:'
+Get-VmsRestrictedMedia | Select-Object Header, StartTime, EndTime, @{ n = 'Devices'; e = { @($_.DeviceIds).Count } } | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsRole | no | List user-defined roles that allow web client login, with their member counts.
+### EXPLAIN Lists the user-defined roles that allow XProtect Web Client login, with how many members each has. Read-only.
+Get-VmsRole -RoleType UserDefined | Where-Object AllowWebClientLogOn | ForEach-Object {
+    [pscustomobject]@{ Role = $_.Name; Members = @($_ | Get-VmsRoleMember).Count; DualAuthorization = $_.DualAuthorizationRequired }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsRoleClaim | no | Show every role's claims as a table I can download.
+### EXPLAIN Lists every claim on every role, saves them to role_claims.csv and shows the table. Read-only.
+$rows = Get-VmsRole | ForEach-Object { $r = $_; $r | Get-VmsRoleClaim | Select-Object @{ n = 'Role'; e = { $r.Name } }, ClaimName, ClaimValue }
+if (-not $rows) { 'No role has any claims.'; return }
+$rows | Export-Csv (Join-Path $env:XPA_OUT_DIR 'role_claims.csv') -NoTypeInformation -Encoding UTF8
+$rows | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsRoleMember | no | Which users or groups are in more than one role?
+### EXPLAIN Lists every member of every role and shows the accounts that appear in more than one role. Read-only.
+Get-VmsRole | ForEach-Object { $r = $_; $r | Get-VmsRoleMember | Select-Object @{ n = 'Role'; e = { $r.Name } }, AccountName, Domain } |
+    Group-Object { "$($_.Domain)\$($_.AccountName)" } | Where-Object Count -gt 1 |
+    Select-Object @{ n = 'Account'; e = { $_.Name } }, @{ n = 'Roles'; e = { $_.Group.Role -join ', ' } } | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsRoleOverallSecurity | no | Compare camera and alarm permissions of the Operators and Supervisors roles.
+### EXPLAIN Reads the overall security for cameras and alarms of both roles and shows them side by side. Read-only.
+foreach ($ns in 'Cameras', 'Alarms') {
+    foreach ($role in 'Operators', 'Supervisors') {
+        "== $role / $ns"
+        Get-VmsRoleOverallSecurity -Role $role -SecurityNamespace $ns | Format-List | Out-String -Width 200
+    }
+}
+### Get-VmsRule | no | List the disabled rules and the enabled rules separately, with counts.
+### EXPLAIN Lists every rule split into enabled and disabled, with a count for each. Read-only.
+$rules = Get-VmsRule
+"Enabled: $(@($rules | Where-Object Enabled).Count)  Disabled: $(@($rules | Where-Object { -not $_.Enabled }).Count)"
+$rules | Sort-Object Enabled, DisplayName | Select-Object DisplayName, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsSite | no | Which site am I working on, and what other sites are available?
+### EXPLAIN Shows the currently selected site and lists all available sites. Read-only.
+"Current site: $((Get-VmsSite).Name)"
+Get-VmsSite -ListAvailable | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsSiteInfo | no | Show only the site address and administrator contact fields.
+### EXPLAIN Reads the site information and shows the address and administrator fields. Read-only.
+Get-VmsSiteInfo | Where-Object { $_.DisplayName -match 'address|admin' } | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsSpeaker | no | List all speakers and which hardware they're on.
+### EXPLAIN Lists every speaker device with its hardware and enabled state. Read-only.
+Get-VmsHardware | ForEach-Object {
+    $hw = $_
+    $hw | Get-VmsSpeaker | Select-Object Name, Enabled, @{ n = 'Hardware'; e = { $hw.Name } }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsStorage | no | Which storage is the default on each recording server, and where is it?
+### EXPLAIN Lists every recording server's storages and marks the default one, with its path. Read-only.
+Get-VmsRecordingServer | ForEach-Object {
+    $rs = $_
+    $rs | Get-VmsStorage | Select-Object @{ n = 'Recorder'; e = { $rs.Name } }, Name, DiskPath, IsDefault
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsStorageRetention | no | Show the total retention of every storage including its archives, in days.
+### EXPLAIN Reads the configured retention of every storage (live plus archives) and shows it in days. Read-only.
+Get-VmsRecordingServer | ForEach-Object {
+    $rs = $_
+    $rs | Get-VmsStorage | ForEach-Object {
+        [pscustomobject]@{ Recorder = $rs.Name; Storage = $_.Name; RetentionDays = ($_ | Get-VmsStorageRetention).TotalDays }
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsSystemLicense | no | Which XProtect product and version are we licensed for?
+### EXPLAIN Shows the licensed XProtect product and its details. Read-only.
+Get-VmsSystemLicense | Format-List | Out-String -Width 200
+### Get-VmsToken | no | Do I have a valid session token right now?
+### EXPLAIN Gets the current login token and confirms the session is connected, without printing the token itself. Read-only.
+$t = Get-VmsToken
+"Token length: $($t.Length) characters. Connected: $(Test-VmsConnection)"
+### Get-VmsTrustedIssuer | no | List the trusted identity issuers and their addresses.
+### EXPLAIN Lists every trusted issuer with its ID, issuer name and address. Read-only.
+Get-VmsTrustedIssuer -Refresh | Select-Object Id, Issuer, Address | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsVideoOSItem | no | List every camera as the SDK sees it, with its FQID object ID and server.
+### EXPLAIN Lists every camera as a MIP SDK item, with its object ID and server. Read-only.
+Get-VmsVideoOSItem -Kind Camera -FolderType No | Select-Object Name, @{ n = 'ObjectId'; e = { $_.FQID.ObjectId } }, @{ n = 'Server'; e = { $_.FQID.ServerId.Uri } } |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsView | no | Which Smart Client views contain the Lobby camera?
+### EXPLAIN Searches every view's layout for the Lobby camera's ID and lists the views that show it. Read-only.
+$cam = Get-VmsCamera -Name 'Lobby'
+Get-VmsView | Where-Object { ($_.ViewItemChildItems.ViewItemDefinitionXml -join '') -match $cam.Id } |
+    Select-Object DisplayName, ViewSize | Format-Table -AutoSize | Out-String -Width 200

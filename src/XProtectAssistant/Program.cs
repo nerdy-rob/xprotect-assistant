@@ -9,7 +9,7 @@ using XProtectAssistant;
 try { Environment.CurrentDirectory = AppContext.BaseDirectory; } catch (Exception) { }
 var settings = Settings.Load();
 var noBrowser = args.Contains("--no-browser");
-var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings");
+var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings") || args.Contains("--prompts");
 // The app has no console window: command-line options print to the console that started them, and the running
 // app writes its output to a log file (tray icon > Open log).
 if (commandLine) Tray.AttachParentConsole(); else if (!args.Contains("--console")) Tray.LogToFile(settings);
@@ -24,6 +24,26 @@ if (!File.Exists(settings.UserEnvPath))
 if (args.Contains("--settings"))
 {
     Process.Start(new ProcessStartInfo("notepad.exe", $"\"{settings.UserEnvPath}\"") { UseShellExecute = false });
+    return 0;
+}
+
+// --prompts in.jsonl out.jsonl: add the full prompt text the built-in model would get for each "question" (used to build
+// the fine-tuning data in training/, so the model is trained on the same prompt it sees in the app).
+if (args.Length >= 3 && args[0] == "--prompts")
+{
+    var promptIndex = CommandIndex.Load(Path.Combine(AppContext.BaseDirectory, "data"));
+    const string trainingPreamble = "Import-Module MilestonePSTools; Connect-Vms -Name 'XProtectAssistant-vms' -AcceptEula | Out-Null;";
+    var lines = new List<string>();
+    foreach (var line in File.ReadLines(args[1]).Where(l => l.Trim().Length > 0))
+    {
+        var row = JsonNode.Parse(line)!.AsObject();
+        var question = (string)row["question"]!;
+        var system = promptIndex.BuildSystemPrompt(question, null, trainingPreamble, compact: true);
+        row["prompt"] = LocalLlm.BuildPrompt(new[] { new ChatMessage("user", question) }, system);
+        lines.Add(row.ToJsonString());
+    }
+    File.WriteAllLines(args[2], lines);
+    Console.WriteLine($"Wrote {lines.Count} prompts to {args[2]}");
     return 0;
 }
 

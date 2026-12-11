@@ -1,0 +1,272 @@
+### Get-ConfigurationItem | no | Walk the configuration tree and count how many cameras each recording server has, using Get-ConfigurationItem.
+### EXPLAIN Reads each recording server from the Configuration API, follows its hardware down to the cameras and counts them. Read-only.
+Get-VmsRecordingServer | ForEach-Object {
+    $rs = Get-ConfigurationItem -Path $_.Path
+    $cams = Get-ConfigurationItem -Path $_.Path -ChildItems -Recurse | Where-Object ItemType -eq 'Camera'
+    [pscustomobject]@{ RecordingServer = $rs.DisplayName; Cameras = @($cams).Count }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-ConfigurationItemProperty | no | Show the description and time zone of the management server.
+### EXPLAIN Reads the Description and TimeZoneName properties of the management server's configuration item. Read-only.
+$ms = Get-ConfigurationItem -Path /
+[pscustomobject]@{
+    Name        = $ms.DisplayName
+    Description = $ms | Get-ConfigurationItemProperty -Key Description
+    TimeZone    = $ms | Get-ConfigurationItemProperty -Key TimeZoneName -ErrorAction SilentlyContinue
+} | Format-List | Out-String -Width 200
+### Get-CurrentDeviceStatus | no | Which cameras are enabled but not responding right now, on any recording server?
+### EXPLAIN Asks every recording server for the live status of its cameras and lists the ones that are not responding, with their server. Read-only.
+$names = @{}; Get-VmsCamera | ForEach-Object { $names[$_.Id] = $_.Name }
+Get-VmsRecordingServer | ForEach-Object {
+    $rs = $_
+    $rs | Get-CurrentDeviceStatus -DeviceType Camera | ForEach-Object { $_.CameraDeviceStatusArray } |
+        Where-Object { -not $_.Started -or $_.ErrorNoConnection } |
+        ForEach-Object { [pscustomobject]@{ Camera = $names[$_.DeviceId]; RecordingServer = $rs.Name; Started = $_.Started; NoConnection = $_.ErrorNoConnection } }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-DeviceAcl | no | What permissions does the Operators role have on the Lobby camera?
+### EXPLAIN Reads the Operators role's permissions on the Lobby camera and shows each permission and whether it is allowed. Read-only.
+$cam = Get-VmsCamera -Name 'Lobby'
+$role = Get-VmsRole -Name 'Operators'
+if (@($cam).Count -ne 1 -or -not $role) { throw 'Need exactly one Lobby camera and an Operators role.' }
+$acl = Get-DeviceAcl -Camera $cam -Role $role
+$acl.SecurityAttributes.GetEnumerator() | Sort-Object Key | Select-Object @{ n = 'Permission'; e = { $_.Key } }, @{ n = 'Value'; e = { $_.Value } } |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-EventLine | no | Show the last 50 events from the event server today, newest first.
+### EXPLAIN Queries the event server for today's events, newest first, and shows the 50 most recent. Read-only.
+$c = New-AlarmCondition -Target Timestamp -Operator GreaterThan -Value (Get-Date).Date.ToUniversalTime()
+$order = New-AlarmOrder -Order Descending -Target Timestamp
+Get-EventLine -Conditions $c -SortOrders $order -PageSize 50 -SinglePage |
+    Select-Object Timestamp, Message, SourceName | Format-Table -AutoSize | Out-String -Width 200
+### Get-EvidenceLock | no | Which evidence locks expire in the next 14 days, and which cameras do they cover?
+### EXPLAIN Finds evidence locks that expire within 14 days and lists each one's expiry date and footage times. Read-only.
+Get-EvidenceLock -ExpireFrom (Get-Date) -ExpireTo (Get-Date).AddDays(14) -SortBy ExpireTime |
+    Select-Object Header, FootageFrom, FootageTo, ExpireDate, @{ n = 'Devices'; e = { @($_.DeviceIds).Count } } |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-GenericEvent | no | List generic events that use a regular expression, with their expressions.
+### EXPLAIN Lists the generic events whose expression type is a regular expression, with each expression and priority. Read-only.
+Get-GenericEvent | Where-Object ExpressionType -eq 'Regex' | Select-Object Name, Expression, Priority, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Get-GenericEventDataSource | no | Which generic event data sources are enabled and on which ports?
+### EXPLAIN Lists every generic event data source with its port, protocol and whether it is enabled. Read-only.
+Get-GenericEventDataSource | Select-Object Name, Enabled, Port, ProtocolType | Format-Table -AutoSize | Out-String -Width 200
+### Get-HardwareSetting | no | Compare the HTTPS port and firmware settings of all Axis hardware.
+### EXPLAIN Reads the hardware settings of every hardware with Axis in its model and shows the HTTPS port and detected firmware for each. Read-only.
+Get-VmsHardware | Where-Object Model -like '*Axis*' | ForEach-Object {
+    $s = $_ | Get-HardwareSetting
+    [pscustomobject]@{ Hardware = $_.Name; HTTPSPort = $s.HTTPSPort; Firmware = $s.FirmwareVersion }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-IAlarmClient | no | Use the alarm client directly to count alarms raised in the last hour.
+### EXPLAIN Gets a direct client to the event server's alarm service and counts the alarms raised in the last hour. Read-only.
+$client = Get-IAlarmClient
+$filter = [VideoOS.Platform.Proxy.Alarm.AlarmFilter]@{
+    Conditions = @(New-AlarmCondition -Target Timestamp -Operator GreaterThan -Value (Get-Date).AddHours(-1).ToUniversalTime())
+}
+$lines = $client.GetAlarmLines(0, 1000, $filter)
+"Alarms in the last hour: $(@($lines).Count)"
+### Get-IConfigurationService | no | Use the configuration service directly to list the child folders of the management server.
+### EXPLAIN Calls the Configuration API service directly and lists the folders under the management server. Read-only.
+$svc = Get-IConfigurationService
+$svc.GetChildItems('/') | Select-Object DisplayName, ItemType, Path | Format-Table -AutoSize | Out-String -Width 200
+### Get-IServerCommandService | no | Use ServerCommandService to show which cameras the configuration contains, with their recorder.
+### EXPLAIN Downloads the full system configuration with ServerCommandService and lists each recording server with its number of cameras. Read-only.
+$svc = Get-IServerCommandService
+$config = $svc.GetConfiguration((Get-VmsToken))
+$config.Recorders | ForEach-Object {
+    [pscustomobject]@{ Recorder = $_.Name; Cameras = @($_.Cameras).Count }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-InputSetting | no | For every input, show whether it triggers on rising or falling edge.
+### EXPLAIN Reads the general settings of each input device and shows its trigger setting. Read-only.
+Get-VmsInput | ForEach-Object {
+    $s = $_ | Get-InputSetting -General
+    [pscustomobject]@{ Input = $_.Name; Enabled = $_.Enabled; RiseTrigger = $s.InputRiseTrigger }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-ItemState | no | Count cameras by state (responding, not responding, and so on).
+### EXPLAIN Gets the live state of every camera from the event server and counts how many are in each state. Read-only.
+Get-ItemState -CamerasOnly | Group-Object State | Select-Object @{ n = 'State'; e = { $_.Name } }, Count | Sort-Object Count -Descending |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-Kind | no | List every item kind the SDK knows about in the Camera category or with Camera in the name.
+### EXPLAIN Lists all item kinds known to the MIP SDK and shows the ones related to cameras. Read-only.
+Get-Kind -List | Where-Object { $_.DisplayName -like '*Camera*' -or $_.DisplayCategory -like '*Camera*' } | Format-Table -AutoSize | Out-String -Width 200
+### Get-LoginSettings | no | Show the login settings this session uses, so I can see which server and user I'm logged in as.
+### EXPLAIN Shows the MIP SDK login settings for this session: server address, user and authentication type. Read-only.
+Get-LoginSettings | Select-Object Uri, UserName, IsBasicUser, ServerProductInfo | Format-List | Out-String -Width 200
+### Get-ManagementServerConfig | no | On this machine, where is the management server installed and what version is it?
+### EXPLAIN Reads the management server's local configuration file on this computer and shows its version, install path and authentication address. Works only on the management server itself. Read-only.
+Get-ManagementServerConfig | Format-List | Out-String -Width 200
+### Get-MetadataSetting | no | Show the general settings of every metadata device on Axis hardware.
+### EXPLAIN Reads the general settings of each metadata device on hardware with Axis in its model. Read-only.
+Get-VmsHardware | Where-Object Model -like '*Axis*' | Get-VmsMetadata | ForEach-Object {
+    "== $($_.Name)"
+    $_ | Get-MetadataSetting -General | Format-List | Out-String -Width 200
+}
+### Get-MethodInfo | no | Which Configuration API methods mention 'Password'?
+### EXPLAIN Lists the Configuration API method IDs and names that mention Password. Read-only.
+Get-MethodInfo | Where-Object { $_.MethodId -like '*Password*' -or $_.DisplayName -like '*Password*' } | Format-Table -AutoSize | Out-String -Width 200
+### Get-MicrophoneSetting | no | Show the input gain of every enabled microphone.
+### EXPLAIN Reads the general settings of each enabled microphone and shows its audio input gain. Read-only.
+Get-VmsMicrophone -EnableFilter Enabled | ForEach-Object {
+    $s = $_ | Get-MicrophoneSetting -General
+    [pscustomobject]@{ Microphone = $_.Name; Gain = $s.AudioInputGain }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-MipMessageIdList | no | List the MIP message IDs for PTZ control.
+### EXPLAIN Lists every MIP message ID that relates to PTZ. Read-only.
+Get-MipMessageIdList | Where-Object { $_ -like '*PTZ*' } | Sort-Object | Out-String -Width 200
+### Get-MobileServerInfo | no | Is the Mobile Server installed on this machine, and which ports does it use?
+### EXPLAIN Reads the local Mobile Server installation details on this computer, including version and ports. Read-only.
+try { Get-MobileServerInfo | Format-List | Out-String -Width 200 } catch { "The Mobile Server is not installed on this computer: $($_.Exception.Message)" }
+### Get-OutputSetting | no | Show how long each output stays active when triggered.
+### EXPLAIN Reads the general settings of each output device and shows its trigger time. Read-only.
+Get-VmsOutput | ForEach-Object {
+    $s = $_ | Get-OutputSetting -General
+    [pscustomobject]@{ Output = $_.Name; Enabled = $_.Enabled; TriggerTimeMs = $s.OutputTriggerTime }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-OverallSecurity | no | Use Get-OverallSecurity to show what the Operators role can do with cameras.
+### EXPLAIN Get-OverallSecurity is deprecated, so this uses Get-VmsRoleOverallSecurity to show the Operators role's overall camera permissions. Read-only.
+Get-VmsRoleOverallSecurity -Role 'Operators' -SecurityNamespace Cameras | Format-List | Out-String -Width 200
+### Get-PlatformItem | no | Show the full hierarchy of the camera 'Lobby' as the SDK sees it.
+### EXPLAIN Finds the Lobby camera as a MIP SDK item and lists its parent items up to the server. Read-only.
+$item = Get-PlatformItem -SearchText 'Lobby' -Kind ([VideoOS.Platform.Kind]::Camera) -MaxResultCount 1
+if (-not $item) { throw 'No camera named Lobby found.' }
+$node = $item
+while ($node) { [pscustomobject]@{ Name = $node.Name; Kind = $node.FQID.Kind }; $node = $node.GetParent() }
+### Get-PlaybackInfo | no | For each camera, how many days of recordings are there, from the oldest to the newest?
+### EXPLAIN Reads the oldest and newest recording time for every camera and works out how many days of video each one has, shortest first. Read-only.
+Get-VmsCamera -EnableFilter Enabled | Get-PlaybackInfo -Parallel -UseLocalTime -ErrorAction SilentlyContinue | ForEach-Object {
+    [pscustomobject]@{ Camera = $_.Name; Oldest = $_.Begin; Newest = $_.End; Days = [math]::Round(($_.End - $_.Begin).TotalDays, 1) }
+} | Sort-Object Days | Format-Table -AutoSize | Out-String -Width 200
+### Get-RecorderConfig | no | On this recording server, which management server is it registered to and what version is it?
+### EXPLAIN Reads the recording server's local configuration file on this computer. Works only on a recording server. Read-only.
+Get-RecorderConfig | Format-List | Out-String -Width 200
+### Get-RecorderStatusService2 | no | Ask REC1's status service directly how many cameras are recording right now.
+### EXPLAIN Connects to REC1's status service, reads the status of all its cameras and counts how many are recording. Read-only.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$svc = $rs | Get-RecorderStatusService2
+$ids = ($rs | Get-VmsHardware | Get-VmsCamera).Id
+$status = $svc.GetCurrentDeviceStatus((Get-VmsToken), [guid[]]$ids)
+$rec = @($status.CameraDeviceStatusArray | Where-Object Recording).Count
+"REC1: $rec of $(@($ids).Count) cameras recording"
+### Get-RegisteredService | no | List every registered service and its addresses.
+### EXPLAIN Lists every registered service on the management server with its type and addresses. Read-only.
+Get-RegisteredService | Select-Object Name, ServiceType, @{ n = 'Addresses'; e = { $_.UriArray -join ', ' } } | Format-Table -AutoSize | Out-String -Width 200
+### Get-SequenceData | no | How many motion sequences did the Car Park camera have in the last 24 hours, and how long were they in total?
+### EXPLAIN Reads the motion sequences for the Car Park camera over the last day and reports how many there were and their total length. Read-only.
+$cam = Get-VmsCamera -Name 'Car Park'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Car Park'." }
+$seq = $cam | Get-SequenceData -SequenceType MotionSequence -StartTime (Get-Date).AddDays(-1).ToUniversalTime() -EndTime (Get-Date).ToUniversalTime() -CropToTimeSpan
+$total = 0; foreach ($s in $seq) { $total += ($s.EventSequence.EndDateTime - $s.EventSequence.StartDateTime).TotalMinutes }
+"Car Park: $(@($seq).Count) motion sequences, $([math]::Round($total, 1)) minutes in total"
+### Get-Snapshot | no | Show me what the Lobby camera saw every 10 minutes over the last hour.
+### EXPLAIN Saves a recorded image from the Lobby camera every 10 minutes over the past hour (7 images) and shows them with their times. Read-only.
+$cam = Get-VmsCamera -Name 'Lobby'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Lobby'." }
+$start = (Get-Date).AddHours(-1)
+$cam | Get-Snapshot -Timestamp $start -EndTime (Get-Date) -Interval 600 -Save -Path $env:XPA_OUT_DIR -UseFriendlyName -LocalTimestamp | Out-Null
+Get-ChildItem $env:XPA_OUT_DIR -Filter *.jpg | Sort-Object Name | ForEach-Object { "XPA_IMAGE|Lobby $($_.BaseName)|$($_.Name)" }
+### Get-SpeakerSetting | no | List every speaker with its output gain.
+### EXPLAIN Reads the general settings of each speaker and shows its output gain. Read-only.
+Get-VmsSpeaker | ForEach-Object {
+    $s = $_ | Get-SpeakerSetting -General
+    [pscustomobject]@{ Speaker = $_.Name; Enabled = $_.Enabled; Gain = $s.AudioOutputGain }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-Stream | no | Use Get-Stream to show which stream each camera records.
+### EXPLAIN Get-Stream is deprecated, so this uses Get-VmsCameraStream to list the recorded stream of every camera. Read-only.
+Get-VmsCamera | ForEach-Object {
+    $cam = $_
+    $cam | Get-VmsCameraStream -Recorded | Select-Object @{ n = 'Camera'; e = { $cam.Name } }, Name, LiveMode
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-StreamProperties | no | Which resolutions and frame rates can the Lobby camera's Video stream 1 use?
+### EXPLAIN Lists the configurable properties of Video stream 1 on the Lobby camera, including the allowed values for resolution and frame rate. Read-only.
+$cam = Get-VmsCamera -Name 'Lobby'
+$cam | Get-StreamProperties -StreamName 'Video stream 1' | Where-Object { $_.Key -match 'Resolution|FPS|Frame' } |
+    Select-Object DisplayName, Value, @{ n = 'Allowed'; e = { ($_.ValueTypeInfos.Value -join ', ') } } | Format-Table -AutoSize -Wrap | Out-String -Width 200
+### Get-Translations | no | Show the German names for the camera stream settings.
+### EXPLAIN Gets the German translation table and shows the entries that relate to streams. Read-only.
+$t = Get-Translations -LanguageId de-DE
+$t.GetEnumerator() | Where-Object { $_.Value -like '*Stream*' } | Select-Object -First 30 Key, Value | Format-Table -AutoSize | Out-String -Width 200
+### Get-UserDefinedEvent | no | Which user-defined events are not used by any rule?
+### EXPLAIN Lists every user-defined event and checks whether any rule mentions it, so unused events stand out. Read-only.
+$rules = Get-VmsRule | ConvertTo-Json -Depth 6 -Compress
+Get-UserDefinedEvent | ForEach-Object {
+    [pscustomobject]@{ Event = $_.Name; UsedInRule = $rules -match [regex]::Escape($_.Id) }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VideoDeviceStatistics | no | Which 10 cameras use the most storage, and how many GB each?
+### EXPLAIN Reads storage statistics for every camera from each recording server and lists the 10 using the most space. Read-only.
+$names = @{}; Get-VmsCamera | ForEach-Object { $names[$_.Id] = $_.Name }
+Get-VmsRecordingServer | Get-VideoDeviceStatistics | ForEach-Object {
+    [pscustomobject]@{ Camera = $names[$_.DeviceId]; UsedGB = [math]::Round($_.UsedSpaceInBytes / 1GB, 1) }
+} | Sort-Object UsedGB -Descending | Select-Object -First 10 | Format-Table -AutoSize | Out-String -Width 200
+### Get-VideoSource | no | Save the first recorded frame of the Lobby camera.
+### EXPLAIN Opens the Lobby camera's recordings as a JPEG video source, saves the first recorded frame and shows it. Read-only.
+$cam = Get-VmsCamera -Name 'Lobby'
+$src = $cam | Get-VideoSource -Format Jpeg
+try {
+    $frame = $src.GetBegin()
+    if (-not $frame) { 'No recordings found.'; return }
+    [IO.File]::WriteAllBytes((Join-Path $env:XPA_OUT_DIR 'first.jpg'), $frame.Data)
+    "XPA_IMAGE|Lobby, first recording at $($frame.DateTime.ToLocalTime())|first.jpg"
+} finally { $src.Close() }
+### Get-VmsAlarmDefinition | no | Which alarm definitions have no related cameras?
+### EXPLAIN Lists the alarm definitions that have no related cameras set, so operators would get no video with those alarms. Read-only.
+Get-VmsAlarmDefinition | Where-Object { [string]::IsNullOrWhiteSpace($_.RelatedCameras) } | Select-Object Name, Priority, EventType |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsArchiveStorage | no | Show every archive on every recording server with its retention in days and max size in GB.
+### EXPLAIN Lists every storage and its archives on all recording servers, with retention in days and maximum size in GB. Read-only.
+Get-VmsRecordingServer | ForEach-Object {
+    $rs = $_
+    $rs | Get-VmsStorage | ForEach-Object {
+        $st = $_
+        $st | Get-VmsArchiveStorage | Select-Object @{ n = 'Recorder'; e = { $rs.Name } }, @{ n = 'Storage'; e = { $st.Name } }, Name, DiskPath,
+            @{ n = 'Days'; e = { [math]::Round($_.RetainMinutes / 1440, 1) } }, @{ n = 'MaxGB'; e = { [math]::Round($_.MaxSize / 1024) } }
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsBasicUser | no | Which basic users are locked out or external?
+### EXPLAIN Lists basic users that are locked out, and separately the external (login provider) users. Read-only.
+Get-VmsBasicUser | Where-Object Status -ne 'Active' | Select-Object Name, Status, Description | Format-Table -AutoSize | Out-String -Width 200
+'External users:'
+Get-VmsBasicUser -External | Select-Object Name, Status | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsBasicUserClaim | no | For each external user, show the claims they logged in with.
+### EXPLAIN Lists every external user with the claim names and values from their login provider. Read-only.
+Get-VmsBasicUser -External | ForEach-Object {
+    $u = $_
+    $u | Get-VmsBasicUserClaim | Select-Object @{ n = 'User'; e = { $u.Name } }, ClaimName, ClaimValue
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsCamera | no | List disabled cameras on the first channel of each hardware, with their hardware name and address.
+### EXPLAIN Goes through every hardware and lists the camera on its first channel (channel 0) if it is disabled, with the hardware name and address. Read-only.
+Get-VmsHardware | ForEach-Object {
+    $hw = $_
+    $hw | Get-VmsCamera -Channel 0 -EnableFilter Disabled | Select-Object Name, @{ n = 'Hardware'; e = { $hw.Name } }, @{ n = 'Address'; e = { $hw.Address } }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsCameraMotion | no | List cameras where motion detection is on but keyframes-only is off, with their sensitivity.
+### EXPLAIN Reads motion detection settings for every camera and lists the ones with motion on and keyframes-only off, which uses more processor time. Read-only.
+Get-VmsCamera | Get-VmsCameraMotion | Where-Object { $_.Enabled -and -not $_.KeyframesOnly } |
+    Select-Object @{ n = 'Camera'; e = { $_.Camera.Name } }, ManualSensitivity, Threshold, ProcessTime, DetectionMethod |
+    Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsCameraReport | no | Give me a camera report for REC1 with retention info and recording stats as a CSV.
+### EXPLAIN Builds the detailed camera report for REC1 including retention and recording statistics, saves it as camera_report_rec1.csv and shows a summary. Read-only.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$report = Get-VmsCameraReport -RecordingServer $rs -IncludeRetentionInfo -IncludeRecordingStats
+$report | Export-Csv -Path (Join-Path $env:XPA_OUT_DIR 'camera_report_rec1.csv') -NoTypeInformation -Encoding UTF8
+$report | Select-Object Name, State, Address, Model | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsCameraStream | no | Which cameras record a different stream from the one used for live?
+### EXPLAIN Compares each camera's recorded stream with its default live stream and lists cameras where they differ. Read-only.
+Get-VmsCamera -EnableFilter Enabled | ForEach-Object {
+    $streams = $_ | Get-VmsCameraStream -Enabled
+    $live = ($streams | Where-Object LiveDefault).Name
+    $rec = ($streams | Where-Object Recorded).Name
+    if ($live -ne $rec) { [pscustomobject]@{ Camera = $_.Name; Live = $live; Recorded = $rec } }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsClientProfile | no | List Smart Client profiles in priority order and show which is the default.
+### EXPLAIN Lists every Smart Client profile in priority order with its description, and marks the default. Read-only.
+Get-VmsClientProfile | Sort-Object Priority | Select-Object Priority, Name, IsDefaultProfile, Description | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsClientProfileAttributes | no | Which Smart Client profiles allow auto-login?
+### EXPLAIN Reads the General settings of each Smart Client profile and shows whether auto-login is allowed. Read-only.
+Get-VmsClientProfile | ForEach-Object {
+    $g = $_ | Get-VmsClientProfileAttributes -Namespace General
+    [pscustomobject]@{ Profile = $_.Name; AutoLogin = $g.ApplicationAutoLogin.Value; Locked = $g.ApplicationAutoLogin.Locked }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsConnectionProfile | no | Which saved connection profiles are there and which servers do they point to?
+### EXPLAIN Lists every saved connection profile with its server address and user. Read-only.
+Get-VmsConnectionProfile -All | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsConnectionString | no | Which SQL server and database does the management server use?
+### EXPLAIN Reads the management server's SQL connection string from this computer's registry and shows the server and database, hiding any password. Works only on the management server. Read-only.
+$cs = Get-VmsConnectionString -Component ManagementServer
+$b = New-Object System.Data.SqlClient.SqlConnectionStringBuilder $cs
+[pscustomobject]@{ Server = $b.DataSource; Database = $b.InitialCatalog; IntegratedSecurity = $b.IntegratedSecurity } | Format-List | Out-String -Width 200

@@ -55,6 +55,12 @@ jobs:
           Import-Module .\module\XProtectAssistant.psd1 -Force
           (Get-Command -Module XProtectAssistant).Name -join ', '
           Get-XProtectAssistant -Offline | Format-List
+      - name: Check the training examples (real commands and parameters, valid PowerShell)
+        shell: pwsh
+        run: |
+          python training/examples.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./training/parse_examples.ps1
       - name: Test
         run: dotnet test XProtectAssistant.slnx -c Release --no-build --logger "console;verbosity=normal"
 

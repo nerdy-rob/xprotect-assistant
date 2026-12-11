@@ -1,0 +1,278 @@
+### Get-VmsViewGroup | no | Show every view group and subgroup with how many views each contains.
+### EXPLAIN Lists every view group, including subgroups, with the number of views directly in it. Read-only.
+Get-VmsViewGroup -Recurse | ForEach-Object {
+    [pscustomobject]@{ ViewGroup = $_.DisplayName; Views = @($_ | Get-VmsView).Count }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsViewGroupAcl | no | Which roles can see the 'Main Site' view group?
+### EXPLAIN Reads the permissions on the 'Main Site' view group for every role and lists the roles with read access. Read-only.
+$vg = Get-VmsViewGroup -Name 'Main Site'
+Get-VmsRole | ForEach-Object {
+    $acl = $vg | Get-VmsViewGroupAcl -Role $_
+    [pscustomobject]@{ Role = $_.Name; Read = $acl.SecurityAttributes['GENERIC_READ'] }
+} | Where-Object Read -eq 'True' | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsVmoClient | no | What can I do with the VMO client? Show me its type and methods.
+### EXPLAIN Gets the VMO client used for low-level configuration access and lists its type and methods, so a later script can use the real member names. Read-only.
+$client = Get-VmsVmoClient
+"Type: $($client.GetType().FullName)"
+$client | Get-Member -MemberType Method | Select-Object Name, Definition | Format-Table -AutoSize -Wrap | Out-String -Width 200
+### Get-VmsWebhook | no | List all webhooks and their destination addresses.
+### EXPLAIN Lists every webhook with its name and address, without showing any tokens. Read-only.
+Get-VmsWebhook | Select-Object Name, Address | Format-Table -AutoSize | Out-String -Width 200
+### Get-WhoIsOnline | no | Who is logged in to the VMS right now?
+### EXPLAIN Asks the system which users are currently online and lists them. Read-only.
+Get-WhoIsOnline -Timeout 10 | Format-Table -AutoSize | Out-String -Width 200
+### Import-VmsClientProfile | yes | Restore the Smart Client profiles from C:\Backups\client_profiles.json, overwriting ones with the same name.
+### EXPLAIN Imports the Smart Client profiles from C:\Backups\client_profiles.json. Profiles with the same name are overwritten (-Force). Stops if the file is missing.
+$path = 'C:\Backups\client_profiles.json'
+if (-not (Test-Path $path)) { throw "File not found: $path" }
+Import-VmsClientProfile -Path $path -Force | Select-Object Name, Priority | Format-Table -AutoSize | Out-String -Width 200
+### Import-VmsHardware | yes | Add the cameras listed in C:\Import\new_cameras.csv to REC2.
+### EXPLAIN Adds every hardware listed in C:\Import\new_cameras.csv to recording server REC2, then lists what was added. Stops if the file or server is missing.
+$path = 'C:\Import\new_cameras.csv'
+if (-not (Test-Path $path)) { throw "File not found: $path" }
+$rs = Get-VmsRecordingServer -Name 'REC2'
+if (@($rs).Count -ne 1) { throw "Expected one recording server named 'REC2'." }
+Import-VmsHardware -Path $path -RecordingServer $rs | Select-Object Name, Address, Model | Format-Table -AutoSize | Out-String -Width 200
+### Import-VmsLicense | yes | Import the activated license file C:\Licenses\activated.lic.
+### EXPLAIN Imports the activated license file C:\Licenses\activated.lic into the VMS and then shows the license overview.
+$path = 'C:\Licenses\activated.lic'
+if (-not (Test-Path $path)) { throw "File not found: $path" }
+Import-VmsLicense -Path $path | Out-Null
+Get-VmsLicenseOverview | Format-Table -AutoSize | Out-String -Width 200
+### Import-VmsLprMatchList | yes | Add the plates in C:\Import\contractors.csv to the existing match lists without removing any plates.
+### EXPLAIN Imports C:\Import\contractors.csv and appends its plates to the match lists it names, keeping existing plates (-Append).
+$path = 'C:\Import\contractors.csv'
+if (-not (Test-Path $path)) { throw "File not found: $path" }
+Import-VmsLprMatchList -Path $path -Append | Out-Null
+Get-VmsLprMatchList | ForEach-Object { [pscustomobject]@{ MatchList = $_.Name; Plates = @($_ | Get-VmsLprMatchListEntry).Count } } | Format-Table -AutoSize | Out-String -Width 200
+### Import-VmsRole | yes | Restore roles from C:\Backups\roles.json, and remove members that aren't in the backup.
+### EXPLAIN Imports the roles in C:\Backups\roles.json, overwriting roles with the same name, and removes any role members that are not in the file.
+$path = 'C:\Backups\roles.json'
+if (-not (Test-Path $path)) { throw "File not found: $path" }
+Import-VmsRole -Path $path -Force -RemoveUndefinedUsers | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Import-VmsRule | no | Preview what importing C:\Backups\rules.json would do without changing anything.
+### EXPLAIN Runs the rule import from C:\Backups\rules.json as a preview with -WhatIf, so it only reports what would be created. Nothing is changed.
+$path = 'C:\Backups\rules.json'
+if (-not (Test-Path $path)) { throw "File not found: $path" }
+Import-VmsRule -Path $path -WhatIf 4>&1 | Out-String -Width 200
+### Import-VmsViewGroup | yes | Import C:\Backups\viewgroup_Main.json as a new view group called 'Main (restored)'.
+### EXPLAIN Imports the view group from C:\Backups\viewgroup_Main.json under the new name 'Main (restored)', leaving the existing one untouched.
+$path = 'C:\Backups\viewgroup_Main.json'
+if (-not (Test-Path $path)) { throw "File not found: $path" }
+Import-VmsViewGroup -Path $path -NewName 'Main (restored)' | Select-Object DisplayName, Id | Format-Table -AutoSize | Out-String -Width 200
+### Install-StableFPS | yes | Install the StableFPS test driver with 8 cameras and 2 streams from C:\StableFPS.
+### EXPLAIN Installs the StableFPS test driver from C:\StableFPS on this recording server with 8 virtual cameras of 2 streams each. The Recording Server service restarts during the install.
+if (-not (Test-Path 'C:\StableFPS')) { throw 'C:\StableFPS not found.' }
+Install-StableFPS -Source 'C:\StableFPS' -Cameras 8 -Streams 2
+'StableFPS installed. Add it with Add-VmsHardware using the StableFPS driver.'
+### Invoke-Method | yes | Use the Configuration API to add a user-defined event called 'API Test' with Invoke-Method.
+### EXPLAIN Calls the AddUserDefinedEvent method on the user-defined events folder, fills in the name 'API Test' and runs it, then lists the event.
+$folder = Get-ConfigurationItem -Path /UserDefinedEventFolder
+$task = $folder | Invoke-Method -MethodId AddUserDefinedEvent
+($task.Properties | Where-Object Key -eq 'Name').Value = 'API Test'
+$task | Invoke-Method -MethodId AddUserDefinedEvent | Out-Null
+Get-UserDefinedEvent -Name 'API Test' | Select-Object Name, Id | Format-Table -AutoSize | Out-String -Width 200
+### Invoke-ServerConfigurator | no | Which certificate groups does the Server Configurator know about on this machine?
+### EXPLAIN Runs the Server Configurator on this computer to list the certificate groups (server, streaming media, mobile and so on). Read-only.
+Invoke-ServerConfigurator -ListCertificateGroups -PassThru | Format-Table -AutoSize | Out-String -Width 200
+### Invoke-VmsLicenseActivation | no | Activate our licenses online.
+### EXPLAIN Online activation needs your My Milestone user name and password, and I can't put credentials in a script. You can activate in Management Client (Basics > License Information > Activate License Online), or I can create an offline license request file for you to upload to My Milestone. Want the offline request file?
+### Join-VmsDeviceGroupPath | yes | Create the camera group path Sites > Melbourne > 'Level 1/2' (with a slash in the name).
+### EXPLAIN Builds a valid group path where the slash in 'Level 1/2' is escaped, creates the nested camera groups and shows the result.
+$path = 'Sites', 'Melbourne', 'Level 1/2' | Join-VmsDeviceGroupPath
+"Path: $path"
+New-VmsDeviceGroup -Type Camera -Path $path | Resolve-VmsDeviceGroupPath
+### Move-VmsHardware | yes | Move all hardware with 'Warehouse' in the name from REC1 to REC2's 'Primary' storage, keeping recordings.
+### EXPLAIN Moves every hardware on REC1 with 'Warehouse' in its name to REC2, recording to REC2's Primary storage. Recordings stay on REC1 (no data loss allowed); the move stops if that is not possible.
+$src = Get-VmsRecordingServer -Name 'REC1'
+$dst = Get-VmsRecordingServer -Name 'REC2'
+$storage = $dst | Get-VmsStorage -Name 'Primary'
+if (-not $src -or -not $dst -or -not $storage) { throw 'Need REC1, REC2 and a Primary storage on REC2.' }
+$hw = $src | Get-VmsHardware | Where-Object Name -like '*Warehouse*'
+if (-not $hw) { throw 'No Warehouse hardware on REC1.' }
+Move-VmsHardware -Hardware $hw -DestinationRecorder $dst -DestinationStorage $storage -PassThru -Confirm:$false |
+    Select-Object Name, @{ n = 'Recorder'; e = { ($_ | Get-VmsParentItem).Name } } | Format-Table -AutoSize | Out-String -Width 200
+### New-Alarm | yes | Raise a test alarm 'Panic button pressed' linked to the Reception camera.
+### EXPLAIN Creates an alarm with the message 'Panic button pressed', linked to the Reception camera, and sends it to the event server so operators see it.
+$cam = Get-VmsCamera -Name 'Reception'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Reception'." }
+$item = $cam | Get-VmsVideoOSItem -Kind Camera
+$alarm = New-Alarm -Message 'Panic button pressed' -Source $item -RelatedItems $item -Description 'Test alarm from XProtect Assistant'
+Send-Alarm -Alarm $alarm -PassThru | Select-Object @{ n = 'Message'; e = { $_.EventHeader.Message } }, @{ n = 'Time'; e = { $_.EventHeader.Timestamp } } | Format-List | Out-String -Width 200
+### New-AlarmCondition | no | Show open alarms from the Car Park camera only.
+### EXPLAIN Builds two alarm filters (source is Car Park, state is not Closed) and lists the matching alarms. Read-only.
+$c1 = New-AlarmCondition -Target SourceName -Operator Contains -Value 'Car Park'
+$c2 = New-AlarmCondition -Target StateName -Operator NotEquals -Value 'Closed'
+Get-AlarmLine -Conditions $c1, $c2 | Select-Object Timestamp, Message, StateName | Format-Table -AutoSize | Out-String -Width 200
+### New-AlarmOrder | no | List today's alarms sorted by priority, then by time.
+### EXPLAIN Lists today's alarms sorted first by priority and then by time, newest first. Read-only.
+$c = New-AlarmCondition -Target Timestamp -Operator GreaterThan -Value (Get-Date).Date.ToUniversalTime()
+$o1 = New-AlarmOrder -Target Priority -Order Ascending
+$o2 = New-AlarmOrder -Target Timestamp -Order Descending
+Get-AlarmLine -Conditions $c -SortOrders $o1, $o2 | Select-Object PriorityName, Timestamp, Message, SourceName | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsAlarmDefinition | yes | Create an alarm when any camera in the Perimeter group detects motion, with those cameras related.
+### EXPLAIN Creates an alarm definition 'Perimeter motion' triggered by Motion Started on every camera in the Perimeter group, with those cameras as related cameras.
+$group = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Perimeter'
+$cams = $group | Get-VmsDeviceGroupMember
+if (-not $cams) { throw 'No cameras in a group named Perimeter.' }
+New-VmsAlarmDefinition -Name 'Perimeter motion' -EventTypeGroup 'Device Events' -EventType 'Motion Started' -Source $cams.Path -RelatedCameras $cams.Path -Priority 'High' |
+    Select-Object Name, EventType | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsBasicUser | no | Create a basic user called contractor1 with password Summer2026!
+### EXPLAIN I can't put passwords in a script, because scripts are kept in history. Create the user in Management Client (Security > Basic Users), or I can create it with a random password that must be changed at first login, and you set the real password there. Which would you like?
+### New-VmsClientProfile | yes | Create a Smart Client profile 'Kiosk' for kiosk screens.
+### EXPLAIN Creates a new Smart Client profile named 'Kiosk' as a copy of the default profile, with a description.
+if (Get-VmsClientProfile -Name 'Kiosk' -ErrorAction SilentlyContinue) { throw "A profile named 'Kiosk' already exists." }
+New-VmsClientProfile -Name 'Kiosk' -Description 'Kiosk screens, created by XProtect Assistant' | Select-Object Name, Priority | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsDeviceGroup | yes | Make a camera group for each hardware model and put the cameras in it.
+### EXPLAIN Creates a camera group under 'Models' for each hardware model (skipping groups that exist) and adds that model's cameras to it.
+Get-VmsHardware | Group-Object Model | ForEach-Object {
+    $path = 'Models', $_.Name | Join-VmsDeviceGroupPath
+    $group = New-VmsDeviceGroup -Type Camera -Path $path
+    $cams = $_.Group | Get-VmsCamera
+    if ($cams) { $group | Add-VmsDeviceGroupMember -Device $cams }
+    [pscustomobject]@{ Group = $_.Name; Cameras = @($cams).Count }
+} | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsFailoverGroup | yes | Create a failover group called 'Site B Failover'.
+### EXPLAIN Creates an empty failover group named 'Site B Failover'. Add failover servers to it afterwards.
+if (Get-VmsFailoverGroup -Name 'Site B Failover' -ErrorAction SilentlyContinue) { throw 'That failover group already exists.' }
+New-VmsFailoverGroup -Name 'Site B Failover' -Description 'Created by XProtect Assistant' -Confirm:$false | Select-Object Name, Description | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsLoginProvider | no | Set up Entra ID as an external login provider.
+### EXPLAIN I need a few details first, and the client secret can't go in a script: 1. Authority URL? Suggest https://login.microsoftonline.com/<tenant id>/v2.0. 2. Client ID of the app registration? 3. Name? Suggest 'Entra ID'. 4. Which claim should be the user name? Suggest 'email'. Then I'll create the provider without a secret and you enter the secret in Management Client (Tools > Options > External IDP).
+### New-VmsLprMatchList | yes | Create a match list 'After Hours' that triggers the user-defined event 'Lockdown Start' when a plate matches.
+### EXPLAIN Creates the LPR match list 'After Hours' and sets it to trigger the user-defined event 'Lockdown Start' on a match.
+$ude = Get-UserDefinedEvent -Name 'Lockdown Start'
+if (-not $ude) { throw "No user-defined event named 'Lockdown Start'." }
+New-VmsLprMatchList -Name 'After Hours' -TriggerEvent $ude -Confirm:$false | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsRestrictedMedia | yes | Restrict playback of the Reception cameras from 2pm to 3pm yesterday for an investigation.
+### EXPLAIN Creates a playback restriction on every camera with 'Reception' in its name (and related devices) for 2:00-3:00 pm yesterday, so only users with the right permission can view it.
+$cams = Get-VmsCamera | Where-Object Name -like '*Reception*'
+if (-not $cams) { throw 'No Reception cameras found.' }
+$start = (Get-Date).Date.AddDays(-1).AddHours(14)
+New-VmsRestrictedMedia -DeviceId $cams.Id -StartTime $start -EndTime $start.AddHours(1) -Header 'Investigation' -Description 'Created by XProtect Assistant' |
+    Select-Object Header, StartTime, EndTime | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsRole | yes | Create a role 'Guards' that can log in with Smart Client and mobile but not the web client, using the 'Kiosk' client profile.
+### EXPLAIN Creates the role 'Guards' allowing Smart Client and mobile login but not web client login, with the Kiosk Smart Client profile.
+$profile = Get-VmsClientProfile -Name 'Kiosk'
+if (-not $profile) { throw "No client profile named 'Kiosk'." }
+New-VmsRole -Name 'Guards' -AllowSmartClientLogOn -AllowMobileClientLogOn -ClientProfile $profile -PassThru |
+    Select-Object Name, AllowSmartClientLogOn, AllowMobileClientLogOn, AllowWebClientLogOn | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsRule | yes | Copy every rule that starts with 'Lobby' and name the copies 'Reception ...', disabled.
+### EXPLAIN Creates a disabled copy of each rule whose name starts with 'Lobby', named with 'Reception' in place of 'Lobby'. Check and adjust the copies before enabling them.
+$rules = Get-VmsRule | Where-Object DisplayName -like 'Lobby*'
+if (-not $rules) { throw "No rules starting with 'Lobby'." }
+foreach ($r in $rules) { $r | New-VmsRule -Name ($r.DisplayName -replace '^Lobby', 'Reception') -Enabled $false | Out-Null }
+Get-VmsRule | Where-Object DisplayName -like 'Reception*' | Select-Object DisplayName, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsTrustedIssuer | yes | Add the identity provider of our child site at https://child-ms as a trusted issuer.
+### EXPLAIN Adds the identity provider at https://child-ms/IDP as a trusted issuer, then lists all trusted issuers.
+New-VmsTrustedIssuer -Address 'https://child-ms/IDP' | Out-Null
+Get-VmsTrustedIssuer -Refresh | Select-Object Id, Issuer, Address | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsView | yes | Create a 3x3 view called 'Perimeter' in the view group 'Security' with the Perimeter group's cameras.
+### EXPLAIN Creates a 3 by 3 view 'Perimeter' in the 'Security' view group and fills it with up to 9 cameras from the Perimeter camera group.
+$vg = Get-VmsViewGroup -Recurse | Where-Object DisplayName -eq 'Security'
+if (@($vg).Count -ne 1) { throw "Expected one view group named 'Security'." }
+$cams = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Perimeter' | Get-VmsDeviceGroupMember | Select-Object -First 9
+if (-not $cams) { throw 'No cameras in the Perimeter group.' }
+$vg | New-VmsView -Name 'Perimeter' -Cameras $cams -Columns 3 -Rows 3 | Select-Object DisplayName, ViewSize | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsViewGroup | yes | Create a view group 'Night Shift' with subgroups 'Entrances' and 'Car Parks'.
+### EXPLAIN Creates the top-level view group 'Night Shift' (or reuses it if it exists) with the subgroups 'Entrances' and 'Car Parks'.
+$parent = New-VmsViewGroup -Name 'Night Shift' -Force
+foreach ($name in 'Entrances', 'Car Parks') { $parent | New-VmsViewGroup -Name $name -Force | Out-Null }
+$parent | Get-VmsViewGroup | Select-Object DisplayName | Format-Table -AutoSize | Out-String -Width 200
+### New-VmsWebhook | yes | Create a webhook 'Teams Alerts' that posts to https://hooks.example.com/xprotect.
+### EXPLAIN Creates a webhook named 'Teams Alerts' with the address https://hooks.example.com/xprotect. Use it as a rule action to send events there.
+if (Get-VmsWebhook -Name 'Teams Alerts' -ErrorAction SilentlyContinue) { throw 'A webhook with that name already exists.' }
+New-VmsWebhook -Name 'Teams Alerts' -Address 'https://hooks.example.com/xprotect' -Confirm:$false | Select-Object Name, Address | Format-Table -AutoSize | Out-String -Width 200
+### Remove-Bookmark | yes | Delete all bookmarks with 'TEST' in the header from the last 30 days.
+### EXPLAIN Finds bookmarks from the last 30 days with 'TEST' in the header, lists them, and deletes them. This cannot be undone.
+$marks = Get-Bookmark -StartTime (Get-Date).AddDays(-30).ToUniversalTime() -EndTime (Get-Date).ToUniversalTime() -SearchText 'TEST' -PageSize 1000 | Where-Object Header -like '*TEST*'
+if (-not $marks) { 'No matching bookmarks.'; return }
+$marks | Select-Object Header, TimeBegin | Format-Table -AutoSize | Out-String -Width 200
+$marks | Remove-Bookmark
+"Deleted $(@($marks).Count) bookmarks."
+### Remove-EvidenceLock | yes | Remove the evidence locks whose header contains 'Training'.
+### EXPLAIN Finds evidence locks with 'Training' in the header, lists them and removes them. The footage they protected can then be deleted by normal retention.
+$locks = Get-EvidenceLock -SearchText 'Training' | Where-Object Header -like '*Training*'
+if (-not $locks) { 'No matching evidence locks.'; return }
+$locks | Select-Object Header, FootageFrom, FootageTo | Format-Table -AutoSize | Out-String -Width 200
+$locks | Remove-EvidenceLock -Force -Confirm:$false
+### Remove-GenericEvent | yes | Delete generic events whose names start with 'old_'.
+### EXPLAIN Lists and deletes every generic event whose name starts with 'old_'. Rules using them will stop working.
+$events = Get-GenericEvent | Where-Object Name -like 'old_*'
+if (-not $events) { "No generic events start with 'old_'."; return }
+$events | Select-Object Name, Expression | Format-Table -AutoSize | Out-String -Width 200
+$events | Remove-GenericEvent -Confirm:$false
+### Remove-RegisteredService | yes | Remove the registered service 'Access Control API'.
+### EXPLAIN Removes the registered service entry named 'Access Control API'. The service itself is not affected, only its registration.
+$svc = Get-RegisteredService -Name 'Access Control API'
+if (-not $svc) { throw "No registered service named 'Access Control API'." }
+$svc | Remove-RegisteredService
+"Remaining with that name: $(@(Get-RegisteredService -Name 'Access Control API' -ErrorAction SilentlyContinue).Count)"
+### Remove-Stream | yes | Use Remove-Stream to stop the Lobby camera's second stream from being used.
+### EXPLAIN Remove-Stream is deprecated, so this uses Set-VmsCameraStream to disable 'Video stream 2' on the Lobby camera, then shows its streams.
+$cam = Get-VmsCamera -Name 'Lobby'
+$stream = $cam | Get-VmsCameraStream -Name 'Video stream 2'
+if (-not $stream) { throw "The Lobby camera has no 'Video stream 2' in use." }
+$stream | Set-VmsCameraStream -Disabled -Confirm:$false
+Get-VmsCamera -Id $cam.Id | Get-VmsCameraStream | Select-Object Name, Enabled, LiveDefault, Recorded | Format-Table -AutoSize | Out-String -Width 200
+### Remove-UserDefinedEvent | yes | Delete the user-defined events that no rule uses.
+### EXPLAIN Finds user-defined events that no rule refers to, lists them and deletes them.
+$rules = Get-VmsRule | ConvertTo-Json -Depth 6 -Compress
+$unused = Get-UserDefinedEvent | Where-Object { $rules -notmatch [regex]::Escape($_.Id) }
+if (-not $unused) { 'Every user-defined event is used by a rule.'; return }
+$unused | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+$unused | ForEach-Object { Remove-UserDefinedEvent -Id $_.Id }
+### Remove-VmsAlarmDefinition | yes | Delete the alarm definitions whose names start with 'Test'.
+### EXPLAIN Lists and deletes every alarm definition whose name starts with 'Test'. Existing alarms are kept.
+$defs = Get-VmsAlarmDefinition | Where-Object Name -like 'Test*'
+if (-not $defs) { "No alarm definitions start with 'Test'."; return }
+$defs | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+$defs | Remove-VmsAlarmDefinition -Confirm:$false
+### Remove-VmsArchiveStorage | yes | Remove the archive 'Old NAS' from every storage on REC1.
+### EXPLAIN Removes the archive named 'Old NAS' from every storage on REC1. Archived video in it will no longer be available.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$targets = $rs | Get-VmsStorage | Where-Object { $_ | Get-VmsArchiveStorage -Name 'Old NAS' -ErrorAction SilentlyContinue }
+if (-not $targets) { "No archive named 'Old NAS' on REC1."; return }
+$targets | Remove-VmsArchiveStorage -Name 'Old NAS' -Confirm:$false
+$rs | Get-VmsStorage | Get-VmsArchiveStorage | Select-Object Name, DiskPath | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsBasicUser | yes | Delete basic users whose status is locked out by admin.
+### EXPLAIN Lists and deletes basic users that an administrator has locked out.
+$users = Get-VmsBasicUser -Status LockedOutByAdmin
+if (-not $users) { 'No locked-out basic users.'; return }
+$users | Select-Object Name, Description | Format-Table -AutoSize | Out-String -Width 200
+$users | Remove-VmsBasicUser -Confirm:$false
+### Remove-VmsClientProfile | yes | Delete the 'Kiosk' Smart Client profile.
+### EXPLAIN Deletes the Smart Client profile 'Kiosk'. Roles that use it switch to the default profile.
+$p = Get-VmsClientProfile -Name 'Kiosk'
+if (-not $p) { throw "No profile named 'Kiosk'." }
+$p | Remove-VmsClientProfile -Confirm:$false
+Get-VmsClientProfile | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsConnectionProfile | yes | Delete the saved connection profile named 'old-lab'.
+### EXPLAIN Deletes the saved connection profile 'old-lab' from this computer. This only affects saved logins in PowerShell, not the VMS.
+Remove-VmsConnectionProfile -Name 'old-lab'
+Get-VmsConnectionProfile -All | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsDeviceGroup | yes | Delete the empty camera groups.
+### EXPLAIN Finds camera groups with no cameras and no subgroups, lists them and deletes them. Cameras are never deleted.
+$empty = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object { -not ($_ | Get-VmsDeviceGroupMember) -and -not ($_ | Get-VmsDeviceGroup) }
+if (-not $empty) { 'There are no empty camera groups.'; return }
+$empty | Resolve-VmsDeviceGroupPath
+$empty | Remove-VmsDeviceGroup -Confirm:$false
+### Remove-VmsDeviceGroupMember | yes | Take all disabled cameras out of the 'Entrances' group.
+### EXPLAIN Removes the disabled cameras from the 'Entrances' camera group. The cameras themselves are not changed.
+$group = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Entrances'
+$off = $group | Get-VmsDeviceGroupMember -EnableFilter Disabled
+if (-not $off) { 'No disabled cameras in Entrances.'; return }
+$group | Remove-VmsDeviceGroupMember -Device $off -Confirm:$false
+$group | Get-VmsDeviceGroupMember | Select-Object Name, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsFailoverGroup | yes | Delete the failover group 'Site B Failover' even if it still has servers in it.
+### EXPLAIN Deletes the failover group 'Site B Failover'. Its failover servers become unassigned (-Force), and recording servers using it lose that failover group.
+$g = Get-VmsFailoverGroup -Name 'Site B Failover'
+if (-not $g) { throw "No failover group named 'Site B Failover'." }
+$g | Remove-VmsFailoverGroup -Force -Confirm:$false
+Get-VmsFailoverGroup | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Remove-VmsFailoverRecorder | yes | Take the failover server FO-03 out of 'FO Group 1'.
+### EXPLAIN Removes failover server FO-03 from 'FO Group 1'. It becomes unassigned and is not deleted.
+$g = Get-VmsFailoverGroup -Name 'FO Group 1'
+$fo = $g | Get-VmsFailoverRecorder | Where-Object Name -eq 'FO-03'
+if (-not $fo) { throw "FO-03 is not in 'FO Group 1'." }
+$g | Remove-VmsFailoverRecorder -FailoverRecorder $fo -Confirm:$false
+$g | Get-VmsFailoverRecorder | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200

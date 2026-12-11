@@ -83,4 +83,40 @@ public class TestSetTests
             foreach (var cmd in r["should_use"].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 Assert.True(Safety.FindUnknownCommands(cmd, Index).Count == 0, $"{r["id"]}: unknown command {cmd}");
     }
+
+    /// <summary>The written training examples in training/examples/*.ps1x: (header, changes, script).</summary>
+    private static IEnumerable<(string Header, bool Changes, string Script)> TrainingExamples()
+    {
+        foreach (var file in Directory.GetFiles(Path.Combine(Root, "training", "examples"), "*.ps1x").Order(StringComparer.Ordinal))
+        {
+            var text = File.ReadAllText(file).Replace("\r\n", "\n");
+            foreach (var block in System.Text.RegularExpressions.Regex.Split(text, @"(?m)^(?=### (?!EXPLAIN))").Where(b => b.Trim().Length > 0))
+            {
+                var lines = block.Split('\n');
+                var parts = lines[0][4..].Split('|', 3);
+                var script = string.Join("\n", lines.Skip(1).Where(l => !l.StartsWith("### EXPLAIN "))).Trim();
+                yield return ($"{Path.GetFileName(file)} {parts[0].Trim()}", parts[1].Trim() == "yes", script);
+            }
+        }
+    }
+
+    [Fact]
+    public void TrainingExamplesThatChangeThingsNeedApproval()
+    {
+        // An example labelled as changing something must also be caught by the app's own check; otherwise the app
+        // would run it without asking. (The reverse is allowed: the check is cautious and also asks for some reads.)
+        var missed = TrainingExamples()
+            .Where(e => e.Changes && e.Script.Length > 0 && Safety.ClassifyScript(e.Script, Index).Count == 0)
+            .Select(e => e.Header).ToList();
+        Assert.True(missed.Count == 0, "Not caught by the safety check: " + string.Join("; ", missed));
+    }
+
+    [Fact]
+    public void TrainingExamplesUseKnownCommands()
+    {
+        var bad = TrainingExamples()
+            .Select(e => (e.Header, Unknown: Safety.FindUnknownCommands(e.Script, Index)))
+            .Where(e => e.Unknown.Count > 0).Select(e => $"{e.Header}: {string.Join(", ", e.Unknown)}").ToList();
+        Assert.True(bad.Count == 0, string.Join("; ", bad));
+    }
 }

@@ -1,0 +1,307 @@
+### Set-VmsCameraMotion | yes | Turn on motion detection with keyframes only and automatic hardware acceleration for every camera in the Car Parks group that has it off.
+### EXPLAIN For each camera in the Car Parks group with motion detection off, turns it on with keyframes only and automatic hardware acceleration, then reads the settings back.
+$cams = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Car Parks' | Get-VmsDeviceGroupMember
+if (-not $cams) { throw 'No cameras in the Car Parks group.' }
+$off = $cams | Get-VmsCameraMotion | Where-Object { -not $_.Enabled } | ForEach-Object { $_.Camera }
+if (-not $off) { 'Motion detection is already on for every Car Parks camera.'; return }
+$off | Set-VmsCameraMotion -Enabled $true -KeyframesOnly $true -HardwareAccelerationMode Automatic -Confirm:$false
+$off | ForEach-Object { Get-VmsCamera -Id $_.Id } | Get-VmsCameraMotion | Select-Object @{ n = 'Camera'; e = { $_.Camera.Name } }, Enabled, KeyframesOnly, HardwareAccelerationMode |
+    Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsCameraStream | yes | On every camera with two streams, record Video stream 1 and use Video stream 2 for live, only when needed.
+### EXPLAIN For each camera that has 'Video stream 2', makes stream 1 the recorded stream and stream 2 the live default with live mode 'when needed', then shows the streams.
+Get-VmsCamera -EnableFilter Enabled | ForEach-Object {
+    $cam = $_
+    $s2 = $cam | Get-VmsCameraStream -Name 'Video stream 2'
+    if (-not $s2) { return }
+    $cam | Get-VmsCameraStream -Name 'Video stream 1' | Set-VmsCameraStream -Recorded -Confirm:$false
+    $s2 | Set-VmsCameraStream -LiveDefault -LiveMode WhenNeeded -Confirm:$false
+    Get-VmsCamera -Id $cam.Id | Get-VmsCameraStream -Enabled | Select-Object @{ n = 'Camera'; e = { $cam.Name } }, Name, LiveDefault, LiveMode, Recorded
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsClientProfile | yes | Move the 'Night Shift' Smart Client profile to the top priority.
+### EXPLAIN Sets the 'Night Shift' profile's priority to 1 so it wins over other profiles, then lists profiles in priority order.
+$p = Get-VmsClientProfile -Name 'Night Shift'
+if (-not $p) { throw "No profile named 'Night Shift'." }
+$p | Set-VmsClientProfile -Priority 1 -Confirm:$false
+Get-VmsClientProfile | Sort-Object Priority | Select-Object Priority, Name | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsClientProfileAttributes | yes | Turn off auto-login in the 'Kiosk' Smart Client profile and lock the setting.
+### EXPLAIN Sets ApplicationAutoLogin to Unavailable and locks it in the 'Kiosk' profile, so users can't change it, then shows the saved value.
+$p = Get-VmsClientProfile -Name 'Kiosk'
+$g = $p | Get-VmsClientProfileAttributes -Namespace General
+$g.ApplicationAutoLogin.Value = 'Unavailable'
+$g.ApplicationAutoLogin.Locked = $true
+$p | Set-VmsClientProfileAttributes -Attributes $g -Namespace General -Confirm:$false
+(Get-VmsClientProfile -Name 'Kiosk' | Get-VmsClientProfileAttributes -Namespace General).ApplicationAutoLogin | Format-List | Out-String -Width 200
+### Set-VmsConnectionString | no | Point the management server at the new SQL server sql02.
+### EXPLAIN This changes which SQL Server the management server uses, which stops XProtect if the database isn't already on sql02. I need to confirm: 1. Has the Surveillance database been moved to sql02? 2. Database name? Suggest 'Surveillance'. 3. Use Windows authentication? Suggest yes. After you confirm, I'll update the connection string on this management server and restart nothing; you restart the Management Server service.
+### Set-VmsDevice | yes | Put the text 'Spare' in the description of every disabled input and output.
+### EXPLAIN Sets the description 'Spare' on every disabled input and output device, then lists them.
+$devs = @(Get-VmsInput -EnableFilter Disabled) + @(Get-VmsOutput -EnableFilter Disabled)
+if (-not $devs) { 'No disabled inputs or outputs.'; return }
+$devs | Set-VmsDevice -Description 'Spare' -Confirm:$false
+@(Get-VmsInput -EnableFilter Disabled) + @(Get-VmsOutput -EnableFilter Disabled) | Select-Object Name, Description | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsDeviceEvent | yes | Enable the hardware motion event on every camera that offers it.
+### EXPLAIN Finds device events with 'Motion' in the name that are not in use and enables them on each camera, then lists them.
+Get-VmsCamera | ForEach-Object {
+    $cam = $_
+    $cam | Get-VmsDeviceEvent -Name '*Motion*' | Where-Object { -not $_.Used } | ForEach-Object {
+        $_ | Set-VmsDeviceEvent -Used $true -Enabled $true -PassThru -Confirm:$false | Select-Object @{ n = 'Camera'; e = { $cam.Name } }, DisplayName, Used, Enabled
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsDeviceGeneralSetting | yes | Set every camera on the same model as Lobby to the Lobby camera's brightness and saturation.
+### EXPLAIN Reads Brightness and Saturation from the Lobby camera and applies them to every other camera of the same hardware model, showing the saved values.
+$lobby = Get-VmsCamera -Name 'Lobby'
+$src = $lobby | Get-VmsDeviceGeneralSetting
+$model = ($lobby | Get-VmsParentItem).Model
+Get-VmsHardware | Where-Object Model -eq $model | Get-VmsCamera | Where-Object Id -ne $lobby.Id | ForEach-Object {
+    $_ | Set-VmsDeviceGeneralSetting -Settings @{ Brightness = $src.Brightness; Saturation = $src.Saturation } -Confirm:$false
+    $s = Get-VmsCamera -Id $_.Id | Get-VmsDeviceGeneralSetting
+    [pscustomobject]@{ Camera = $_.Name; Brightness = $s.Brightness; Saturation = $s.Saturation }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsDeviceGroup | yes | Rename the camera group 'Camera Models' to 'Cameras by Model' and give it a description.
+### EXPLAIN Renames the camera group 'Camera Models' to 'Cameras by Model' and sets a description, then shows it.
+$g = Get-VmsDeviceGroup -Type Camera -Name 'Camera Models'
+if (-not $g) { throw "No camera group named 'Camera Models'." }
+$g | Set-VmsDeviceGroup -Name 'Cameras by Model' -Description 'One subgroup per hardware model' -PassThru -Confirm:$false | Select-Object Name, Description | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsDeviceStorage | yes | Move recording for the Car Parks cameras to the 'Longterm' storage on their recording server.
+### EXPLAIN For each camera in the Car Parks group, switches new recordings to the 'Longterm' storage on its own recording server. Existing recordings stay where they are.
+$cams = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Car Parks' | Get-VmsDeviceGroupMember
+if (-not $cams) { throw 'No cameras in the Car Parks group.' }
+$cams | Set-VmsDeviceStorage -Destination 'Longterm' -PassThru -Confirm:$false | Select-Object Name, RecordingStorage | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsDeviceStreamSetting | yes | Set Video stream 2 to 640x360 at 10 fps on every camera in the Corridors group.
+### EXPLAIN Sets the resolution of 'Video stream 2' to 640x360 and frame rate to 10 on each camera in the Corridors group, then reads the values back. Cameras that don't support these values report an error and are skipped.
+$cams = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Corridors' | Get-VmsDeviceGroupMember
+foreach ($cam in $cams) {
+    try {
+        $cam | Set-VmsDeviceStreamSetting -StreamName 'Video stream 2' -Settings @{ Resolution = '640x360'; FPS = 10 } -Confirm:$false -ErrorAction Stop
+        $s = Get-VmsCamera -Id $cam.Id | Get-VmsDeviceStreamSetting -StreamName 'Video stream 2'
+        [pscustomobject]@{ Camera = $cam.Name; Resolution = $s.Resolution; FPS = $s.FPS }
+    } catch { [pscustomobject]@{ Camera = $cam.Name; Resolution = 'error'; FPS = $_.Exception.Message } }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsFailoverGroup | yes | Rename failover group 'FO Group 1' to 'Melbourne Failover'.
+### EXPLAIN Renames the failover group 'FO Group 1' to 'Melbourne Failover'.
+$g = Get-VmsFailoverGroup -Name 'FO Group 1'
+if (-not $g) { throw "No failover group named 'FO Group 1'." }
+$g | Set-VmsFailoverGroup -Name 'Melbourne Failover' -PassThru -Confirm:$false | Select-Object Name, Description | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsFailoverRecorder | yes | Enable every failover recorder and set its database path to D:\MediaDatabase.
+### EXPLAIN Enables every failover recording server and sets its database path to D:\MediaDatabase, then lists them.
+$fos = Get-VmsFailoverRecorder -Recurse
+if (-not $fos) { 'There are no failover recorders.'; return }
+$fos | Set-VmsFailoverRecorder -Enabled $true -DatabasePath 'D:\MediaDatabase' -PassThru -Confirm:$false | Select-Object Name, Enabled, DatabasePath | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsHardware | yes | Rename each hardware to '<model> (<IP address>)'.
+### EXPLAIN Renames every hardware to its model followed by its IP address in brackets, and lists the old and new names.
+Get-VmsHardware | ForEach-Object {
+    $new = '{0} ({1})' -f $_.Model, ([uri]$_.Address).Host
+    $old = $_.Name
+    if ($old -ne $new) {
+        $_ | Set-VmsHardware -Name $new -Confirm:$false
+        [pscustomobject]@{ Old = $old; New = (Get-VmsHardware -Id $_.Id).Name }
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsHardwareDriver | no | Switch the hardware 'Gate Cam' to the ONVIF driver.
+### EXPLAIN I need to confirm before changing a driver, because devices that the new driver doesn't have can be deleted with their recordings. 1. Which ONVIF driver number? I can list the drivers on the recording server. 2. Is it OK to delete disabled devices that don't exist on the new driver? Suggest no.
+### Set-VmsInput | yes | Disable every input that isn't used by any rule.
+### EXPLAIN Disables the enabled inputs that no rule refers to, then lists them.
+$rules = Get-VmsRule | ConvertTo-Json -Depth 6 -Compress
+$unused = Get-VmsInput -EnableFilter Enabled | Where-Object { $rules -notmatch [regex]::Escape($_.Id) }
+if (-not $unused) { 'Every enabled input is used by a rule.'; return }
+$unused | Set-VmsInput -Enabled $false -Confirm:$false
+$unused | ForEach-Object { Get-VmsInput -Id $_.Id } | Select-Object Name, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsLicense | yes | Change our software license code using the file C:\Licenses\new_slc.lic.
+### EXPLAIN Replaces the system's software license code with the one in C:\Licenses\new_slc.lic, then shows the license info. You need to activate the new license afterwards.
+$path = 'C:\Licenses\new_slc.lic'
+if (-not (Test-Path $path)) { throw "File not found: $path" }
+Set-VmsLicense -Path $path | Out-Null
+Get-VmsLicenseInfo | Format-List | Out-String -Width 200
+### Set-VmsLoginProvider | yes | Disable the external login provider temporarily.
+### EXPLAIN Disables the external login provider, so users can't log in through it until it is enabled again. Its settings are kept.
+$lp = Get-VmsLoginProvider | Select-Object -First 1
+if (-not $lp) { throw 'No external login provider is configured.' }
+$lp | Set-VmsLoginProvider -Enabled $false -PassThru -Confirm:$false | Select-Object Name, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsLoginProviderClaim | yes | Rename the display name of the 'vms_role' claim to 'Role'.
+### EXPLAIN Changes the display name of the registered claim 'vms_role' to 'Role'. The claim name itself is unchanged.
+$lp = Get-VmsLoginProvider | Select-Object -First 1
+Get-VmsLoginProviderClaim -LoginProvider $lp -Name 'vms_role' | Set-VmsLoginProviderClaim -DisplayName 'Role' -PassThru -Confirm:$false |
+    Select-Object Name, DisplayName | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsLprMatchList | yes | Rename the match list 'Tenants' to 'Residents'.
+### EXPLAIN Renames the LPR match list 'Tenants' to 'Residents'. Its plates are kept.
+$l = Get-VmsLprMatchList -Name 'Tenants'
+if (-not $l) { throw "No match list named 'Tenants'." }
+$l | Set-VmsLprMatchList -NewName 'Residents' -PassThru -Confirm:$false | Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsMetadata | yes | Turn on recording for every enabled metadata device that isn't recording.
+### EXPLAIN Turns on recording for each enabled metadata device that currently has recording off, then shows them.
+$m = Get-VmsMetadata -EnableFilter Enabled | Where-Object { -not $_.RecordingEnabled }
+if (-not $m) { 'Every enabled metadata device already records.'; return }
+$m | Set-VmsMetadata -RecordingEnabled $true -Confirm:$false
+$m | ForEach-Object { Get-VmsMetadata -Id $_.Id } | Select-Object Name, RecordingEnabled | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsMicrophone | yes | Disable all microphones on the 'Lobby' hardware for privacy.
+### EXPLAIN Disables every microphone on the hardware named 'Lobby', so no audio is streamed or recorded from it.
+$hw = Get-VmsHardware -Name 'Lobby'
+$mics = $hw | Get-VmsMicrophone -EnableFilter Enabled
+if (-not $mics) { 'No enabled microphones on Lobby.'; return }
+$mics | Set-VmsMicrophone -Enabled $false -Confirm:$false
+$hw | Get-VmsMicrophone | Select-Object Name, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsModuleConfig | no | Turn off MilestonePSTools telemetry.
+### EXPLAIN Turns off the module's telemetry on this computer. This changes PowerShell module settings only, not the VMS.
+Set-VmsModuleConfig -EnableTelemetry $false
+Get-VmsModuleConfig | ConvertTo-Json -Depth 4
+### Set-VmsOutput | yes | Rename every output on 'Door Controller' to '<hardware name> - Relay <n>'.
+### EXPLAIN Renames each output on the hardware 'Door Controller' to 'Door Controller - Relay 1', 'Relay 2' and so on, in channel order.
+$hw = Get-VmsHardware -Name 'Door Controller'
+$n = 0
+$hw | Get-VmsOutput | Sort-Object Channel | ForEach-Object {
+    $n++
+    $_ | Set-VmsOutput -Name "$($hw.Name) - Relay $n" -Confirm:$false
+}
+$hw | Get-VmsOutput | Select-Object Name, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsRecordingServer | yes | Make REC1 shut down recording if its storage fails, and assign it to the failover group 'Melbourne Failover'.
+### EXPLAIN Turns on 'shut down on storage failure' for REC1 and sets 'Melbourne Failover' as its primary failover group.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$fg = Get-VmsFailoverGroup -Name 'Melbourne Failover'
+if (-not $rs -or -not $fg) { throw 'Need REC1 and the Melbourne Failover group.' }
+$rs | Set-VmsRecordingServer -ShutdownOnStorageFailure $true -PrimaryFailoverGroup $fg -PassThru -Confirm:$false | Select-Object Name, ShutdownOnStorageFailure | Format-List | Out-String -Width 200
+### Set-VmsRestrictedMedia | yes | Extend the 'Investigation' playback restriction to end at midnight tonight and add the Lobby camera.
+### EXPLAIN Changes the end time of the 'Investigation' restriction to midnight tonight and adds the Lobby camera to it.
+$r = Get-VmsRestrictedMedia | Where-Object Header -eq 'Investigation' | Select-Object -First 1
+$cam = Get-VmsCamera -Name 'Lobby'
+if (-not $r -or -not $cam) { throw 'Need the Investigation restriction and the Lobby camera.' }
+$r | Set-VmsRestrictedMedia -EndTime (Get-Date).Date.AddDays(1) -IncludeDeviceId $cam.Id -PassThru | Select-Object Header, StartTime, EndTime | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsRole | yes | Require dual authorization for the Guards role and stop it from using the web client.
+### EXPLAIN Turns on dual authorization for the Guards role and turns off web client login, then shows the role.
+Set-VmsRole -Role 'Guards' -DualAuthorizationRequired -AllowWebClientLogOn:$false -PassThru -Confirm:$false |
+    Select-Object Name, DualAuthorizationRequired, AllowWebClientLogOn | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsRoleOverallSecurity | yes | Copy the camera permissions from Operators to Guards.
+### EXPLAIN Reads the overall camera permissions of the Operators role and applies the same permissions to the Guards role.
+$p = Get-VmsRoleOverallSecurity -Role 'Operators' -SecurityNamespace Cameras
+Set-VmsRoleOverallSecurity -Role 'Guards' -SecurityNamespace Cameras -Permissions $p -Confirm:$false
+Get-VmsRoleOverallSecurity -Role 'Guards' -SecurityNamespace Cameras | Format-List | Out-String -Width 200
+### Set-VmsRule | yes | Disable every rule with 'Test' in its name.
+### EXPLAIN Disables each enabled rule with 'Test' in its name and lists them.
+$rules = Get-VmsRule | Where-Object { $_.DisplayName -like '*Test*' -and $_.Enabled }
+if (-not $rules) { "No enabled rules with 'Test' in the name."; return }
+$rules | Set-VmsRule -Enabled $false -Confirm:$false
+Get-VmsRule | Where-Object DisplayName -like '*Test*' | Select-Object DisplayName, Enabled | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsSiteInfo | yes | Add a second administrator contact, ops@lab.local, without removing the existing one.
+### EXPLAIN Appends ops@lab.local as an administrator email in the site information, keeping existing contacts.
+Set-VmsSiteInfo -Property 'admin.Email' -Value 'ops@lab.local' -Append -Confirm:$false
+Get-VmsSiteInfo | Where-Object { $_.DisplayName -like 'admin*' } | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsSpeaker | yes | Rename every speaker to '<camera name> speaker'.
+### EXPLAIN Renames each speaker after the first camera on the same hardware, followed by ' speaker'.
+Get-VmsHardware | ForEach-Object {
+    $cam = $_ | Get-VmsCamera | Select-Object -First 1
+    $_ | Get-VmsSpeaker | ForEach-Object {
+        $_ | Set-VmsSpeaker -Name "$($cam.Name) speaker" -Confirm:$false
+        (Get-VmsSpeaker -Id $_.Id) | Select-Object Name
+    }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsView | yes | Give the 'Perimeter' view the keyboard shortcut 5 and a description.
+### EXPLAIN Sets keyboard shortcut 5 and a description on the 'Perimeter' view.
+$v = Get-VmsView -Name 'Perimeter'
+if (@($v).Count -ne 1) { throw "Expected one view named 'Perimeter'." }
+$v | Set-VmsView -Shortcut 5 -Description 'Perimeter cameras' -PassThru -Confirm:$false | Select-Object DisplayName, Shortcut, Description | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsViewGroup | yes | Rename the view group 'Night Shift' to 'Overnight'.
+### EXPLAIN Renames the view group 'Night Shift' to 'Overnight'.
+$vg = Get-VmsViewGroup -Name 'Night Shift'
+if (-not $vg) { throw "No view group named 'Night Shift'." }
+$vg | Set-VmsViewGroup -Name 'Overnight' -PassThru -Confirm:$false | Select-Object DisplayName | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsViewGroupAcl | yes | Let the Guards role see the 'Overnight' view group.
+### EXPLAIN Gives the Guards role read permission on the 'Overnight' view group.
+$vg = Get-VmsViewGroup -Name 'Overnight'
+$acl = $vg | Get-VmsViewGroupAcl -RoleName 'Guards'
+$acl.SecurityAttributes['GENERIC_READ'] = 'True'
+$acl | Set-VmsViewGroupAcl -Confirm:$false
+($vg | Get-VmsViewGroupAcl -RoleName 'Guards').SecurityAttributes | Format-Table -AutoSize | Out-String -Width 200
+### Set-VmsWebhook | yes | Change the address of the 'Teams Alerts' webhook to https://hooks.example.com/v2/xprotect.
+### EXPLAIN Updates the address of the webhook 'Teams Alerts' to https://hooks.example.com/v2/xprotect.
+Get-VmsWebhook -Name 'Teams Alerts' | Set-VmsWebhook -Address 'https://hooks.example.com/v2/xprotect' -PassThru -Confirm:$false | Select-Object Name, Address | Format-Table -AutoSize | Out-String -Width 200
+### Set-XProtectCertificate | yes | Use the certificate for mobile.lab.local from the machine store for the Mobile Server.
+### EXPLAIN Finds the certificate for mobile.lab.local in this computer's certificate store and sets it as the Mobile Server's certificate, removing the old one. The Mobile Server restarts.
+$cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -like '*mobile.lab.local*' -and $_.NotAfter -gt (Get-Date) } | Sort-Object NotAfter -Descending | Select-Object -First 1
+if (-not $cert) { throw 'No valid certificate for mobile.lab.local in LocalMachine\My.' }
+Set-XProtectCertificate -VmsComponent MobileServer -Thumbprint $cert.Thumbprint -RemoveOldCert -Force -Confirm:$false
+"Mobile Server now uses $($cert.Subject), valid until $($cert.NotAfter)."
+### Split-VmsConfigItemPath | no | For each camera, show the ID part of its configuration path and its parent hardware ID.
+### EXPLAIN Splits each camera's configuration path to show its ID, and splits its parent path to show the hardware ID. Read-only.
+Get-VmsCamera | Select-Object -First 20 | ForEach-Object {
+    [pscustomobject]@{ Camera = $_.Name; Id = Split-VmsConfigItemPath -Path $_.Path -Id; HardwareId = Split-VmsConfigItemPath -Path $_.ParentItemPath -Id }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Split-VmsDeviceGroupPath | no | Show the levels of each camera group path, one level per column.
+### EXPLAIN Splits each camera group's path into its levels and shows them. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    $parts = Split-VmsDeviceGroupPath -Path ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix)
+    [pscustomobject]@{ Depth = @($parts).Count; Levels = $parts -join ' > ' }
+} | Sort-Object Levels | Format-Table -AutoSize | Out-String -Width 200
+### Start-Export | no | Export the Lobby camera from 2pm to 2:15pm today as an MKV file I can download.
+### EXPLAIN Exports 2:00-2:15 pm today from the Lobby camera in MKV format into the results folder and offers it as a zip download. Reading video doesn't change the system.
+$cam = Get-VmsCamera -Name 'Lobby'
+$start = (Get-Date).Date.AddHours(14)
+$dir = Join-Path $env:XPA_OUT_DIR 'export'
+Start-Export -CameraIds $cam.Id -StartTime $start -EndTime $start.AddMinutes(15) -Format MKV -Path $dir -Name 'Lobby_1400' -Force | Out-Null
+Compress-Archive -Path "$dir\*" -DestinationPath (Join-Path $env:XPA_OUT_DIR 'Lobby_1400.zip') -Force
+Get-ChildItem $dir -Recurse -File | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } } | Format-Table -AutoSize | Out-String -Width 200
+### Start-VmsHardwareScan | no | Scan 10.1.1.0/24 from REC1 for Axis cameras and list what's found, without adding anything.
+### EXPLAIN Scans the 10.1.1.0/24 network from REC1 using the Axis driver family with default credentials and lists what responded. Nothing is added.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$rs | Start-VmsHardwareScan -Cidr '10.1.1.0/24' -DriverFamily Axis -UseDefaultCredentials | Where-Object HardwareScanValidated |
+    Select-Object HardwareAddress, HardwareDriverPath, MacAddress | Format-Table -AutoSize | Out-String -Width 200
+### Start-VmsRestrictedLiveMode | yes | Restrict live video on the Lobby cameras starting now.
+### EXPLAIN Starts a live restriction on every camera with 'Lobby' in its name, starting now, so only users with permission to view restricted media can see live video.
+$cams = Get-VmsCamera | Where-Object Name -like '*Lobby*'
+if (-not $cams) { throw 'No Lobby cameras.' }
+Start-VmsRestrictedLiveMode -DeviceId $cams.Id -StartTime (Get-Date) | Format-Table -AutoSize | Out-String -Width 200
+### Stop-VmsRestrictedLiveMode | yes | End the live restriction on the Lobby cameras and keep it as a playback restriction called 'Lobby incident'.
+### EXPLAIN Stops the current live restrictions on the Lobby cameras now and converts them to a playback restriction with the header 'Lobby incident'.
+$ids = (Get-VmsCamera | Where-Object Name -like '*Lobby*').Id
+$live = Get-VmsRestrictedMedia -Live | Where-Object { $ids -contains $_.DeviceId }
+if (-not $live) { 'No live restrictions on the Lobby cameras.'; return }
+$live | Stop-VmsRestrictedLiveMode -Header 'Lobby incident' -EndTime (Get-Date) | Select-Object Header, StartTime, EndTime | Format-Table -AutoSize | Out-String -Width 200
+### Test-Playback | no | Which cameras have no recordings in the last 24 hours?
+### EXPLAIN Checks each enabled camera for any recording in the last 24 hours and lists those with none. Read-only.
+Get-VmsCamera -EnableFilter Enabled | Where-Object { -not ($_ | Test-Playback -Timestamp (Get-Date).AddDays(-1) -Mode Forward) } |
+    Select-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Test-VmsConnection | no | Am I still connected? If not, reconnect.
+### EXPLAIN Checks the connection and reconnects with the saved profile if needed. Read-only.
+if (-not (Test-VmsConnection)) { Connect-Vms -AcceptEula | Out-Null }
+"Connected: $(Test-VmsConnection) to $((Get-VmsManagementServer).Name)"
+### Test-VmsLicensedFeature | no | Which of Smart Map, Smart Wall, evidence lock and dual authorization are licensed?
+### EXPLAIN Tests whether each of these features is licensed and shows yes or no. Read-only.
+'SmartMap', 'SmartWall', 'EvidenceLock', 'DualAuthorization' | ForEach-Object {
+    [pscustomobject]@{ Feature = $_; Licensed = Test-VmsLicensedFeature -Name $_ }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Trace-Events | no | Watch configuration changes for 60 seconds and show what changed.
+### EXPLAIN Listens to the event server for up to 60 seconds, including configuration changes, and shows up to 20 events. Read-only.
+Trace-Events -IncludeConfigurationChanged -MaxEvents 20 -Timeout (New-TimeSpan -Seconds 60) | Select-Object -First 20 | Format-Table -AutoSize | Out-String -Width 200
+### Update-AlarmLine | yes | Close every alarm older than 7 days that's still new, with a note.
+### EXPLAIN Finds alarms older than 7 days that are still in state New, and closes each one with the note 'Auto-closed: older than 7 days'.
+$c1 = New-AlarmCondition -Target StateName -Operator Equals -Value 'New'
+$c2 = New-AlarmCondition -Target Timestamp -Operator LessThan -Value (Get-Date).AddDays(-7).ToUniversalTime()
+$old = Get-AlarmLine -Conditions $c1, $c2
+if (-not $old) { 'No old new alarms.'; return }
+$old | Update-AlarmLine -State 11 -Text 'Auto-closed: older than 7 days'
+"Closed $(@($old).Count) alarms."
+### Update-Bookmark | yes | Add 'Reviewed' to the description of every bookmark from yesterday.
+### EXPLAIN Adds ' - Reviewed' to the description of every bookmark from yesterday and saves each one.
+$from = (Get-Date).Date.AddDays(-1).ToUniversalTime()
+$marks = Get-Bookmark -StartTime $from -EndTime $from.AddDays(1) -PageSize 1000
+foreach ($b in $marks) { $b.Description = "$($b.Description) - Reviewed"; $b | Update-Bookmark }
+"Updated $(@($marks).Count) bookmarks."
+### Update-EvidenceLock | yes | Extend the evidence lock 'Case 1001' by 6 months.
+### EXPLAIN Adds 6 months to the expiry of the evidence lock 'Case 1001' and shows the new expiry date.
+$lock = Get-EvidenceLock -SearchText 'Case 1001' | Select-Object -First 1
+if (-not $lock) { throw "No evidence lock matching 'Case 1001'." }
+$lock.RetentionOption.RetentionOptionType = 'UserDefined'
+$lock.RetentionExpire = $lock.RetentionExpire.AddMonths(6)
+$lock | Update-EvidenceLock
+Get-EvidenceLock -SearchText 'Case 1001' | Select-Object Header, ExpireDate | Format-Table -AutoSize | Out-String -Width 200
+### Update-RegisteredService | yes | Add a second address https://acs2.lab.local/api to the 'Access Control API' registered service.
+### EXPLAIN Adds https://acs2.lab.local/api to the addresses of the registered service 'Access Control API' and saves it.
+$svc = Get-RegisteredService -Name 'Access Control API'
+if (-not $svc) { throw "No registered service named 'Access Control API'." }
+$svc.UriArray.Add('https://acs2.lab.local/api') | Out-Null
+$svc | Update-RegisteredService
+(Get-RegisteredService -Name 'Access Control API').UriArray
+### Wait-VmsTask | no | Run an express hardware scan on REC1 and wait for it to finish, then list what it found.
+### EXPLAIN Starts an express scan on REC1, waits for it to complete, then lists the devices found. Nothing is added.
+$rs = Get-VmsRecordingServer -Name 'REC1'
+$task = $rs | Start-VmsHardwareScan -Express -PassThru
+$result = Wait-VmsTask -Path $task.Path -Title 'Express scan on REC1' -Cleanup
+$result.Properties | Where-Object Key -match 'Hardware|Address' | Select-Object Key, Value | Format-Table -AutoSize | Out-String -Width 200
