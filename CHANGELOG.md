@@ -1,5 +1,12 @@
 # Changelog
 
+## Module 2.0.0.2 (PowerShell Gallery only; the app is still 2.0.0)
+
+- The `XProtectAssistant` module loads in Windows PowerShell 5.1 (2.0.0 only worked in PowerShell 7).
+- Installing from an administrator PowerShell window starts the app without administrator rights.
+- Module-only fixes use a fourth version number and are published to the PowerShell Gallery without a new
+  GitHub release; the next app release brings both back to the same number.
+
 ## 2.0.0
 
 Rebuilt on .NET 10 so it installs in one step, following feedback from a Milestone developer. See
