@@ -99,7 +99,7 @@ jobs:
             cat notes.md
             echo
             echo "### Install"
-            echo "Download **$(cd dist && ls *.msi)** and run it. See [docs/DOTNET.md](https://github.com/$GITHUB_REPOSITORY/blob/v$V/docs/DOTNET.md)."
+            echo "Download **$(cd dist && ls *.msi)** and run it, or in PowerShell: \`Install-Module XProtectAssistant\` then \`Install-XProtectAssistant\`. See the [README](https://github.com/$GITHUB_REPOSITORY/blob/v$V/README.md#install)."
             echo
             echo "SHA-256: \`$(cut -d' ' -f1 dist/SHA256SUMS.txt)\`"
           } > body.md
