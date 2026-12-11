@@ -34,8 +34,8 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: Build
@@ -48,23 +48,23 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Runtime version
         id: genai
         run: echo "version=$(grep -oP 'OnnxRuntimeGenAI\.DirectML" Version="\K[^"]+' src/XProtectAssistant/XProtectAssistant.csproj)" >> "$GITHUB_OUTPUT"
       - id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: model
           key: ${{ env.MODEL_CACHE_KEY }}-genai-${{ steps.genai.outputs.version }}
       - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - if: steps.cache.outputs.cache-hit != 'true'
         name: Convert the model
         run: tools/build_model.sh model
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: model
           path: model
@@ -75,8 +75,8 @@ jobs:
     needs: [test, model]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: Version
@@ -96,7 +96,7 @@ jobs:
           Write-Host "Version $v ($label)"
       - name: Publish the app
         run: dotnet publish src/XProtectAssistant/XProtectAssistant.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.version.outputs.version }} -p:InformationalVersion=${{ steps.version.outputs.label }} -p:FileVersion=${{ steps.version.outputs.file }} -o publish
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: model
           path: publish/model
@@ -112,7 +112,7 @@ jobs:
       - name: Installer size
         shell: pwsh
         run: Get-ChildItem installer-out -Filter *.msi | ForEach-Object { "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installer
           path: installer-out/*.msi
