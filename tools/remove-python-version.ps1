@@ -3,7 +3,7 @@
     Finds and removes the old Python version of XProtect Assistant (version 1).
 
 .DESCRIPTION
-    Version 1 was a folder with app.py, start.bat and install.ps1. Its installer added Python 3.13, Ollama with a
+    Version 1 was a folder with main.py, start.bat and install.ps1. Its installer added Python 3.13, Ollama with a
     local model, a desktop shortcut, an OLLAMA_CONTEXT_LENGTH setting and, from schedule_report, scheduled tasks.
     Without -remove this only lists what it finds. With -remove it:
       - stops the app's Python processes and Ollama
@@ -34,7 +34,7 @@ function Item([string]$t) { Write-Host "   $t" }
 $verb = if ($Remove) { 'Removing' } else { 'Found' }
 
 # ------------------------------------------------------------------ app folders
-# A version 1 folder has app.py and start.bat side by side. Look in every profile's usual places and C:\.
+# A version 1 folder has main.py and start.bat side by side. Look in every profile's usual places and C:\.
 $roots = @('C:\') + @(Get-ChildItem 'C:\Users' -Directory -ErrorAction SilentlyContinue | ForEach-Object {
     $u = $_.FullName
     foreach ($s in 'Desktop', 'Downloads', 'Documents', 'OneDrive\Desktop', 'OneDrive\Documents', '') { Join-Path $u $s }
@@ -43,7 +43,7 @@ $apps = @()
 foreach ($r in $roots) {
     foreach ($d in @(Get-Item $r) + @(Get-ChildItem $r -Directory -ErrorAction SilentlyContinue)) {
         foreach ($c in @($d) + @(Get-ChildItem $d.FullName -Directory -ErrorAction SilentlyContinue)) {
-            if ((Test-Path (Join-Path $c.FullName 'app.py')) -and (Test-Path (Join-Path $c.FullName 'start.bat'))) { $apps += $c.FullName }
+            if ((Test-Path (Join-Path $c.FullName 'main.py')) -and (Test-Path (Join-Path $c.FullName 'start.bat'))) { $apps += $c.FullName }
         }
     }
 }
@@ -117,9 +117,12 @@ if ([Environment]::GetEnvironmentVariable('OLLAMA_CONTEXT_LENGTH', 'User')) {
 }
 
 # ------------------------------------------------------------------ Python
-Head 'Python 3.13'
-$py = @(Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match '^Python 3\.13\.\d+ \(64-bit\)$' -and $_.BundleCachePath })
-if (-not $py) { Item '(not installed)' }
+Head 'Python'
+$uninstallKeys += 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+$allPy = @(Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match '^Python 3\.\d+\.\d+ \(64-bit\)$' })
+$py = @($allPy | Where-Object { $_.DisplayName -match '^Python 3\.13\.' -and $_.BundleCachePath })
+if (-not $allPy) { Item '(no Python installed)' }
+foreach ($p in $allPy | Where-Object { $_.DisplayName -notmatch '^Python 3\.13\.' }) { Item "Keeping $($p.DisplayName): the old installer only added 3.13" }
 foreach ($p in $py) {
     if (-not $installedPython) { Item "Keeping $($p.DisplayName): the old installer's log doesn't show it installed it"; continue }
     Item "$verb $($p.DisplayName) (installed by the old setup)"
