@@ -27,7 +27,7 @@ def main():
     ap.add_argument("--out", default=None, help="write every reply and its checks to this JSONL file")
     args = ap.parse_args()
     tok = AutoTokenizer.from_pretrained(args.model)
-    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.float16, device_map="auto")
+    model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.float16, device_map="auto")
     rows = [json.loads(l) for l in open(args.data, encoding="utf-8") if l.strip()]
     totals = {"json": 0, "real_commands": 0, "uses_command": 0, "approval": 0}
     out = open(args.out, "w", encoding="utf-8") if args.out else None

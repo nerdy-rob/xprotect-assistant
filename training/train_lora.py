@@ -62,7 +62,7 @@ def main():
     tok = AutoTokenizer.from_pretrained(args.base)
     # Real bfloat16 needs an Ampere or newer GPU; older ones (T4) only emulate it, slowly, so use float16 there.
     bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8
-    model = AutoModelForCausalLM.from_pretrained(args.base, torch_dtype=torch.bfloat16 if bf16 else torch.float16, device_map="auto")
+    model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.bfloat16 if bf16 else torch.float16, device_map="auto")
     model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
     model = get_peft_model(model, LoraConfig(
@@ -80,6 +80,8 @@ def main():
     evals = Examples(read(args.eval), tok, args.max_len)
     print(f"{len(train)} training examples, {len(evals)} evaluation examples")
 
+    # About 5% of the optimizer steps warm the learning rate up (warmup_ratio is gone from newer transformers).
+    warmup = max(1, int(0.05 * math.ceil(len(train) / 8) * args.epochs))
     trainer = Trainer(
         model=model,
         train_dataset=train,
@@ -88,7 +90,7 @@ def main():
         args=TrainingArguments(
             output_dir="checkpoints", num_train_epochs=args.epochs, learning_rate=args.lr,
             per_device_train_batch_size=1, gradient_accumulation_steps=8, per_device_eval_batch_size=1,
-            lr_scheduler_type="cosine", warmup_ratio=0.05, logging_steps=10, eval_strategy="epoch",
+            lr_scheduler_type="cosine", warmup_steps=warmup, logging_steps=10, eval_strategy="epoch",
             save_strategy="no", bf16=bf16, fp16=not bf16, report_to=[], remove_unused_columns=False),
     )
     trainer.train()
