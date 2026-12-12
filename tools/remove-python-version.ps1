@@ -41,13 +41,18 @@ $roots = @('C:\') + @(Get-ChildItem 'C:\Users' -Directory -ErrorAction SilentlyC
 }) | Where-Object { Test-Path $_ }
 $apps = @()
 foreach ($r in $roots) {
-    foreach ($d in @(Get-Item $r) + @(Get-ChildItem $r -Directory -ErrorAction SilentlyContinue)) {
+    foreach ($d in @(Get-Item $r -Force) + @(Get-ChildItem $r -Directory -ErrorAction SilentlyContinue)) {
         foreach ($c in @($d) + @(Get-ChildItem $d.FullName -Directory -ErrorAction SilentlyContinue)) {
             if ((Test-Path (Join-Path $c.FullName 'main.py')) -and (Test-Path (Join-Path $c.FullName 'start.bat'))) { $apps += $c.FullName }
         }
     }
 }
-$apps = @($apps | Sort-Object -Unique)
+# A zip extracted with Explorer leaves the app one folder down (xprotect-assistant-main\xprotect-assistant-main):
+# take the outer folder too when the app folder is all it holds.
+$apps = @($apps | ForEach-Object {
+    $parent = Split-Path $_
+    if ((Split-Path $parent -Leaf) -like 'xprotect-assistant*' -and @(Get-ChildItem $parent -Force).Count -eq 1) { $parent } else { $_ }
+} | Sort-Object -Unique)
 $zips = @($roots | ForEach-Object { Get-ChildItem $_ -Filter 'xprotect-assistant*.zip' -File -ErrorAction SilentlyContinue } | ForEach-Object FullName | Sort-Object -Unique)
 # Python 3.13 counts as ours only if an old install.log shows the installer downloading it.
 $installedPython = $false
