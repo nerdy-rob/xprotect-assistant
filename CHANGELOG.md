@@ -1,10 +1,17 @@
 # Changelog
 
-## 2.0.2 (in progress)
+## 2.0.2
 
 - **Motion detection report**: whether motion detection is on for each camera, with sensitivity, threshold and
   keyframe settings, a chart and a CSV. Questions such as "do all of my cameras have motion enabled?" open it
   instead of asking the AI model.
+- **Removing version 1**: `tools/remove-python-version.ps1` finds what the old Python version installed (app
+  folders, zip files, desktop shortcut, scheduled report tasks, Ollama and its models, Python 3.13) and lists it;
+  run it with `-remove` to remove it all. MilestonePSTools is kept.
+- **Training the built-in model** (for developers): `training/` holds a worked example for each of the 291
+  MilestonePSTools commands, checked by the build, plus scripts to fine-tune and score the model on a GPU. The
+  new `--prompts` option writes the exact prompt the built-in model gets, for training data. See
+  [training/README.md](training/README.md).
 
 ## 2.0.1
 
