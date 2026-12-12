@@ -15,7 +15,8 @@ $rows = foreach ($c in $cams) {
         Camera          = $c.Name
         CameraEnabled   = [bool]$c.Enabled
         MotionDetection = $state
-        Sensitivity     = Pick $m @('ManualSensitivityEnabled', 'ManualSensitivity', 'Sensitivity')
+        # ManualSensitivityEnabled is a true/false switch: show the manual value when it is on, otherwise Automatic.
+        Sensitivity     = if (-not $m) { $null } elseif ($m.ManualSensitivityEnabled) { Pick $m @('ManualSensitivity', 'Sensitivity') } else { 'Automatic' }
         Threshold       = Pick $m @('Threshold')
         KeyframesOnly   = Pick $m @('KeyframesOnly')
         Acceleration    = Pick $m @('HardwareAccelerationMode')
