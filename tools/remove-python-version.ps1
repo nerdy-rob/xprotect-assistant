@@ -19,9 +19,10 @@
         curl.exe --location --output r.ps1 raw.githubusercontent.com/nerdy-rob/xprotect-assistant/main/tools/remove-python-version.ps1
         powershell -executionpolicy bypass -file r.ps1
         powershell -executionpolicy bypass -file r.ps1 -remove
+    Add -python to remove Python 3.13 when the app folder (with its install.log) is already gone.
 #>
 [CmdletBinding()]
-param([switch]$Remove)
+param([switch]$Remove, [switch]$Python)   # -python: remove Python 3.13 even when no old install.log is left
 
 $ErrorActionPreference = 'Continue'
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -47,6 +48,12 @@ foreach ($r in $roots) {
         }
     }
 }
+# Python 3.13 counts as ours only if an old install.log shows the installer downloading it.
+$installedPython = [bool]$Python
+foreach ($a in $apps) {
+    $log = Join-Path $a 'install.log'
+    if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'python-3\.13.*amd64\.exe' -Quiet)) { $installedPython = $true }
+}
 # A zip extracted with Explorer leaves the app one folder down (xprotect-assistant-main\xprotect-assistant-main):
 # take the outer folder too when the app folder is all it holds.
 $apps = @($apps | ForEach-Object {
@@ -54,12 +61,6 @@ $apps = @($apps | ForEach-Object {
     if ((Split-Path $parent -Leaf) -like 'xprotect-assistant*' -and @(Get-ChildItem $parent -Force).Count -eq 1) { $parent } else { $_ }
 } | Sort-Object -Unique)
 $zips = @($roots | ForEach-Object { Get-ChildItem $_ -Filter 'xprotect-assistant*.zip' -File -ErrorAction SilentlyContinue } | ForEach-Object FullName | Sort-Object -Unique)
-# Python 3.13 counts as ours only if an old install.log shows the installer downloading it.
-$installedPython = $false
-foreach ($a in $apps) {
-    $log = Join-Path $a 'install.log'
-    if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'python-3\.13.*amd64\.exe' -Quiet)) { $installedPython = $true }
-}
 
 Head 'Version 1 app folders'
 if (-not $apps) { Item '(none)' } else { $apps | ForEach-Object { Item $_ } }
@@ -129,7 +130,7 @@ $py = @($allPy | Where-Object { $_.DisplayName -match '^Python 3\.13\.' -and $_.
 if (-not $allPy) { Item '(no Python installed)' }
 foreach ($p in $allPy | Where-Object { $_.DisplayName -notmatch '^Python 3\.13\.' }) { Item "Keeping $($p.DisplayName): the old installer only added 3.13" }
 foreach ($p in $py) {
-    if (-not $installedPython) { Item "Keeping $($p.DisplayName): the old installer's log doesn't show it installed it"; continue }
+    if (-not $installedPython) { Item "Keeping $($p.DisplayName): the old installer's log doesn't show it installed it (add -python to remove it)"; continue }
     Item "$verb $($p.DisplayName) (installed by the old setup)"
     if ($Remove) {
         $exe = Get-ChildItem $p.BundleCachePath -Filter 'python-*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
