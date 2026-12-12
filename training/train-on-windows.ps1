@@ -32,6 +32,8 @@ Start-Transcript -Path (Join-Path $Folder 'train.log') -Append | Out-Null
 $env:HF_HOME = Join-Path $Folder 'hf'
 $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
+# Newer transformers fetch optional "hub kernels" that need Triton, which doesn't run on Windows: turn them off.
+$env:USE_HUB_KERNELS = '0'
 
 function Step([string]$t) { Write-Host ''; Write-Host "==> $(Get-Date -Format 'HH:mm:ss') $t" -ForegroundColor Cyan }
 function Done([string]$name) { Test-Path (Join-Path $Folder "done-$name") }
@@ -71,6 +73,7 @@ try {
                       'onnxruntime-genai==0.14.1', 'onnxruntime', 'onnx', 'onnx_ir')
         Mark 'packages'
     }
+    Run $venvPy @('-m', 'pip', 'uninstall', '--quiet', '--yes', 'kernels')
     Run $venvPy @('-c', "import torch; ok = torch.cuda.is_available(); print('PyTorch', torch.__version__, 'CUDA', ok, torch.cuda.get_device_name(0) if ok else ''); raise SystemExit(0 if ok else 1)")
 
     $repo = Join-Path $Folder 'repo'
