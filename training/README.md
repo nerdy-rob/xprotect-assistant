@@ -15,6 +15,7 @@ live lookups, and the approval step and safety checks stay.
 | `train_lora.py` | Trains a LoRA adapter on a GPU and merges it into a full model. |
 | `score.py` | Asks a model the held-out questions with the app's prompt and scores the replies. |
 | `train_colab.ipynb` | The whole run in Google Colab on a free T4 GPU: score, train, score again, upload. |
+| `train-on-windows.ps1` | The whole run on a Windows machine with an NVIDIA GPU (such as the lab's Tesla T4), with a private copy of Python; ends with the trained model converted for the app. |
 
 The build checks the examples on every push (`examples.py`, `parse_examples.ps1`, and tests that every example
 labelled as a change is also caught by the app's safety check).

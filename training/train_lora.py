@@ -60,7 +60,8 @@ def main():
     args = ap.parse_args()
 
     tok = AutoTokenizer.from_pretrained(args.base)
-    bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    # Real bfloat16 needs an Ampere or newer GPU; older ones (T4) only emulate it, slowly, so use float16 there.
+    bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8
     model = AutoModelForCausalLM.from_pretrained(args.base, torch_dtype=torch.bfloat16 if bf16 else torch.float16, device_map="auto")
     model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
