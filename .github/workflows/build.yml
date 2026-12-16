@@ -27,8 +27,12 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  MODEL_ID: Qwen/Qwen3-1.7B
-  MODEL_CACHE_KEY: qwen3-1.7b-int4-dml-v1
+  # The built-in model: Qwen3-1.7B fine-tuned on the training/ examples (see training/README.md).
+  # Change MODEL_CACHE_KEY whenever the model changes, or the build reuses the old converted copy.
+  MODEL_ID: nerdy-rob/xprotect-assistant-qwen3-1.7b
+  MODEL_BASE: Qwen/Qwen3-1.7B
+  MODEL_NAME: Qwen3-1.7B int4, fine-tuned for XProtect Assistant
+  MODEL_CACHE_KEY: xpa-qwen3-1.7b-ft1-int4-dml-v1
 
 jobs:
   test:

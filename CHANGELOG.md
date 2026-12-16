@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.3 (in progress)
+
+- **Fine-tuned built-in model**: Qwen3-1.7B trained on a worked example for every MilestonePSTools command plus
+  the official examples ([model card](https://huggingface.co/nerdy-rob/xprotect-assistant-qwen3-1.7b)). On
+  questions it hadn't seen, valid replies went from 31% to 97%, scripts using only real commands and parameters
+  from 24% to 55%, and the right approval flag from 21% to 90%. It no longer calls a change "read-only".
+- **Motion report**: the Sensitivity column shows the manual sensitivity, or Automatic (it showed True/False).
+
 ## 2.0.2
 
 - **Motion detection report**: whether motion detection is on for each camera, with sensitivity, threshold and

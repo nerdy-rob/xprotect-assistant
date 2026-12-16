@@ -51,8 +51,10 @@ The PC still needs Windows PowerShell 5.1 (part of Windows) and the
 
 ## The built-in AI model
 
-The installer includes a small model (Qwen3-1.7B, int4, about 1 GB) that runs inside the app through
-[ONNX Runtime GenAI](https://github.com/microsoft/onnxruntime-genai):
+The installer includes a small model that runs inside the app through
+[ONNX Runtime GenAI](https://github.com/microsoft/onnxruntime-genai): Qwen3-1.7B, fine-tuned on a worked example for
+every MilestonePSTools command ([nerdy-rob/xprotect-assistant-qwen3-1.7b](https://huggingface.co/nerdy-rob/xprotect-assistant-qwen3-1.7b),
+see [training/](training/README.md)), int4, about 1 GB:
 
 - On a PC with a DirectX 12 graphics card it runs on the card (DirectML).
 - Otherwise it runs on the processor. On a typical desktop processor a question takes about one to
@@ -310,5 +312,5 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Free to use, change and share; it comes with no warranty, so test in a lab
-before using it on a production system. The built-in model, Qwen3-1.7B, is licensed under Apache 2.0
+before using it on a production system. The built-in model, a fine-tuned Qwen3-1.7B, is licensed under Apache 2.0
 (`model\LICENSE.txt` in the install folder).
