@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = json.loads((ROOT / "data" / "commands_docs.json").read_text(encoding="utf-8"))
 INDEX = json.loads((ROOT / "data" / "commands_index.json").read_text(encoding="utf-8"))["commands"]
 ALIASES = {a.lower(): c["name"] for c in INDEX for a in c.get("aliases", [])}
+APPROVE = "Nothing changes until you approve it."
+READ_ONLY = "Read-only."
 COMMON = {"verbose", "debug", "erroraction", "warningaction", "informationaction", "errorvariable", "warningvariable",
           "informationvariable", "outvariable", "outbuffer", "pipelinevariable", "whatif", "confirm"}
 
@@ -68,6 +70,14 @@ def check(e):
         problems.append("changes must be yes or no")
     if not e["explanation"]:
         problems.append("missing EXPLAIN line")
+    elif e["script"]:
+        # The model copies how explanations end, so the ending must match the approval flag every time.
+        if e["changes"] == "yes" and not e["explanation"].endswith(APPROVE):
+            problems.append(f"a change's explanation must end with '{APPROVE}'")
+        if e["changes"] == "yes" and "read-only" in e["explanation"].lower():
+            problems.append("a change's explanation must not say read-only")
+        if e["changes"] == "no" and not e["explanation"].endswith(READ_ONLY):
+            problems.append(f"a read-only script's explanation must end with '{READ_ONLY}'")
     code = strip_strings(e["script"])
     functions = {f.lower() for f in re.findall(r"function\s+([\w-]+)", code, re.I)}
     for m in re.finditer(r"(?<![\w$.-])([A-Za-z]+-[A-Za-z]+)\b", code):

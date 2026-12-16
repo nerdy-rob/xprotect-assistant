@@ -16,18 +16,21 @@
     The file name is lower case so it can be fetched and run on a lab machine whose console can't type capitals:
         curl.exe --location --output t.ps1 raw.githubusercontent.com/nerdy-rob/xprotect-assistant/main/training/train-on-windows.ps1
         powershell -executionpolicy bypass -file t.ps1
+    Add -retrain to train again after the examples change.
 #>
 [CmdletBinding()]
 param(
     [string]$Folder = 'C:\xpa-training',
     [string]$Branch = 'main',
     [switch]$SkipBaseScore,
+    [switch]$Retrain,   # train, score and convert again (keeps Python, packages and the before score)
     [double]$Epochs = 3
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
+if ($Retrain) { Remove-Item (Join-Path $Folder 'done-train'), (Join-Path $Folder 'done-score-tuned'), (Join-Path $Folder 'done-convert') -ErrorAction SilentlyContinue }
 Start-Transcript -Path (Join-Path $Folder 'train.log') -Append | Out-Null
 $env:HF_HOME = Join-Path $Folder 'hf'
 $env:PYTHONUTF8 = '1'

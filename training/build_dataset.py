@@ -21,6 +21,11 @@ READ_VERBS = ("Get-", "Find-", "Test-", "Export-", "Resolve-", "Split-", "Join-"
 
 def answer(explanation, script, changes):
     code = f"{PREAMBLE}\n{script}" if script else ""
+    if script:
+        # Same endings as the written examples (examples.py checks those), so the ending always matches the flag.
+        ending = ex.APPROVE if changes else ex.READ_ONLY
+        if not explanation.endswith(ending):
+            explanation = f"{explanation.rstrip()} {ending}"
     return {"explanation": explanation, "powershell_code": code, "requires_approval": bool(script) and changes}
 
 def written():
