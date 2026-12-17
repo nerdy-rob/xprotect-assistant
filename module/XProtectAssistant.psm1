@@ -54,6 +54,35 @@ function Get-Release([string]$Version) {
     }
 }
 
+function Get-WindowsPowerShell {
+    # The app runs its scripts in Windows PowerShell 5.1, which has its own module folders (PowerShell 7's
+    # "AllUsers" folder is a different one), so MilestonePSTools is checked and installed there.
+    Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+}
+
+function Test-MilestonePSTools {
+    $ps = Get-WindowsPowerShell
+    & $ps -NoProfile -NonInteractive -Command 'if (Get-Module -ListAvailable MilestonePSTools) { exit 0 } else { exit 1 }'
+    $LASTEXITCODE -eq 0
+}
+
+function Install-MilestonePSTools {
+    # Installs MilestonePSTools for all users of Windows PowerShell 5.1 from the PowerShell Gallery (asks for
+    # administrator permission if this window doesn't have it).
+    $ps = Get-WindowsPowerShell
+    $cmd = '[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; ' +
+           'Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope AllUsers | Out-Null; ' +
+           'Install-Module MilestonePSTools -Scope AllUsers -Force -AllowClobber -ErrorAction Stop'
+    Write-Host 'Installing MilestonePSTools (every XProtect command runs through it; a minute or two)...'
+    $p = Start-Process $ps -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd -Verb RunAs -Wait -PassThru
+    if ($p.ExitCode -ne 0 -or -not (Test-MilestonePSTools)) {
+        Write-Warning ('MilestonePSTools could not be installed automatically. In an administrator PowerShell window run: ' +
+                       'Install-Module MilestonePSTools -Scope AllUsers -Force')
+        return
+    }
+    Write-Host 'MilestonePSTools is installed.'
+}
+
 function Get-XProtectAssistant {
     <#
     .SYNOPSIS
@@ -70,6 +99,7 @@ function Get-XProtectAssistant {
         Running          = [bool](Get-Process XProtectAssistant -ErrorAction SilentlyContinue)
         Latest           = $(if ($latest) { $latest.Version })
         UpdateAvailable  = [bool]($latest -and (-not $installed -or (ConvertTo-BaseVersion $installed) -lt $latest.Version))
+        MilestonePSTools = Test-MilestonePSTools
         ReleasePage      = $(if ($latest) { $latest.Url })
     }
 }
@@ -89,13 +119,15 @@ function Install-XProtectAssistant {
     C:\Program Files\XProtect Assistant for a new install.
     .PARAMETER NoStart
     Do not start the app after installing.
+    .PARAMETER SkipMilestonePSTools
+    Do not install MilestonePSTools when it is missing (the app needs it to work with XProtect).
     .EXAMPLE
     Install-XProtectAssistant
     .EXAMPLE
     Install-XProtectAssistant -InstallFolder 'D:\XProtect Assistant'
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([string]$Version, [string]$InstallFolder, [switch]$NoStart, [switch]$KeepDownload)
+    param([string]$Version, [string]$InstallFolder, [switch]$NoStart, [switch]$KeepDownload, [switch]$SkipMilestonePSTools)
     if (-not $InstallFolder) { $InstallFolder = Get-InstallFolder }   # an update stays where it is
     $rel = Get-Release $Version
     if (-not $PSCmdlet.ShouldProcess("$script:DisplayName $($rel.Version)", "Download $($rel.SizeMB) MB and install")) { return }
@@ -133,6 +165,13 @@ function Install-XProtectAssistant {
     if (-not $KeepDownload) { Remove-Item $file -Force -ErrorAction SilentlyContinue }
     if ($p.ExitCode -notin 0, 3010) { throw "The installer finished with code $($p.ExitCode); XProtect Assistant may not be installed." }
     Write-Host "XProtect Assistant $($rel.Version) is installed."
+    if (Test-MilestonePSTools) {
+        Write-Host 'MilestonePSTools is already installed.'
+    } elseif ($SkipMilestonePSTools) {
+        Write-Warning 'MilestonePSTools is not installed; the app needs it. Run: Install-Module MilestonePSTools -Scope AllUsers -Force'
+    } else {
+        Install-MilestonePSTools
+    }
     if (-not $NoStart) { Start-XProtectAssistant }
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.5 (in progress)
+
+- **MilestonePSTools set up for you**: `Install-XProtectAssistant` checks whether MilestonePSTools is installed for
+  Windows PowerShell 5.1 (the PowerShell the app uses) and installs it for all users if not;
+  `-SkipMilestonePSTools` leaves it out. `Get-XProtectAssistant` shows whether it is installed.
+- **Clearer connect error**: when MilestonePSTools is missing, the Connect screen says so and gives the install
+  command, instead of only PowerShell's "no valid module file was found" error.
+
 ## 2.0.4
 
 - **Windows Server 2019**: the app failed to start with "The procedure entry point D3D12GetInterface could not be

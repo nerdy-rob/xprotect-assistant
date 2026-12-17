@@ -49,8 +49,11 @@ the folder you chose, whether you installed with the module or the installer wiz
 `Get-XProtectAssistant` shows the installed and latest versions, and `Uninstall-XProtectAssistant` removes the
 app (your settings and schedules are kept).
 
-The PC still needs Windows PowerShell 5.1 (part of Windows) and the
+The PC also needs Windows PowerShell 5.1 (part of Windows) and the
 [MilestonePSTools](https://www.milestonepstools.com) module, because every script runs through it.
+`Install-XProtectAssistant` installs MilestonePSTools if it is missing (add `-SkipMilestonePSTools` to leave it
+out). With the MSI installer, install it yourself from an administrator PowerShell window:
+`Install-Module MilestonePSTools -Scope AllUsers -Force`.
 
 ## The built-in AI model
 

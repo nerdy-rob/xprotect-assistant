@@ -49,6 +49,10 @@ public sealed partial class Assistant
     public static string ConnectHint(string text, string mode)
     {
         var t = text.ToLowerInvariant();
+        if (t.Contains("milestonepstools") && (t.Contains("no valid module file") || t.Contains("was not loaded") || t.Contains("module could not be loaded")))
+            return "MilestonePSTools is not installed on this PC, and every XProtect command runs through it. In an " +
+                   "administrator PowerShell window run: Install-Module MilestonePSTools -Scope AllUsers -Force " +
+                   "(answer Y if asked about NuGet), then click Connect again. Details: ";
         if (t.Contains("vmo61008") || t.Contains("sufficient permissions"))
         {
             var who = mode is "windows" or "profile" ? "This Windows account" : "That account";
