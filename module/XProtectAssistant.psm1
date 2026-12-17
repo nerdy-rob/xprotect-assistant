@@ -62,8 +62,10 @@ function Get-WindowsPowerShell {
 
 function Test-MilestonePSTools {
     $ps = Get-WindowsPowerShell
-    & $ps -NoProfile -NonInteractive -Command 'if (Get-Module -ListAvailable MilestonePSTools) { exit 0 } else { exit 1 }'
-    $LASTEXITCODE -eq 0
+    # Answer as text, not an exit code, so the caller's $LASTEXITCODE is left alone.
+    $answer = & $ps -NoProfile -NonInteractive -Command 'if (Get-Module -ListAvailable MilestonePSTools) { ''yes'' } else { ''no'' }'
+    $global:LASTEXITCODE = 0
+    ($answer | Select-Object -Last 1) -eq 'yes'
 }
 
 function Install-MilestonePSTools {
