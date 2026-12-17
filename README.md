@@ -43,6 +43,9 @@ Install-Module XProtectAssistant -Scope CurrentUser
 Install-XProtectAssistant          # later: Update-XProtectAssistant
 ```
 
+To install somewhere other than `C:\Program Files`, add `-InstallFolder 'D:\XProtect Assistant'`. Updates stay in
+the folder you chose, whether you installed with the module or the installer wizard.
+
 `Get-XProtectAssistant` shows the installed and latest versions, and `Uninstall-XProtectAssistant` removes the
 app (your settings and schedules are kept).
 

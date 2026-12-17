@@ -22,7 +22,12 @@ if (-not $Reset) { $lines += "LOCAL_MODEL_PATH=$Path" }
 [IO.File]::WriteAllLines($file, [string[]]$lines, (New-Object Text.UTF8Encoding $false))
 Write-Host $(if ($Reset) { 'The app will use its installed model.' } else { "The app will use the model in $Path" })
 
-$exe = Join-Path $env:ProgramFiles 'XProtect Assistant\XProtectAssistant.exe'
+# The app can be installed on any drive: the installer records where (older installers: the Start menu shortcut).
+$appDir = (Get-ItemProperty 'HKLM:\SOFTWARE\XProtectAssistant' -Name InstallDir -ErrorAction SilentlyContinue).InstallDir
+$lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\XProtect Assistant\XProtect Assistant.lnk'
+if (-not $appDir -and (Test-Path $lnk)) { $appDir = Split-Path (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath }
+if (-not $appDir) { $appDir = Join-Path $env:ProgramFiles 'XProtect Assistant' }
+$exe = Join-Path $appDir 'XProtectAssistant.exe'
 Get-Process XProtectAssistant -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
 # Start it through Explorer so it runs without administrator rights, like the Start menu shortcut.

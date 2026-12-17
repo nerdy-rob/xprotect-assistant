@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.4 (in progress)
+
+- **Install on any drive**: the installer now records the folder you choose, and updates install into that same
+  folder instead of Program Files. The PowerShell module finds the app wherever it is (also for 2.0.x installs,
+  through the Start menu shortcut), and `Install-XProtectAssistant -InstallFolder 'D:\XProtect Assistant'`
+  installs to another drive without the wizard.
+
 ## 2.0.3
 
 - **Fine-tuned built-in model**: Qwen3-1.7B trained on a worked example for every MilestonePSTools command plus

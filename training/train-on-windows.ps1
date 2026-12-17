@@ -96,7 +96,12 @@ try {
         Run $venvPy @('training/examples.py')
         Run $venvPy @('training/build_dataset.py')
     } finally { Pop-Location }
-    $exe = Join-Path $env:ProgramFiles 'XProtect Assistant\XProtectAssistant.exe'
+    # The app can be installed on any drive: the installer records where (older installers: the Start menu shortcut).
+    $appDir = (Get-ItemProperty 'HKLM:\SOFTWARE\XProtectAssistant' -Name InstallDir -ErrorAction SilentlyContinue).InstallDir
+    $lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\XProtect Assistant\XProtect Assistant.lnk'
+    if (-not $appDir -and (Test-Path $lnk)) { $appDir = Split-Path (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath }
+    if (-not $appDir) { $appDir = Join-Path $env:ProgramFiles 'XProtect Assistant' }
+    $exe = Join-Path $appDir 'XProtectAssistant.exe'
     if (-not (Test-Path $exe)) { throw "XProtect Assistant is not installed ($exe); it is needed for the prompts." }
     Run $exe @('--prompts', (Join-Path $repo 'training\out\questions.jsonl'), (Join-Path $data 'all.jsonl'))
     Run $venvPy @('-c', "import json,sys; d=sys.argv[1]; rows=[json.loads(l) for l in open(d+'/all.jsonl',encoding='utf-8')]; [open(d+f'/{s}.jsonl','w',encoding='utf-8').writelines(json.dumps(r,ensure_ascii=False)+'\n' for r in rows if r['split']==s) for s in ('train','eval')]; print(len(rows),'examples')", $data)

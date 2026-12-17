@@ -36,7 +36,15 @@
                 Target="[INSTALLFOLDER]XProtectAssistant.exe" Arguments="--settings" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
       <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
       <RegistryValue Root="HKLM" Key="Software\XProtectAssistant" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      <!-- Where it was installed (any drive): the PowerShell module and updates read this. -->
+      <RegistryValue Root="HKLM" Key="Software\XProtectAssistant" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
     </Component>
+
+    <!-- An update installs into the folder chosen last time (read back from the registry), not into Program Files. -->
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Id="SavedInstallFolder" Root="HKLM" Key="Software\XProtectAssistant" Name="InstallDir" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
 
     <!-- Wizard: welcome, licence, folder, install, then an option to start the app. -->
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />

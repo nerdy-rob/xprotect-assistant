@@ -4,9 +4,28 @@
 $script:Repo = 'nerdy-rob/xprotect-assistant'
 $script:DisplayName = 'XProtect Assistant'
 
+function Get-InstallFolder {
+    # The folder chosen in the installer, which need not be on C:. Newer installers record it in the registry;
+    # for older ones, the uninstall entry or the Start menu shortcut shows where it went.
+    $candidates = @(
+        (Get-ItemProperty 'HKLM:\SOFTWARE\XProtectAssistant' -Name InstallDir -ErrorAction SilentlyContinue).InstallDir
+        Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            Where-Object DisplayName -eq $script:DisplayName | ForEach-Object InstallLocation
+    )
+    $lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\XProtect Assistant\XProtect Assistant.lnk'
+    if (Test-Path $lnk) {
+        $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+        if ($target) { $candidates += Split-Path $target }
+    }
+    $candidates += Join-Path $env:ProgramFiles 'XProtect Assistant'
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path (Join-Path $c 'XProtectAssistant.exe'))) { return $c.TrimEnd('\') }
+    }
+}
+
 function Get-InstalledExe {
-    $exe = Join-Path $env:ProgramFiles 'XProtect Assistant\XProtectAssistant.exe'
-    if (Test-Path $exe) { Get-Item $exe }
+    $dir = Get-InstallFolder
+    if ($dir) { Get-Item (Join-Path $dir 'XProtectAssistant.exe') }
 }
 
 function ConvertTo-BaseVersion([string]$Text) {
@@ -65,13 +84,19 @@ function Install-XProtectAssistant {
     for administrator permission. The app then starts in the tray and opens its page in your browser.
     .PARAMETER Version
     A release such as 2.0.1. Default: the latest release.
+    .PARAMETER InstallFolder
+    Where to install, for example D:\Apps\XProtect Assistant. Default: the folder it is already installed in, or
+    C:\Program Files\XProtect Assistant for a new install.
     .PARAMETER NoStart
     Do not start the app after installing.
     .EXAMPLE
     Install-XProtectAssistant
+    .EXAMPLE
+    Install-XProtectAssistant -InstallFolder 'D:\XProtect Assistant'
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([string]$Version, [switch]$NoStart, [switch]$KeepDownload)
+    param([string]$Version, [string]$InstallFolder, [switch]$NoStart, [switch]$KeepDownload)
+    if (-not $InstallFolder) { $InstallFolder = Get-InstallFolder }   # an update stays where it is
     $rel = Get-Release $Version
     if (-not $PSCmdlet.ShouldProcess("$script:DisplayName $($rel.Version)", "Download $($rel.SizeMB) MB and install")) { return }
     $file = Join-Path $env:TEMP $rel.MsiName
@@ -99,7 +124,12 @@ function Install-XProtectAssistant {
     $running = Get-Process XProtectAssistant -ErrorAction SilentlyContinue
     if ($running) { Write-Host 'Stopping XProtect Assistant...'; $running | Stop-Process -Force; Start-Sleep -Seconds 2 }
     Write-Host 'Installing (approve the Windows administrator prompt)...'
-    $p = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /passive /norestart" -Verb RunAs -Wait -PassThru
+    $msiArgs = "/i `"$file`" /passive /norestart"
+    if ($InstallFolder) {
+        $msiArgs += " INSTALLFOLDER=`"$($InstallFolder.TrimEnd('\'))\`""
+        Write-Host "Install folder: $InstallFolder"
+    }
+    $p = Start-Process msiexec.exe -ArgumentList $msiArgs -Verb RunAs -Wait -PassThru
     if (-not $KeepDownload) { Remove-Item $file -Force -ErrorAction SilentlyContinue }
     if ($p.ExitCode -notin 0, 3010) { throw "The installer finished with code $($p.ExitCode); XProtect Assistant may not be installed." }
     Write-Host "XProtect Assistant $($rel.Version) is installed."
@@ -113,7 +143,7 @@ function Update-XProtectAssistant {
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param([switch]$Force, [switch]$NoStart)
-    $info = Get-XProtectAssistant
+    $info = Get-XProtectAssistant   # the update installs into the same folder (see Install-XProtectAssistant)
     if (-not $info.Latest) { throw 'Could not check for the latest version.' }
     if (-not $Force -and $info.Installed -and -not $info.UpdateAvailable) {
         Write-Host "XProtect Assistant $($info.Installed) is up to date (latest release: $($info.Latest))."
