@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.6 (in progress)
+## 2.0.6
 
 - **Email scheduled reports**: a schedule can email each run (with report.html, output.txt and the CSV files
   attached) to up to 20 addresses, through [Brevo](https://www.brevo.com)'s web API, so no mail server is needed
