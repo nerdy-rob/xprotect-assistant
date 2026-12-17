@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.3 (in progress)
+## 2.0.3
 
 - **Fine-tuned built-in model**: Qwen3-1.7B trained on a worked example for every MilestonePSTools command plus
   the official examples ([model card](https://huggingface.co/nerdy-rob/xprotect-assistant-qwen3-1.7b)). On
