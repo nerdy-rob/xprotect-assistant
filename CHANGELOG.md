@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.4 (in progress)
+## 2.0.4
 
 - **Windows Server 2019**: the app failed to start with "The procedure entry point D3D12GetInterface could not be
   located". The graphics-card engine needs a DirectX 12 function that older Windows versions lack, so the app now
