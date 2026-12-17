@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.5 (in progress)
+## 2.0.5
 
 - **MilestonePSTools set up for you**: `Install-XProtectAssistant` checks whether MilestonePSTools is installed for
   Windows PowerShell 5.1 (the PowerShell the app uses) and installs it for all users if not;
