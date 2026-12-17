@@ -23,7 +23,28 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI.DirectML" Version="0.14.1" />
+    <!-- The processor-only engine for Windows versions without DirectX 12's D3D12GetInterface (Windows Server 2019):
+         downloaded, not referenced, and copied to cpu\ when publishing. Keep these versions in step with the
+         DirectML package above (same GenAI version; the ONNX Runtime version that GenAI version uses). -->
+    <PackageDownload Include="Microsoft.ML.OnnxRuntimeGenAI" Version="[$(CpuGenAiVersion)]" />
+    <PackageDownload Include="Microsoft.ML.OnnxRuntime" Version="[$(CpuOrtVersion)]" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <CpuGenAiVersion>0.14.1</CpuGenAiVersion>
+    <CpuOrtVersion>1.23.0</CpuOrtVersion>
+  </PropertyGroup>
+
+  <Target Name="PublishCpuEngine" AfterTargets="Publish">
+    <ItemGroup>
+      <CpuEngine Include="$(NuGetPackageRoot)microsoft.ml.onnxruntimegenai\$(CpuGenAiVersion)\runtimes\win-x64\native\*.dll" />
+      <CpuEngine Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime\$(CpuOrtVersion)\runtimes\win-x64\native\*.dll" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(NuGetPackageRoot)microsoft.ml.onnxruntimegenai\$(CpuGenAiVersion)\runtimes\win-x64\native\onnxruntime-genai.dll') Or !Exists('$(NuGetPackageRoot)microsoft.ml.onnxruntime\$(CpuOrtVersion)\runtimes\win-x64\native\onnxruntime.dll')"
+           Text="The processor-only engine files were not found in $(NuGetPackageRoot)." />
+    <Copy SourceFiles="@(CpuEngine)" DestinationFolder="$(PublishDir)cpu" />
+    <Message Importance="high" Text="Processor-only engine: @(CpuEngine->'%(Filename)%(Extension)', ', ') -> $(PublishDir)cpu" />
+  </Target>
 
   <ItemGroup>
     <Content Include="..\..\static\**\*" Link="static\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

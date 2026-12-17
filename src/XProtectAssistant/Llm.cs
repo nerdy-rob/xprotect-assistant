@@ -140,35 +140,73 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
     /// <summary>Starts loading in the background so the first question does not wait for it.</summary>
     public Task WarmUpAsync() => _loading ??= Task.Run(Load);
 
-    private void Load() => Load(s.LocalDevice switch { "cpu" => new[] { "cpu" }, "dml" => new[] { "dml" }, _ => new[] { "dml", "cpu" } });
+    private void Load()
+    {
+        PreloadEngine(s.LocalDevice == "cpu");
+        // The processor-only engine has no DirectML in it, so the graphics card is not an option with it.
+        Load(_cpuEngine ? new[] { "cpu" } : s.LocalDevice switch { "cpu" => new[] { "cpu" }, "dml" => new[] { "dml" }, _ => new[] { "dml", "cpu" } });
+    }
 
     private static bool _preloaded;
+    private static bool _cpuEngine;
+    private static IntPtr _genai;
+
+    [DllImport("kernel32.dll")] private static extern uint SetErrorMode(uint mode);
+
+    /// <summary>The graphics-card engine (DirectML) needs D3D12GetInterface from Windows' d3d12.dll, which older
+    /// Windows versions such as Windows Server 2019 do not have: the engine then cannot load at all.</summary>
+    internal static bool DirectX12Ready()
+    {
+        if (!NativeLibrary.TryLoad("d3d12.dll", out var d3d12)) return false;
+        return NativeLibrary.TryGetExport(d3d12, "D3D12GetInterface", out _);
+    }
 
     /// <summary>Loads the app's own engine files by full path before the engine needs them. Newer Windows builds
     /// carry their own older onnxruntime.dll and DirectML.dll in System32; if Windows hands the engine that copy it
     /// fails with "DLL initialization routine failed" (0x8007045A). A DLL that is already loaded wins over any other
     /// copy, so loading ours first makes Windows use it.</summary>
-    internal static void PreloadEngine()
+    /// <remarks>Two engines ship with the app: the graphics-card one (DirectML, also runs on the processor) in the
+    /// install folder, and a processor-only one in its cpu folder for Windows versions that lack DirectX 12's
+    /// D3D12GetInterface (or when LOCAL_DEVICE=cpu). Both have the same file names, so the managed wrapper is pointed
+    /// at the chosen one explicitly.</remarks>
+    internal static void PreloadEngine(bool preferCpu = false)
     {
         if (_preloaded) return;
         _preloaded = true;
-        foreach (var dll in new[] { "DirectML.dll", "onnxruntime.dll", "onnxruntime-genai.dll" })
+        // A missing DLL function must come back as an error, not as a Windows message box that blocks the app.
+        SetErrorMode(0x0001 /* SEM_FAILCRITICALERRORS */ | 0x8000 /* SEM_NOOPENFILEERRORBOX */);
+        var cpuDir = Path.Combine(AppContext.BaseDirectory, "cpu");
+        var dx12 = DirectX12Ready();
+        _cpuEngine = Directory.Exists(cpuDir) && (preferCpu || !dx12);
+        if (!dx12) Console.WriteLine("[local] this Windows version lacks DirectX 12's D3D12GetInterface: using the processor-only engine");
+        var dir = _cpuEngine ? cpuDir : AppContext.BaseDirectory;
+        var dlls = _cpuEngine ? new[] { "onnxruntime_providers_shared.dll", "onnxruntime.dll", "onnxruntime-genai.dll" }
+                              : new[] { "DirectML.dll", "onnxruntime.dll", "onnxruntime-genai.dll" };
+        foreach (var dll in dlls)
         {
-            var path = Path.Combine(AppContext.BaseDirectory, dll);
+            var path = Path.Combine(dir, dll);
             if (!File.Exists(path)) continue;
             try
             {
-                NativeLibrary.Load(path);
-                Console.WriteLine($"[local] loaded {dll} {FileVersionInfo.GetVersionInfo(path).FileVersion}");
+                var handle = NativeLibrary.Load(path);
+                if (dll == "onnxruntime-genai.dll") _genai = handle;
+                Console.WriteLine($"[local] loaded {(_cpuEngine ? "cpu\\" : "")}{dll} {FileVersionInfo.GetVersionInfo(path).FileVersion}");
             }
             catch (Exception e) { Console.WriteLine($"[local] could not preload {dll}: {e.Message}"); }
         }
+        // Send the wrapper's calls to the engine loaded above, not to a same-named file found elsewhere.
+        try
+        {
+            NativeLibrary.SetDllImportResolver(typeof(Model).Assembly, (name, _, _) =>
+                _genai != IntPtr.Zero && name.StartsWith("onnxruntime-genai", StringComparison.OrdinalIgnoreCase) ? _genai : IntPtr.Zero);
+        }
+        catch (InvalidOperationException) { /* a resolver is already set */ }
     }
 
     private void Load(string[] order)
     {
         if (_model is not null || !Configured) return;
-        PreloadEngine();
+        PreloadEngine(s.LocalDevice == "cpu");
         var sw = Stopwatch.StartNew();
         var errors = new List<string>();
         foreach (var device in order)

@@ -2,6 +2,10 @@
 
 ## 2.0.4 (in progress)
 
+- **Windows Server 2019**: the app failed to start with "The procedure entry point D3D12GetInterface could not be
+  located". The graphics-card engine needs a DirectX 12 function that older Windows versions lack, so the app now
+  also ships a processor-only engine (in `cpu\`) and uses it there. `LOCAL_DEVICE=cpu` uses it everywhere.
+  Windows no longer shows a blocking error box if an engine file can't load.
 - **Install on any drive**: the installer now records the folder you choose, and updates install into that same
   folder instead of Program Files. The PowerShell module finds the app wherever it is (also for 2.0.x installs,
   through the Start menu shortcut), and `Install-XProtectAssistant -InstallFolder 'D:\XProtect Assistant'`
