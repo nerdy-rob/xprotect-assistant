@@ -201,7 +201,8 @@ to check now. The disk figure needs WinRM access to the recording servers, like 
 2. **Options**: the report's inputs. Periods such as "last 24 hours" count back from each run.
 3. **Save to**: a folder on this PC or a network share (**Browse…** opens the Windows folder picker). Each run
    makes its own folder there, such as `Camera health check 2026-12-12 0730`, with `report.html` (charts
-   included; open it or print it to PDF), `output.txt` and the report's CSV or zip files.
+   included; open it or print it to PDF), `output.txt` and the report's CSV or zip files. Optionally, it can
+   also **email each run** to up to 20 addresses (see below).
 4. **How often**: every day, weekdays, once a week, once a month, or every 1 to 12 hours, at a set time.
 5. **Check**: review and save.
 
@@ -210,6 +211,16 @@ in `%LOCALAPPDATA%\XProtectAssistant\schedules.json` and use the saved connectio
 connected to when you made them. XProtect Assistant runs them itself while it is running in the tray, so tick
 **Start with Windows** (offered by the wizard, or in the tray menu) to keep them going after a restart; a run
 missed while the app was closed happens as soon as it starts again.
+
+#### Emailing reports
+
+Reports are emailed through [Brevo](https://www.brevo.com)'s web API, so no mail server is needed; Brevo's free
+plan sends 300 emails a day. Once, in Brevo: verify a sender address (**Senders, Domains & Dedicated IPs**) and
+create an API key (**SMTP & API**) with **Restricted** permissions and **Transactional email: Read/write**. Then in
+XProtect Assistant: **Scheduled reports… > Email settings…**, enter the sender and the key, and **Send test**.
+The key is stored encrypted for your Windows account (`%LOCALAPPDATA%\XProtectAssistant\email.json`) and is
+never shown again. Each email has a short summary and the run's files attached (up to 8 MB; anything larger stays
+in the report folder). If Brevo blocks the PC's IP address the first time, approve it from Brevo's security email.
 
 ### Downloading results
 

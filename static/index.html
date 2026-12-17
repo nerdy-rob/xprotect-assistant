@@ -384,9 +384,27 @@
     <div class="conn-error" id="schListError" hidden></div>
     <div class="dlg-actions">
       <button type="button" class="discard" id="schClose">Close</button>
+      <button type="button" class="discard" id="schEmailBtn" title="Send scheduled reports by email through Brevo">Email settings…</button>
       <button type="button" class="send" id="schNew">New schedule</button>
     </div>
   </div>
+  <form id="schEmail" class="rep-form" hidden autocomplete="off">
+    <h2>Email settings</h2>
+    <p class="hint">Scheduled reports can be emailed through <a href="https://www.brevo.com" target="_blank" rel="noopener">Brevo</a> (free for up to 300 emails a day; no mail server needed). In Brevo: verify a sender address under <b>Senders, Domains &amp; Dedicated IPs</b>, then create an API key under <b>SMTP &amp; API</b> with Restricted permissions: <b>Transactional email: Read/write</b>. The key is stored encrypted for your Windows account and never shown again.</p>
+    <label class="field">Sender address (verified in Brevo)<input type="email" id="emSender" placeholder="reports@example.com" spellcheck="false"></label>
+    <label class="field">Sender name<input type="text" id="emName" placeholder="XProtect Assistant"></label>
+    <label class="field"><span id="emKeyLabel">Brevo API key</span><input type="password" id="emKey" placeholder="xkeysib-…" spellcheck="false" autocomplete="new-password"></label>
+    <div class="folder-row">
+      <label class="field">Send a test email to<input type="email" id="emTestTo" placeholder="you@example.com" spellcheck="false"></label>
+      <button type="button" id="emTest">Send test</button>
+    </div>
+    <p class="hint" id="emStatus"></p>
+    <div class="conn-error" id="emError" hidden></div>
+    <div class="dlg-actions">
+      <button type="button" class="discard" id="emBack">Back</button>
+      <button type="submit" class="send" id="emSave">Save</button>
+    </div>
+  </form>
   <form id="schWizard" class="rep-form" hidden autocomplete="off">
     <h2 id="schWizTitle">New scheduled report</h2>
     <div class="sch-steps" id="schSteps"></div>
@@ -1207,6 +1225,51 @@ const schWizard = document.getElementById('schWizard');
 let SCH = { default_folder: '', start_with_windows: false };
 document.getElementById('schClose').onclick = () => schDlg.close();
 document.getElementById('schNew').onclick = () => startWizard();
+
+// ---- Email settings (Brevo). The key is write-only: the page never gets it back.
+const schEmail = document.getElementById('schEmail');
+let EMAIL = { configured: false, key_set: false, sender: '', sender_name: '' };
+let emReturn = null;   // where Back goes: the list, or the wizard step that asked for email
+async function loadEmail() { try { EMAIL = await api('GET', '/api/email'); } catch (e) { } return EMAIL; }
+async function openEmail(back) {
+  emReturn = back || null;
+  await loadEmail();
+  document.getElementById('emSender').value = EMAIL.sender || '';
+  document.getElementById('emName').value = EMAIL.sender_name || '';
+  const key = document.getElementById('emKey'); key.value = '';
+  key.placeholder = EMAIL.key_set ? 'Saved (leave blank to keep it)' : 'xkeysib-…';
+  document.getElementById('emStatus').textContent = EMAIL.configured ? 'Email is set up.' : 'Email is not set up yet.';
+  document.getElementById('emError').hidden = true;
+  schList.hidden = true; schWizard.hidden = true; schEmail.hidden = false;
+}
+function closeEmail() {
+  schEmail.hidden = true;
+  if (emReturn === 'wizard') { schWizard.hidden = false; showStep(); } else { schList.hidden = false; refreshSchedules(); }
+}
+async function saveEmail() {
+  const err = document.getElementById('emError'); err.hidden = true;
+  await api('POST', '/api/email', { sender: document.getElementById('emSender').value.trim(),
+    sender_name: document.getElementById('emName').value.trim(), api_key: document.getElementById('emKey').value.trim() });
+  document.getElementById('emKey').value = '';
+  return loadEmail();
+}
+document.getElementById('schEmailBtn').onclick = () => openEmail();
+document.getElementById('emBack').onclick = closeEmail;
+schEmail.onsubmit = async ev => {
+  ev.preventDefault();
+  const err = document.getElementById('emError');
+  try { await saveEmail(); closeEmail(); } catch (e) { err.textContent = String(e.message || e); err.hidden = false; }
+};
+document.getElementById('emTest').onclick = async () => {
+  const b = document.getElementById('emTest'), err = document.getElementById('emError'), st = document.getElementById('emStatus');
+  err.hidden = true; b.disabled = true; b.textContent = 'Sending…';
+  try {
+    await saveEmail();
+    const r = await api('POST', '/api/email/test', { to: document.getElementById('emTestTo').value.trim() });
+    st.textContent = `Test email sent to ${r.to}. Check the inbox (and the spam folder the first time).`;
+  } catch (e) { err.textContent = String(e.message || e); err.hidden = false; }
+  b.disabled = false; b.textContent = 'Send test';
+};
 document.getElementById('repToSch').onclick = ev => { ev.preventDefault(); repDlg.close(); openSchedules(); };
 
 async function api(method, url, body) {
@@ -1227,7 +1290,7 @@ function when(ts) {
 
 async function openSchedules() {
   if (!connected) { openConn(); return; }
-  schWizard.hidden = true; schList.hidden = false;
+  schWizard.hidden = true; schEmail.hidden = true; schList.hidden = false;
   if (!schDlg.open) schDlg.showModal();
   await refreshSchedules();
 }
@@ -1249,7 +1312,7 @@ async function refreshSchedules() {
     head.append(document.createTextNode(' · ' + s.when + (s.enabled ? '' : ' (paused)')));
     row.append(head);
     if (s.shown.length) row.append(el('div', 'sch-meta', s.shown.join(' · ')));
-    row.append(el('div', 'sch-meta', `${s.server} · saves to ${s.folder}`));
+    row.append(el('div', 'sch-meta', `${s.server} · saves to ${s.folder}` + (s.email_to && s.email_to.length ? ` · emails ${s.email_to.join(', ')}` : '')));
     const status = s.running ? 'Running now…'
       : (s.enabled && s.next_run ? `Next run ${when(s.next_run)}` : 'Paused');
     row.append(el('div', 'sch-meta', status));
@@ -1287,7 +1350,8 @@ const WIZ_STEPS = ['Report', 'Options', 'Save to', 'How often', 'Check'];
 let WIZ = null;
 
 function startWizard() {
-  WIZ = { step: 0, rep: null, values: {}, shown: [], folder: SCH.default_folder || '',
+  loadEmail();
+  WIZ = { step: 0, rep: null, values: {}, shown: [], folder: SCH.default_folder || '', email: '',
           freq: { kind: 'weekdays', time: '07:30', day: 1, every: 4 }, startup: !SCH.start_with_windows };
   schList.hidden = true; schWizard.hidden = false;
   showStep();
@@ -1350,11 +1414,27 @@ function showStep() {
       browse.disabled = false; browse.textContent = 'Browse…'; inp.focus();
     };
     row.append(browse); box.append(row);
+    const emLab = el('label', 'field', 'Also email each run to (optional, separate addresses with commas)');
+    const em = document.createElement('input'); em.type = 'text'; em.value = WIZ.email; em.spellcheck = false;
+    em.placeholder = 'security-team@example.com';
+    emLab.append(em); box.append(emLab);
+    const emNote = el('p', 'hint'); box.append(emNote);
+    const emSetup = () => {
+      emNote.textContent = '';
+      if (EMAIL.configured) { emNote.textContent = `Sent from ${EMAIL.sender} through Brevo, with the report attached.`; return; }
+      emNote.append(document.createTextNode('Email is not set up yet. '));
+      const a = el('a', null, 'Set up email'); a.href = '#';
+      a.onclick = e => { e.preventDefault(); WIZ.folder = inp.value.trim(); WIZ.email = em.value.trim(); openEmail('wizard'); };
+      emNote.append(a);
+    };
+    emSetup();
     setTimeout(() => inp.focus(), 50);
     WIZ.collect = () => {
       const v = inp.value.trim();
       if (!v) { err.textContent = 'Choose a folder.'; err.hidden = false; return false; }
-      WIZ.folder = v; return true;
+      const e = em.value.trim();
+      if (e && !EMAIL.configured) { err.textContent = 'Set up email first, or leave the email box empty.'; err.hidden = false; return false; }
+      WIZ.folder = v; WIZ.email = e; return true;
     };
   } else if (name === 'How often') {
     box.append(el('p', 'hint', 'When should it run? Times are this PC\'s local time.'));
@@ -1396,6 +1476,7 @@ function showStep() {
     if (WIZ.shown.length) add('Options', WIZ.shown.join(' · '));
     add('Server', (connInfo && (connInfo.name || connInfo.server)) || 'the current connection');
     add('Save to', WIZ.folder);
+    if (WIZ.email) add('Email to', WIZ.email);
     add('How often', describeFreq(WIZ.freq));
     box.append(dl);
     if (!SCH.start_with_windows) {
@@ -1408,7 +1489,7 @@ function showStep() {
     WIZ.collect = async () => {
       next.disabled = true; next.textContent = 'Saving…';
       try {
-        await api('POST', '/api/schedules', { report: WIZ.rep.id, params: WIZ.values, folder: WIZ.folder,
+        await api('POST', '/api/schedules', { report: WIZ.rep.id, params: WIZ.values, folder: WIZ.folder, email_to: WIZ.email,
                                               frequency: WIZ.freq, start_with_windows: WIZ.startup && !SCH.start_with_windows });
       } catch (e) {
         err.textContent = String(e.message || e); err.hidden = false;

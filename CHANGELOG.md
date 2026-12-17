@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.6 (in progress)
+
+- **Email scheduled reports**: a schedule can email each run (with report.html, output.txt and the CSV files
+  attached) to up to 20 addresses, through [Brevo](https://www.brevo.com)'s web API, so no mail server is needed
+  (Brevo's free plan sends 300 emails a day). Set it up under Scheduled reports > Email settings: a verified sender
+  address and an API key with Transactional email permission. The key is stored encrypted for your Windows account
+  and never shown again; "Send test" checks it. A failed email is shown on the schedule; the report is still saved
+  to its folder.
+
 ## 2.0.5
 
 - **MilestonePSTools set up for you**: `Install-XProtectAssistant` checks whether MilestonePSTools is installed for

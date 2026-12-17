@@ -99,6 +99,8 @@ var assistant = new Assistant(settings, CommandIndex.Load(dataDirs), ReportCatal
                               new PowerShellRunner(settings), llm);
 builder.Services.AddSingleton(assistant);
 var schedules = new ScheduleStore(assistant);
+var email = new EmailSender(settings, http);
+schedules.Email = email;
 
 var app = builder.Build();
 var stopping = app.Lifetime.ApplicationStopping;
@@ -164,6 +166,18 @@ app.MapGet("/api/download/{fid}/{name}", (string fid, string name) =>
 app.MapGet("/api/schedules", () => Json(schedules.List()));
 app.MapPost("/api/schedules", async (HttpRequest req) => Json(schedules.Create(await Body(req))));
 app.MapPost("/api/schedules/{id}/{what}", async (string id, string what) => Json(await schedules.Change(id, what)));
+// Email for scheduled reports (Brevo). The key is write-only: it is never sent back to the page.
+app.MapGet("/api/email", () => Json(email.Status()));
+app.MapPost("/api/email", async (HttpRequest req) => Json(email.Save(await Body(req))));
+app.MapPost("/api/email/test", async (HttpRequest req) =>
+{
+    var to = EmailSender.ParseAddresses(ModelReply.Str((await Body(req))["to"]));
+    if (to.Count == 0) throw new ApiException(400, "Enter an address to send the test to.");
+    var id = await email.SendAsync(to, "XProtect Assistant test email",
+        "<p style=\"font-family:Segoe UI,Arial,sans-serif\">This is a test from XProtect Assistant. Scheduled reports can now be emailed from this PC.</p>",
+        Array.Empty<string>(), req.HttpContext.RequestAborted);
+    return Json(new JsonObject { ["sent"] = true, ["to"] = string.Join(", ", to), ["message_id"] = id });
+});
 app.MapPost("/api/schedules/browse", async (HttpRequest req) =>
 {
     var start = ModelReply.Str((await Body(req))["folder"]);

@@ -80,6 +80,8 @@ public sealed class Schedule
     public Dictionary<string, string> Params { get; set; } = new();
     public List<string> Shown { get; set; } = new();
     public string Folder { get; set; } = "";
+    /// <summary>Addresses that get each run by email (empty: no email).</summary>
+    public List<string> EmailTo { get; set; } = new();
     public Frequency Frequency { get; set; } = new("daily", "07:00");
     public bool Enabled { get; set; } = true;
     public string Profile { get; set; } = "";
@@ -100,6 +102,7 @@ public sealed class Schedule
             ["params"] = new JsonObject(Params.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
             ["shown"] = new JsonArray(Shown.Select(s => (JsonNode)s).ToArray()),
             ["folder"] = Folder, ["frequency"] = Frequency.ToJson(), ["when"] = Frequency.Describe(),
+            ["email_to"] = new JsonArray(EmailTo.Select(a => (JsonNode)a).ToArray()),
             ["enabled"] = Enabled, ["profile"] = Profile, ["server"] = Server, ["created"] = Created,
             ["next_run"] = Enabled ? NextRun : null, ["last_run"] = LastRun, ["last_ok"] = LastOk,
             ["last_message"] = LastMessage, ["last_folder"] = LastFolder, ["running"] = Running,
@@ -113,6 +116,7 @@ public sealed class Schedule
         Params = (o["params"] as JsonObject)?.ToDictionary(kv => kv.Key, kv => ModelReply.Str(kv.Value)) ?? new(),
         Shown = (o["shown"] as JsonArray)?.Select(ModelReply.Str).ToList() ?? new(),
         Folder = ModelReply.Str(o["folder"]), Frequency = Frequency.FromJson(o["frequency"]),
+        EmailTo = (o["email_to"] as JsonArray)?.Select(ModelReply.Str).Where(a => a.Length > 0).ToList() ?? new(),
         Enabled = o["enabled"] is null || ModelReply.Truthy(o["enabled"]),
         Profile = ModelReply.Str(o["profile"]), Server = ModelReply.Str(o["server"]),
         Created = (double?)o["created"] ?? 0, NextRun = (double?)o["next_run"] ?? 0,
@@ -126,6 +130,8 @@ public sealed class Schedule
 /// writes a folder with report.html (open it, or print it to PDF), output.txt and the report's CSV or zip files.</summary>
 public sealed class ScheduleStore(Assistant assistant)
 {
+    /// <summary>Sends runs by email for schedules that have addresses (set at startup).</summary>
+    public EmailSender? Email { get; set; }
     private readonly object _lock = new();
     private List<Schedule> _items = new();
     private string FilePath => Path.Combine(assistant.Settings.UserDir, "schedules.json");
@@ -218,11 +224,14 @@ public sealed class ScheduleStore(Assistant assistant)
         var freq = Frequency.FromJson(req["frequency"]);
         if (freq.Problem() is { } problem) throw new ApiException(400, problem);
         var folder = CheckFolder(ModelReply.Str(req["folder"]));
+        var emailTo = EmailSender.ParseAddresses(ModelReply.Str(req["email_to"]));
+        if (emailTo.Count > 0 && Email is not { Configured: true })
+            throw new ApiException(400, "To email this report, set up email first (Email settings: a Brevo API key and a sender address).");
         var s = new Schedule
         {
             Id = Assistant.NewId(), Report = reportId,
             Params = raw.Where(kv => kv.Value.Length > 0).ToDictionary(kv => kv.Key, kv => kv.Value),
-            Shown = shown, Folder = folder, Frequency = freq, Enabled = true,
+            Shown = shown, Folder = folder, EmailTo = emailTo, Frequency = freq, Enabled = true,
             Profile = assistant.Conn.Profile!, Server = assistant.Conn.Name ?? assistant.Conn.Server ?? assistant.Conn.Profile!,
             Created = Assistant.Now(), NextRun = ToEpoch(freq.NextAfter(DateTime.Now)),
         };
@@ -299,6 +308,7 @@ public sealed class ScheduleStore(Assistant assistant)
             s.LastFolder = dir;
             s.LastMessage = ok ? $"Saved to {dir}" : "Finished with errors: " + Assistant.FirstLine(result.Stderr, 200);
             Console.WriteLine($"[schedules] '{rep.Label}' {(ok ? "saved" : "had errors")}: {dir}");
+            if (s.EmailTo.Count > 0) s.LastMessage += ". " + await EmailRun(s, rep, shown, result, started, ok, dir);
         }
         catch (Exception e)
         {
@@ -312,6 +322,26 @@ public sealed class ScheduleStore(Assistant assistant)
             if (!manual || s.NextRun <= Assistant.Now()) s.NextRun = ToEpoch(s.Frequency.NextAfter(DateTime.Now));
             s.Running = false;
             Save();
+        }
+    }
+
+    /// <summary>Emails one run (the report folder is already saved, so a failed email loses nothing). Returns a
+    /// sentence for the schedule's status.</summary>
+    private async Task<string> EmailRun(Schedule s, Report rep, List<string> shown, PsResult result, DateTime started, bool ok, string dir)
+    {
+        if (Email is not { Configured: true }) return "Not emailed: email is not set up";
+        try
+        {
+            var files = Directory.GetFiles(dir).OrderBy(f => Path.GetFileName(f) == "report.html" ? 0 : 1);
+            var (attach, skipped) = EmailSender.ChooseAttachments(files);
+            var subject = $"{rep.Label} - {s.Server} - {started:yyyy-MM-dd HH:mm}{(ok ? "" : " (with errors)")}";
+            await Email.SendAsync(s.EmailTo, subject, ReportEmail.Body(rep.Label, s.Server, started, shown, result, ok, dir, skipped), attach);
+            return $"Emailed to {string.Join(", ", s.EmailTo)}";
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"[schedules] email failed: {e.Message}");
+            return "Email failed: " + Assistant.FirstLine(e.Message, 300);
         }
     }
 
@@ -426,5 +456,27 @@ public static class ReportHtml
         foreach (var n in (c["notes"] as JsonArray ?? new()).Select(ModelReply.Str).Where(n => n.Length > 0))
             b.Append("<p class=\"note\">").Append(E(n)).Append("</p>");
         return b.Append("</div>").ToString();
+    }
+}
+
+/// <summary>The body of a report email: a short summary with the start of the output. The full report is attached.</summary>
+public static class ReportEmail
+{
+    public static string Body(string label, string server, DateTime when, List<string> shown, PsResult result, bool ok,
+                              string folder, List<string> skipped)
+    {
+        static string E(string t) => System.Net.WebUtility.HtmlEncode(t);
+        var lines = result.Stdout.Trim().Split('\n');
+        var preview = string.Join("\n", lines.Take(40)) + (lines.Length > 40 ? $"\n... ({lines.Length - 40} more lines in the attached report)" : "");
+        var sb = new StringBuilder();
+        sb.Append("<div style=\"font-family:Segoe UI,Arial,sans-serif;color:#1b2430\">");
+        sb.Append($"<h2 style=\"margin:0 0 4px\">{E(label)}</h2>");
+        sb.Append($"<p style=\"margin:0 0 12px;color:#5b6675\">{E(server)} &middot; {when:yyyy-MM-dd HH:mm}{(shown.Count > 0 ? " &middot; " + E(string.Join(", ", shown)) : "")}</p>");
+        if (!ok) sb.Append($"<p style=\"color:#b42318\"><b>The report finished with errors:</b> {E(Assistant.FirstLine(result.Stderr, 300))}</p>");
+        sb.Append($"<pre style=\"background:#f3f5f8;padding:10px;border-radius:6px;font-size:12px;white-space:pre-wrap\">{E(preview)}</pre>");
+        sb.Append("<p>The full report (report.html) and its data files are attached. Open report.html in a browser; print it to save a PDF.</p>");
+        if (skipped.Count > 0) sb.Append($"<p style=\"color:#5b6675\">Too large to attach: {E(string.Join(", ", skipped))}. They are in the report folder.</p>");
+        sb.Append($"<p style=\"color:#5b6675;font-size:12px\">Saved on the XProtect Assistant PC in {E(folder)}.<br>Sent by XProtect Assistant.</p></div>");
+        return sb.ToString();
     }
 }
