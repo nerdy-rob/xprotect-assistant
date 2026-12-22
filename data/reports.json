@@ -37,14 +37,65 @@
    "params": []
   },
   {
+   "id": "clocks",
+   "label": "Camera clocks",
+   "group": "Health",
+   "pinned": false,
+   "changes": false,
+   "timeout": 1800,
+   "explanation": "Takes a live picture from each camera and lists those whose picture time is more than 5 seconds off this computer's clock. A few seconds per camera.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
    "id": "open_alarms",
    "label": "Open alarms",
    "group": "Health",
    "pinned": true,
    "changes": false,
    "timeout": 180,
-   "explanation": "Alarms that are not closed, newest first, with counts by priority and by state.",
-   "params": []
+   "explanation": "Alarms that are not closed, newest first, with counts by priority and by state. Can be narrowed to a state or a search.",
+   "params": [
+    {
+     "name": "state",
+     "type": "choice",
+     "label": "State",
+     "default": "open",
+     "choices": [
+      [
+       "open",
+       "All open alarms"
+      ],
+      [
+       "1",
+       "New"
+      ],
+      [
+       "4",
+       "In progress"
+      ],
+      [
+       "9",
+       "On hold"
+      ]
+     ]
+    },
+    {
+     "name": "search",
+     "type": "text",
+     "label": "Name, message, source or number contains",
+     "max": 100,
+     "required": false
+    }
+   ],
+   "direct": true
   },
   {
    "id": "log",
@@ -122,7 +173,25 @@
    "pinned": false,
    "changes": false,
    "timeout": 600,
-   "explanation": "Each camera's oldest recording compared with its storage's retention target, and the space each camera uses.",
+   "explanation": "Each camera's oldest and newest recording compared with its storage's retention target, cameras that recorded nothing in the last 24 hours, and the space each camera uses.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "recording",
+   "label": "Recording status",
+   "group": "Storage and recording",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Cameras whose recording is switched off, and cameras that are online but not recording right now.",
    "params": [
     {
      "name": "recorder",
@@ -199,6 +268,50 @@
    "params": []
   },
   {
+   "id": "firmware",
+   "label": "Models and firmware",
+   "group": "Cameras and devices",
+   "pinned": false,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "Hardware grouped by brand, model and firmware, with the models that run more than one firmware version.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "naming",
+   "label": "Naming check",
+   "group": "Cameras and devices",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Camera names that do not follow your pattern, and names two cameras share. In the pattern, * is any text, # is one digit and ? is one character.",
+   "params": [
+    {
+     "name": "pattern",
+     "type": "text",
+     "label": "Pattern",
+     "max": 200,
+     "required": true,
+     "placeholder": "CAM-###-*"
+    },
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
    "id": "motion",
    "label": "Motion detection",
    "group": "Cameras and devices",
@@ -224,6 +337,42 @@
    "changes": false,
    "timeout": 900,
    "explanation": "Every hardware device with model, address, MAC, serial number, firmware and driver, ready to hand over as a CSV.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "device_counts",
+   "label": "Device counts",
+   "group": "Cameras and devices",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Per recording server: hardware, cameras (switched off, online, offline, not licensed, recording) and the other kinds of devices.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "disabled",
+   "label": "Disabled devices",
+   "group": "Cameras and devices",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "Every hardware device, camera, microphone, speaker, metadata device, input and output that is switched off.",
    "params": [
     {
      "name": "recorder",
@@ -263,6 +412,24 @@
    "timeout": 300,
    "explanation": "Milestone basic users (not Windows accounts), their status and the roles they are in.",
    "params": []
+  },
+  {
+   "id": "security",
+   "label": "Security check",
+   "group": "Security and access",
+   "pinned": false,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "Hardware reached over plain HTTP, with a password not changed for over a year, or with unknown firmware. No passwords are read.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
   },
   {
    "id": "passwords",
@@ -425,6 +592,136 @@
       [
        "1440",
        "24 hours"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rename_cameras",
+   "label": "Rename cameras by pattern",
+   "group": "Quick actions",
+   "pinned": false,
+   "changes": true,
+   "preview": true,
+   "timeout": 900,
+   "explanation": "Renames several enabled cameras at once. In the new name, {n} counts from 1 and {name} is the old name. You see every new name first.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    },
+    {
+     "name": "filter",
+     "type": "text",
+     "label": "Only cameras whose name contains",
+     "max": 100,
+     "required": false,
+     "placeholder": "Leave empty for all cameras"
+    },
+    {
+     "name": "pattern",
+     "type": "text",
+     "label": "New name",
+     "max": 200,
+     "required": true,
+     "placeholder": "Site A {n}"
+    }
+   ]
+  },
+  {
+   "id": "frame_rate",
+   "label": "Set the frame rate of cameras",
+   "group": "Quick actions",
+   "pinned": false,
+   "changes": true,
+   "preview": true,
+   "timeout": 1800,
+   "explanation": "Sets the frame rate of several enabled cameras at once. Every camera is checked first; if one cannot take the value, nothing changes.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    },
+    {
+     "name": "filter",
+     "type": "text",
+     "label": "Only cameras whose name contains",
+     "max": 100,
+     "required": false,
+     "placeholder": "Leave empty for all cameras"
+    },
+    {
+     "name": "fps",
+     "type": "text",
+     "label": "Frames a second",
+     "max": 10,
+     "required": true,
+     "placeholder": "12"
+    },
+    {
+     "name": "streams",
+     "type": "choice",
+     "label": "Streams",
+     "default": "enabled",
+     "choices": [
+      [
+       "enabled",
+       "All streams in use"
+      ],
+      [
+       "recorded",
+       "Recorded streams only"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "new_role",
+   "label": "Create a role",
+   "group": "Quick actions",
+   "pinned": false,
+   "changes": true,
+   "preview": true,
+   "timeout": 300,
+   "explanation": "Makes a new role with a ready-made set of permissions on all cameras. It has no members until you add them.",
+   "params": [
+    {
+     "name": "name",
+     "type": "text",
+     "label": "Role name",
+     "max": 100,
+     "required": true,
+     "placeholder": "Guards"
+    },
+    {
+     "name": "rights",
+     "type": "choice",
+     "label": "Members can use",
+     "default": "live",
+     "choices": [
+      [
+       "live",
+       "Live video"
+      ],
+      [
+       "archive",
+       "Live and recordings"
+      ],
+      [
+       "export",
+       "Live, recordings and export"
+      ],
+      [
+       "none",
+       "Nothing yet"
       ]
      ]
     }

@@ -64,3 +64,50 @@ function Save-Csv($rows, [string]$name) {
     $path = Join-Path $env:XPA_OUT_DIR ("$name.csv")
     @($rows) | Export-Csv -Path $path -NoTypeInformation -Encoding UTF8
 }
+
+# ---- devices with their hardware and recording server
+
+# {hardware id: hardware and its recording server} for every hardware device, disabled ones too, of the recording
+# server picked in the page (or all of them)
+function Get-HardwareMap {
+    $map = @{}
+    $rs = @(Get-ScopeRecorders); if (-not $rs) { $rs = @(Get-VmsRecordingServer) }
+    foreach ($r in $rs) {
+        foreach ($h in @($r | Get-VmsHardware -EnableFilter All | Where-Object { $_ })) {
+            $map["$($h.Id)".ToLower()] = [pscustomobject]@{ Hardware = $h; Recorder = $r }
+        }
+    }
+    return $map
+}
+
+# The entry of Get-HardwareMap a camera or other device belongs to (its ParentItemPath is "Hardware[id]"), or nothing
+function Get-HardwareOf($device, $map) {
+    if ("$($device.ParentItemPath)" -match '\[([0-9a-fA-F-]{36})\]') { return $map[$Matches[1].ToLower()] }
+}
+
+# Sorts "Camera 2" before "Camera 10"
+function Get-NaturalKey([string]$name) {
+    return [regex]::Replace($name.ToLowerInvariant(), '\d+', { param($m) $m.Value.PadLeft(12, '0') })
+}
+
+# ---- actions that show what they will do first
+# The app runs such an action twice: with $P.preview to list the changes (nothing is changed), and after
+# Approve & Execute with $P.plan, the fingerprint of the list that was shown. If the list would be different by then,
+# the action stops instead of changing something nobody has seen.
+function Get-PlanId([string[]]$lines) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n")))).Replace('-', '').ToLower() }
+    finally { $sha.Dispose() }
+}
+
+function Assert-Plan([string]$planId) {
+    if ("$($P.plan)" -ne $planId) { throw 'Nothing was changed: XProtect has changed since the list was shown. Run the action again to see the new list.' }
+}
+
+# Cameras for a bulk action: the picked recording server, and names that contain the typed text
+function Get-ActionCameras {
+    $map = Get-HardwareMap
+    $cams = @(Get-VmsCamera -EnableFilter Enabled | Where-Object { $_ -and (Get-HardwareOf $_ $map) })
+    if ($P.filter) { $cams = @($cams | Where-Object { $_.Name.IndexOf($P.filter, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) }
+    return @($cams | Sort-Object -Property @{ Expression = { Get-NaturalKey $_.Name } })
+}

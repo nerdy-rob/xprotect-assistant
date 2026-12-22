@@ -5,7 +5,15 @@ using System.Text.RegularExpressions;
 namespace XProtectAssistant;
 
 public sealed record Report(string Id, string Label, string Group, bool Pinned, bool Changes, int Timeout,
-                            string Explanation, JsonArray Params, string Script);
+                            string Explanation, JsonArray Params, string Script)
+{
+    /// <summary>An action that first lists what it will change (see Get-PlanId in _common.ps1).</summary>
+    public bool Preview { get; init; }
+    /// <summary>Its button runs it at once with the default inputs; the inputs are offered under All reports.</summary>
+    public bool Direct { get; init; }
+    /// <summary>Has an input that must be filled in and has no default, so it cannot run from a chat message alone.</summary>
+    public bool NeedsInput => Params.Any(p => ModelReply.Truthy(p?["required"]) && p?["default"] is null && p?["default_hours"] is null);
+}
 
 /// <summary>Quick reports: fixed read-only scripts that skip the model (data/reports.json and data/reports/*.ps1).</summary>
 public sealed class ReportCatalog
@@ -28,7 +36,10 @@ public sealed class ReportCatalog
             var script = File.ReadAllText(Path.Combine(dataDir, "reports", id + ".ps1"));
             var rep = new Report(id, (string)r["label"]!, (string?)r["group"] ?? "", (bool?)r["pinned"] ?? false,
                 (bool?)r["changes"] ?? false, (int?)r["timeout"] ?? 120, (string)r["explanation"]!,
-                (r["params"] as JsonArray)?.DeepClone().AsArray() ?? new JsonArray(), script);
+                (r["params"] as JsonArray)?.DeepClone().AsArray() ?? new JsonArray(), script)
+            {
+                Preview = (bool?)r["preview"] ?? false, Direct = (bool?)r["direct"] ?? false,
+            };
             cat.Reports[id] = rep;
             cat.Order.Add(id);
         }
@@ -57,8 +68,16 @@ public sealed class ReportCatalog
     public static string? MatchReport(string? text)
     {
         var t = text ?? "";
-        if (Edit.IsMatch(t)) return null;
+        return Edit.IsMatch(t) ? null : ReportFor(t);
+    }
+
+    /// <summary>The read-only report some words are about, without the check for requests to change something.</summary>
+    internal static string? ReportFor(string t)
+    {
         if (M(t, @"\bcameras?\s+report\b|\breport\s+(?:on|of|for)\s+(?:all\s+)?(?:the\s+|my\s+)?cameras\b")) return "camera_report";
+        if (M(t, @"\b(?:not|aren'?t|isn'?t)\s+recording\b|\brecording\s+(?:is\s+|are\s+)?(?:(?:switched|turned)\s+)?(?:off|disabled)\b|\brecording\s+status\b"))
+            return "recording";
+        if (M(t, @"\bcameras?'?s?\s+clocks?\b|\bclocks?\b.*\bcameras?\b|\bcameras?\b.*\bwrong\s+time\b")) return "clocks";
         if (M(t, @"\b(health\s*check|camera\s+health|offline|not\s+responding|not\s+recording|(cameras?|devices?)\s+" +
                  @"(?:that\s+are\s+|which\s+are\s+)?(down|failing|broken|with\s+(?:problems|errors|issues)))\b")) return "health";
         if (M(t, @"\bfailover\b") || (Recorder.IsMatch(t) && M(t, @"\b(status|health|up|down|online|offline|reachable|running|responding)\b")))
@@ -76,6 +95,10 @@ public sealed class ReportCatalog
         if (M(t, @"\bbasic\s+users?\b")) return "basic_users";
         if (M(t, @"\b(default|shared|weak|same|duplicate|blank)\s+(hardware\s+|camera\s+|device\s+)?passwords?\b|" +
                  @"\bpassword\s+(check|audit|review)\b")) return "passwords";
+        if (M(t, @"\bsecurity\s+(?:check|audit|review)\b|\bhttps?\b(?!:).*\b(?:cameras?|devices?|hardware)\b|\b(?:cameras?|devices?|hardware)\b.*\bhttps?\b(?!:)|" +
+                 @"\bold\s+(?:hardware\s+|camera\s+|device\s+)?passwords?\b|\bpasswords?\b.*\b(?:not|never)\s+(?:been\s+)?changed\b")) return "security";
+        if (M(t, @"\bfirmware\b") && M(t, @"\b(by|models?|mixed|different|more\s+than\s+one)\b")) return "firmware";
+        if (M(t, @"\bnaming\s+(?:check|convention|pattern|scheme|standard|rules?)\b|\b(?:duplicate|same)\s+(?:camera\s+)?names?\b")) return "naming";
         if (M(t, @"\b(hardware|device|camera)\s+(inventory|list)\b|\bfirmware\b|\bmac\s+address(es)?\b|" +
                  @"\bserial\s+numbers?\b")) return "inventory";
         if (M(t, @"\b(back\s*up|backup)\b.*\b(config|configuration|settings)\b|\bexport\b.*\b(config|configuration)\b"))
@@ -87,6 +110,10 @@ public sealed class ReportCatalog
             return "camera_models";
         if (M(t, @"\bmotion\b") && M(t, @"\b(detection|detect|enabled|on|off|which|all|every|each|cameras?|settings?|status|sensitivity)\b"))
             return "motion";
+        if (M(t, @"\b(?:disabled|switched\s+off|turned\s+off)\b") && M(t, @"\b(cameras?|devices?|hardware|microphones?|speakers?)\b") && !M(t, @"\bmotion\b"))
+            return "disabled";
+        if (M(t, @"\bdevice\s+counts?\b|\bhow\s+many\s+(?:cameras|devices)\s+(?:do\s+(?:we|i)\s+have|are\s+there)(?:\s+(?:per|on\s+each)\s+recording\s+server)?\s*\??\s*$"))
+            return "device_counts";
         if (M(t, @"\b(snap\s?shots?|live\s+(?:images?|pictures?|views?|feeds?)|(?:images?|pictures?|photos?|stills?)\s+(?:of|from))\b") &&
             M(t, @"\b(cameras?|all|each|every)\b") && !M(t, @"\b(yesterday|ago|at\s+\d|recorded|playback|from\s+\d)\b"))
             return "snapshots";
@@ -189,7 +216,7 @@ public sealed class ReportCatalog
         ["groups"] = new JsonArray(Groups.Select(g => (JsonNode)g).ToArray()),
         ["reports"] = new JsonArray(Order.Select(id => Reports[id]).Select(r => (JsonNode)new JsonObject
         {
-            ["id"] = r.Id, ["label"] = r.Label, ["group"] = r.Group, ["pinned"] = r.Pinned, ["changes"] = r.Changes,
+            ["id"] = r.Id, ["label"] = r.Label, ["group"] = r.Group, ["pinned"] = r.Pinned, ["changes"] = r.Changes, ["direct"] = r.Direct,
             ["explanation"] = r.Explanation,
             ["params"] = new JsonArray(r.Params.Select(p => (JsonNode)PublicParam(p!.AsObject(), appUrl)).ToArray()),
         }).ToArray()),

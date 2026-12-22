@@ -1,4 +1,4 @@
-$out = [ordered]@{ cameras = 0; cameras_ok = 0; recording = 0; recorders = 0; recorders_up = 0; disk_pct = $null; disk_name = ''; errors = @() }
+$out = [ordered]@{ cameras = 0; cameras_ok = 0; recording = 0; recorders = 0; recorders_up = 0; disk_pct = $null; disk_name = ''; recording_off = $null; errors = @() }
 foreach ($r in @(Get-VmsRecordingServer)) {
     $out.recorders++
     try {
@@ -20,4 +20,5 @@ foreach ($r in @(Get-VmsRecordingServer)) {
         }
     } catch { }
 }
+try { $out.recording_off = @(Get-VmsCamera -EnableFilter Enabled | Where-Object { $_ -and "$($_.RecordingEnabled)" -eq 'False' }).Count } catch { }
 'XPA_GLANCE|' + (ConvertTo-Json -InputObject $out -Compress -Depth 3)

@@ -108,10 +108,19 @@ public sealed partial class Assistant
 
     // ------------------------------------------------------------------ quick reports
 
-    public (string Code, List<string> Shown) ReportCode(string reportId, IReadOnlyDictionary<string, string>? raw)
+    public (string Code, List<string> Shown) ReportCode(string reportId, IReadOnlyDictionary<string, string>? raw, string extra = "")
     {
         var (line, shown) = Catalog.ReportInputs(reportId, raw, Settings.AppUrl());
-        return (Preamble() + "\n" + line + "\n" + Catalog.CommonPs.Trim() + "\n" + Catalog.Reports[reportId].Script.Trim(), shown);
+        return (Preamble() + "\n" + line + "\n" + extra + Catalog.CommonPs.Trim() + "\n" + Catalog.Reports[reportId].Script.Trim(), shown);
+    }
+
+    private static readonly Regex PlanRe = new(@"^XPA_PLAN\|([0-9a-f]{64})[ \t]*\r?$", RegexOptions.Multiline);
+
+    /// <summary>The fingerprint an action printed after listing its changes, and the output without that line.</summary>
+    public static (string? PlanId, string Output) TakePlan(string stdout)
+    {
+        var m = PlanRe.Match(stdout);
+        return m.Success ? (m.Groups[1].Value, PlanRe.Replace(stdout, "").TrimEnd()) : (null, stdout);
     }
 
     private static readonly Regex WarningLineRe = new(@"^WARNING: .*$");
@@ -136,13 +145,30 @@ public sealed partial class Assistant
     public async Task<JsonObject> RunReport(string reportId, IReadOnlyDictionary<string, string>? raw)
     {
         var rep = Catalog.Reports[reportId];
-        var (code, shown) = ReportCode(reportId, raw);
+        var (code, shown) = ReportCode(reportId, raw, rep.Preview ? "$P.preview = '1'\n" : "");
         var bas = new JsonObject
         {
             ["powershell_code"] = code, ["model_requires_approval"] = false, ["forced_reasons"] = new JsonArray(),
             ["warnings"] = new JsonArray(), ["target"] = null, ["report"] = reportId, ["report_label"] = rep.Label,
             ["inputs"] = new JsonArray(shown.Select(x => (JsonNode)x).ToArray()),
         };
+        if (rep.Preview)
+        {
+            // The action lists its changes first. Approving runs it with the fingerprint of that list, so it stops if
+            // XProtect has changed in between. No list (nothing to do, or an input it cannot take): nothing to approve.
+            var pre = await Ps.RunAsync(code, timeout: Math.Max(Settings.ScriptTimeout, rep.Timeout));
+            var (planId, listed) = TakePlan(StripModuleWarnings(pre.Stdout));
+            pre.Stdout = listed;
+            if (planId is null || pre.ExitCode != 0 || pre.TimedOut)
+            {
+                bas["explanation"] = "Nothing was changed. The output below says why.";
+                bas["requires_approval"] = false; bas["approval_id"] = null; bas["result"] = pre.ToJson();
+                return bas;
+            }
+            code = ReportCode(reportId, raw, $"$P.plan = '{planId}'\n").Code;
+            bas["powershell_code"] = code;
+            bas["preview"] = pre.ToJson();
+        }
         if (rep.Changes)
         {
             // Quick actions that change XProtect wait for Approve & Execute, like any other change.
@@ -253,6 +279,23 @@ public sealed partial class Assistant
 
     private static JsonArray Arr(IEnumerable<string> items) => new(items.Select(x => (JsonNode)x).ToArray());
 
+    /// <summary>An answer in words only: no script, nothing to approve.</summary>
+    private static JsonObject TextReply(string text) => new()
+    {
+        ["explanation"] = text, ["powershell_code"] = "", ["requires_approval"] = false,
+        ["model_requires_approval"] = false, ["forced_reasons"] = new JsonArray(), ["warnings"] = new JsonArray(),
+        ["target"] = null, ["approval_id"] = null, ["result"] = null,
+    };
+
+    private JsonObject ScheduleReply(ScheduleRequest wanted)
+    {
+        var o = TextReply($"I filled in a schedule: {Catalog.Reports[wanted.Report].Label}, {char.ToLowerInvariant(wanted.Frequency.Describe()[0])}{wanted.Frequency.Describe()[1..]}. " +
+                          string.Concat(wanted.Notes.Select(n => n + " ")) + "Nothing is scheduled until you check it and save it.");
+        o["schedule"] = wanted.ToJson();
+        if (Llm.Configured) o["ask_ai"] = true;
+        return o;
+    }
+
     public async Task<JsonObject> Chat(JsonObject req, CancellationToken ct)
     {
         if (!Conn.Connected) throw new ApiException(409, "Not connected to an XProtect server. Use Connect in the header first.");
@@ -281,8 +324,17 @@ public sealed partial class Assistant
         if (targetToken is null && !noReport)
         {
             var text = msgs[^1].Content;
+            // "Every Monday at 7 save the camera report to D:\Reports": fills in the schedule wizard.
+            if (ScheduleRequest.Parse(text, Catalog) is { } wanted) return ScheduleReply(wanted);
             var reportId = ReportCatalog.MatchReport(text);
             if (reportId is not null && Llm.Configured && IsDetailedQuestion(text)) reportId = null;
+            if (reportId is not null && Catalog.Reports[reportId].NeedsInput)
+            {
+                var form = TextReply($"The {Catalog.Reports[reportId].Label.ToLowerInvariant()} needs some details first. Fill in the form to run it.");
+                form["open_report"] = reportId;
+                if (Llm.Configured) form["ask_ai"] = true;
+                return form;
+            }
             if (reportId is not null)
             {
                 var quick = await RunReport(reportId, null);
@@ -341,12 +393,7 @@ public sealed partial class Assistant
         {
             var (rows, _) = await DiscoverStorages();
             if (StorageRules.CreateQuestions(msgs[^1].Content, rows) is { } askText)
-                return new JsonObject
-                {
-                    ["explanation"] = askText, ["powershell_code"] = "", ["requires_approval"] = false,
-                    ["model_requires_approval"] = false, ["forced_reasons"] = new JsonArray(), ["warnings"] = new JsonArray(),
-                    ["target"] = null, ["approval_id"] = null, ["result"] = null,
-                };
+                return TextReply(askText);
         }
 
         var system = Index.BuildSystemPrompt(DocsQuery(msgs), target, Preamble(), Settings.CompactPrompt);
@@ -429,6 +476,8 @@ public sealed partial class Assistant
         var modelFlag = ModelReply.RequiresApproval(data);
         var forced = code.Length > 0 ? Safety.ClassifyScript(code, Index) : new List<string>();
         var warnings = unknown.Select(n => $"{n} is not in the MilestonePSTools command index and may not exist.").ToList();
+        if (Safety.AddsAdministrator(code))
+            warnings.Add("This script may make someone an administrator, with full control of XProtect. Check exactly who before approving.");
         if (badParams.Count > 0)
             warnings.Add("This script still uses parameters that do not exist: " + string.Join("; ", badParams.Select(kv =>
                 $"{kv.Key} -{string.Join(", -", kv.Value.Bad)}")) + ". It will fail if run.");

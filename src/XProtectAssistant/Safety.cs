@@ -181,6 +181,12 @@ public static class Safety
         return reasons;
     }
 
+    private static readonly Regex AddMemberRe = new(@"\bAdd-(?:VmsRoleMember|User)\b", I);
+    private static readonly Regex AdminRoleRe = new(@"\bAdministrators?\b|\bRoleType\b[^\n;|]*Admin", I);
+
+    /// <summary>Adds members to a role and mentions the Administrators role.</summary>
+    public static bool AddsAdministrator(string code) => AddMemberRe.IsMatch(StripLiterals(code)) && AdminRoleRe.IsMatch(code);
+
     /// <summary>Vms-style cmdlets that are not in the official index (likely invented by the model).</summary>
     public static List<string> FindUnknownCommands(string code, CommandIndex index)
     {

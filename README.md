@@ -126,7 +126,7 @@ run one.
 
 ## Reports and quick actions
 
-24 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
+34 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
 on a machine that cannot run a model. The most used ones are buttons above the message box; the rest are
 under **All reports and actions…**, grouped by job. Most read-only reports also run when a message asks
 for them in plain words ("which cameras are offline", "show the audit log", "licence status").
@@ -135,19 +135,26 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 |---|---|---|
 | Health | Camera health check | Cameras not started or with errors, as each recording server reports them (the Management Client's view), with a note when the Event Server disagrees (optionally one recording server) |
 | Health | Recording servers and failover | Whether each recorder answers, cameras responding and recording, failover servers and their assignment |
-| Health | Open alarms | Alarms that are not closed, by priority and state |
+| Health | Camera clocks | Cameras whose live picture carries a time more than 5 seconds off this computer's clock. Takes a few seconds per camera |
+| Health | Open alarms | Alarms that are not closed, by priority and state, optionally only one state or a search |
 | Health | Recent log entries | System, audit or rule log for a chosen period, errors first, counts by category, user and source |
 | Storage and recording | Recorder disk usage | Storage used against each storage's maximum, then the recorder disks |
-| Storage and recording | Retention check | Each camera's oldest recording against its retention target, and space used per camera |
+| Storage and recording | Retention check | Each camera's oldest and newest recording against its retention target, cameras that recorded nothing in the last 24 hours, and space used per camera. New cameras are judged by how long they have been there |
+| Storage and recording | Recording status | Cameras whose recording is switched off, and cameras online but not recording now |
 | Storage and recording | Evidence locks and bookmarks | Every evidence lock and its expiry; bookmarks for a chosen period |
 | Cameras and devices | Camera report | `Get-VmsCameraReport` summary; full report as a CSV (the password column is left out) |
 | Cameras and devices | Cameras by resolution and FPS | What each camera is actually sending: resolution, frame rate, codec |
 | Cameras and devices | Cameras by brand and model | Hardware by driver group and model |
+| Cameras and devices | Models and firmware | Hardware by brand, model and firmware, with the models that run more than one version |
+| Cameras and devices | Naming check | Camera names that do not follow your pattern (`*` any text, `#` one digit, `?` one character, such as `CAM-###-*`), and names two cameras share |
 | Cameras and devices | Motion detection | Whether motion detection is on for each camera, with sensitivity, threshold and keyframe settings (optionally one recording server) |
 | Cameras and devices | Hardware inventory | Model, address, MAC, serial number, firmware and driver for every device |
+| Cameras and devices | Device counts | Per recording server: hardware, cameras by state, and the other kinds of devices |
+| Cameras and devices | Disabled devices | Every hardware device, camera, microphone, speaker, metadata device, input and output that is switched off |
 | Cameras and devices | Licences | Product, care level, expiry, licences activated against owned, devices in grace |
 | Security and access | Who has access (roles) | Every role and its members, Administrators first |
 | Security and access | Basic users | Milestone basic users, status and roles |
+| Security and access | Security check | Hardware reached over plain HTTP, with a password not changed for over a year, or with unknown firmware. Reads no passwords |
 | Security and access | Hardware password check | Devices sharing a password or using a blank, short or common default one. Passwords are compared inside PowerShell on this computer and never shown |
 | Configuration | Rules | Every rule, enabled or not, what starts it and what it does |
 | Configuration | Configuration backup | Rules, roles, view groups, hardware (no passwords), storage, camera report and basic users in one zip, also kept in Documents\XProtect Assistant\Backups |
@@ -159,9 +166,16 @@ Quick actions:
 | Live snapshot wall | No (read-only) | Live images from up to 12 cameras, optionally one recording server |
 | Check recordings on a camera | No (read-only) | Coverage for a period, every recording sequence and the gaps |
 | Enable or disable a camera | Yes | For maintenance windows. Optionally switches the camera back after 15 minutes to 24 hours (see below) |
+| Rename cameras by pattern | Yes | Renames several cameras at once; `{n}` counts from 1 and `{name}` is the old name |
+| Set the frame rate of cameras | Yes | One frame rate for several cameras. If one of them cannot take it, nothing changes |
+| Create a role | Yes | A new role that can use live video, recordings or export on all cameras. It starts without members |
 | Add an evidence lock | Yes | Protects one camera's footage for a period, kept 7 days to 1 year |
 | Remove an evidence lock | Yes | The footage then follows normal retention |
 | Add the assistant to Smart Client | Yes | A view group and a 1x1 view whose tile shows this app as a web page (see below) |
+
+**Actions that list their changes first.** Renaming cameras, setting the frame rate and creating a role check
+everything and show **What will change** above **Approve & Execute**. Approving runs exactly that list: if XProtect
+has changed since it was shown, nothing is changed and you are asked to run the action again.
 
 **The app inside Smart Client.** "Add the assistant to Smart Client" creates a top-level view group (default
 "XProtect Assistant"), a child group of the same name (views cannot sit directly in a top-level group) and a
@@ -186,10 +200,16 @@ picked from lists read from XProtect, so there is nothing to type. Every input i
 (ids must be real ids, choices must be on the list, dates must be dates, text is one line) before it goes
 into the script. Actions that change XProtect show their script and only run after **Approve & Execute**.
 
+### Saved reports
+
+In a report's form, **Save these choices as** keeps the report with its inputs under a name, for example the open
+alarms of one gate. Saved ones are at the top of **All reports and actions…** and run with one click. They are kept
+in this browser, up to 20. Actions that change XProtect cannot be saved.
+
 ### Status strip
 
-A line under the header shows cameras OK, cameras recording, recording servers up and the fullest
-recorder disk, refreshed in the background every 5 minutes while connected (`GLANCE_MINUTES` in the settings;
+A line under the header shows cameras OK, cameras recording, recording servers up, the fullest
+recorder disk and cameras whose recording is switched off (if any), refreshed in the background every 5 minutes while connected (`GLANCE_MINUTES` in the settings;
 0 turns it off). Amber and red mark problems. Click a figure to open the matching report, or **Refresh**
 to check now. The disk figure needs WinRM access to the recording servers, like the disk usage report.
 
@@ -205,6 +225,10 @@ to check now. The disk figure needs WinRM access to the recording servers, like 
    also **email each run** to up to 20 addresses (see below).
 4. **How often**: every day, weekdays, once a week, once a month, or every 1 to 12 hours, at a set time.
 5. **Check**: review and save.
+
+You can also just ask: "every Monday at 7 save the camera report to D:\Reports", or "email the storage report every
+weekday at 7:45 to ops@example.com". The wizard opens filled in, and nothing is scheduled until you save it. This
+works without the AI model.
 
 The list shows each schedule's next and last run with **Run now**, **Pause** and **Delete**. Schedules are kept
 in `%LOCALAPPDATA%\XProtectAssistant\schedules.json` and use the saved connection of the server you were

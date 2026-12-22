@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0
+
+Features from the [OpenXClient Assistant](https://github.com/nerdy-rob/openxclient-xpa) fork, rebuilt for this app.
+
+- **New reports**: Recording status, Camera clocks, Models and firmware, Naming check, Device counts, Disabled
+  devices and Security check. Like the others they can be scheduled, emailed and asked for in plain words.
+- **Retention check**: also shows the newest recording and names cameras that recorded nothing in the last 24 hours.
+  A camera added recently is no longer called short of its target while it has everything since it was added.
+- **New actions**: rename cameras by pattern, set the frame rate of several cameras, and create a role with
+  ready-made permissions. Each checks everything and lists what will change before Approve & Execute, and changes
+  nothing if XProtect is different by then.
+- **Schedule by asking**: "every Monday at 7 save the camera report to D:\Reports" opens the schedule wizard filled in.
+- **Saved reports**: keep a report with its inputs under a name and run it with one click. Open alarms can now be
+  narrowed to a state or a search.
+- **Status strip**: shows how many cameras have recording switched off, if any. The camera report has a column for it.
+- **Administrators**: a script from the AI that may put someone in the Administrators role says so above the approval.
+- "Which cameras are not recording" now opens Recording status instead of the health check.
+
 ## 2.0.6
 
 - **Email scheduled reports**: a schedule can email each run (with report.html, output.txt and the CSV files

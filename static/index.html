@@ -248,6 +248,12 @@
               border-radius: 8px; padding: 9px 12px; cursor: pointer; }
   .rep-item:hover { border-color: var(--accent); }
   .rep-item small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.4; }
+  .saved-item { position: relative; display: grid; }
+  .saved-item .rep-item { padding-right: 34px; }
+  .saved-del { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; font: inherit; color: var(--muted); background: none; border: 0; border-radius: 4px; cursor: pointer; }
+  .saved-del:hover { color: var(--error); }
+  .preview-head { padding: 8px 12px 0; font-size: 13px; font-weight: 600; border-top: 1px solid var(--line); }
+  pre.preview { max-height: 320px; overflow: auto; }
   .rep-item .tag-change { color: var(--change); font-size: 12px; font-weight: 600; }
   .rep-form .field select, .rep-form .field input {
     display: block; width: 100%; margin-top: 5px; font: inherit; color: var(--text); color-scheme: dark;
@@ -368,6 +374,10 @@
     <p class="hint" id="repFormHint"></p>
     <div id="repFields"></div>
     <p class="changes-note" id="repChanges" hidden>This changes XProtect. You will see the script first and it only runs after you click Approve &amp; Execute.</p>
+    <div class="folder-row" id="repSave">
+      <label class="field">Save these choices as (optional)<input type="text" id="repSaveName" maxlength="60" placeholder="New alarms at the gate" spellcheck="false"></label>
+      <button type="button" id="repSaveBtn">Save</button>
+    </div>
     <div class="conn-error" id="repError" hidden></div>
     <div class="dlg-actions">
       <button type="button" class="discard" id="repBack">Back</button>
@@ -599,10 +609,13 @@ async function loadGlance() {
   }
   const camCls = d.cameras_ok < d.cameras ? (d.cameras_ok < d.cameras * 0.9 ? 'bad' : 'warn') : '';
   glanceEl.append(glanceItem('Cameras OK', `${d.cameras_ok}/${d.cameras}`, camCls, 'health', 'Cameras started and without errors. Click for the camera health check.'));
-  glanceEl.append(glanceItem('Recording', `${d.recording}`, '', 'health', 'Cameras recording right now (cameras that record on motion only show while there is motion)'));
+  glanceEl.append(glanceItem('Recording', `${d.recording}`, '', 'recording', 'Cameras recording right now (cameras that record on motion only show while there is motion)'));
   glanceEl.append(glanceItem('Recording servers up', `${d.recorders_up}/${d.recorders}`, d.recorders_up < d.recorders ? 'bad' : '', 'recorders', (d.errors || []).join('\n') || 'Click for recording servers and failover'));
   if (d.disk_pct !== null && d.disk_pct !== undefined) {
     glanceEl.append(glanceItem('Fullest disk', `${d.disk_pct}%`, d.disk_pct >= 90 ? 'bad' : d.disk_pct >= 75 ? 'warn' : '', 'storage', `${d.disk_name}. Click for recorder disk usage.`));
+  }
+  if (d.recording_off) {
+    glanceEl.append(glanceItem('Recording switched off', `${d.recording_off}`, 'warn', 'recording', 'Enabled cameras that never record because recording is switched off in their settings. Click for the list.'));
   }
   const age = el('span', 'g-age', g.running ? 'updating…' : (g.age < 90 ? 'updated just now' : `updated ${Math.round(g.age / 60)} min ago`));
   glanceEl.append(age);
@@ -905,6 +918,7 @@ function chartBlock(c) {
 function historyText(data, result) {
   let t = data.explanation || '';
   if (data.powershell_code) t += '\n\n```powershell\n' + data.powershell_code + '\n```';
+  if (data.preview && !result) t += '\n\nWhat it will change (not run yet):\n' + data.preview.stdout.trim().slice(0, 4000);
   if (result) {
     const out = (result.stdout + (result.stderr ? '\nERRORS:\n' + result.stderr : '')).trim();
     t += '\n\nOutput (exit code ' + result.exit_code + '):\n' + out.slice(0, 4000);
@@ -946,6 +960,11 @@ function renderBot(data) {
 
     (data.warnings || []).forEach(w => card.append(el('div', 'reasons', w)));
 
+    if (data.preview) {
+      card.append(el('div', 'preview-head', 'What will change'), el('pre', 'preview', data.preview.stdout.trim()));
+      if (data.preview.stderr.trim()) card.append(el('pre', 'stderr', data.preview.stderr.trim()));
+    }
+
     const slot = el('div');
     if (needs) {
       const actions = el('div', 'actions');
@@ -985,10 +1004,26 @@ function renderBot(data) {
     wrap.append(card, slot);
     if (data.result) slot.append(outputBlock(data.result, data.report_label ? `${data.report_label}. ${data.explanation || ''}` : data.explanation));
   }
+  if (data.schedule) {
+    const open = el('button', 'ask-ai', 'Check and save the schedule…');
+    open.type = 'button';
+    open.onclick = () => openScheduleFrom(data.schedule);
+    wrap.append(open);
+    openScheduleFrom(data.schedule);
+  }
+  if (data.open_report && reportById(data.open_report)) {
+    const open = el('button', 'ask-ai', `Open ${reportById(data.open_report).label}…`);
+    open.type = 'button';
+    open.onclick = () => startReport(reportById(data.open_report));
+    wrap.append(open);
+    // after the chat is no longer busy, so the form can run the report
+    setTimeout(() => openReportForm(reportById(data.open_report)), 0);
+  }
   if (data.ask_ai) {
     // The wording matched a built-in report. Offer the AI model for the exact question.
     const ask = el('button', 'ask-ai', 'Not what you asked? Ask the AI instead');
     ask.type = 'button';
+    if (data.schedule || data.open_report) ask.style.marginLeft = '8px';
     ask.onclick = () => {
       if (busy) return;
       ask.remove();
@@ -1072,7 +1107,7 @@ async function loadReports() {
     const b = el('button', null, rep.label);
     b.type = 'button';
     b.title = rep.explanation + (rep.params.length ? '' : ' (runs without the AI model)');
-    b.onclick = () => startReport(rep);
+    b.onclick = () => rep.direct ? runDirect(rep) : startReport(rep);
     bar.append(b);
   });
   const sched = el('button', 'more', 'Scheduled reports…');
@@ -1097,6 +1132,7 @@ document.getElementById('repBack').onclick = () => { repForm.hidden = true; repL
 function renderReportGroups() {
   const box = document.getElementById('repGroups');
   box.textContent = '';
+  renderSaved(box);
   REPORT_GROUPS.forEach(g => {
     const items = REPORT_LIST.filter(r => r.group === g);
     if (!items.length) return;
@@ -1121,6 +1157,45 @@ function openReports() {
   if (!connected) { openConn(); return; }
   repForm.hidden = true; repList.hidden = false;
   if (!repDlg.open) repDlg.showModal();
+}
+
+// Pinned reports whose inputs are only a filter run at once, unfiltered; the filter is under All reports.
+function runDirect(rep) {
+  if (!connected) { openConn(); return; }
+  if (!busy) runReport(rep, {}, []);
+}
+
+// ---- saved reports: a report with its inputs under a name, kept in this browser
+const SAVED_MAX = 20;
+function savedReports() {
+  try {
+    const l = JSON.parse(localStorage.getItem('xpa.saved') || '[]');
+    return Array.isArray(l) ? l.filter(s => s && typeof s.name === 'string' && reportById(s.report)) : [];
+  } catch { return []; }
+}
+function keepSaved(list) { localStorage.setItem('xpa.saved', JSON.stringify(list)); renderReportGroups(); }
+
+function renderSaved(box) {
+  const list = savedReports();
+  if (!list.length) return;
+  const sec = el('section', 'rep-group');
+  sec.append(el('h3', null, 'Saved by you'));
+  const grid = el('div', 'rep-grid');
+  list.forEach(s => {
+    const rep = reportById(s.report), cell = el('div', 'saved-item');
+    const b = el('button', 'rep-item');
+    b.type = 'button';
+    b.append(document.createTextNode(s.name));
+    b.append(el('small', null, [rep.label, ...(s.shown || [])].join(' · ')));
+    b.onclick = () => { if (busy) return; repDlg.close(); runReport(rep, s.params || {}, s.shown || []); };
+    const x = el('button', 'saved-del', '×');
+    x.type = 'button'; x.title = `Delete "${s.name}"`; x.setAttribute('aria-label', x.title);
+    x.onclick = () => keepSaved(savedReports().filter(y => y.name !== s.name));
+    cell.append(b, x);
+    grid.append(cell);
+  });
+  sec.append(grid);
+  box.append(sec);
 }
 
 // A report with inputs opens its form; one without runs straight away.
@@ -1148,6 +1223,22 @@ async function openReportForm(rep) {
     if (!got) return;
     repDlg.close();
     runReport(rep, got.params, got.shown);
+  };
+  // Actions that change XProtect are not saved: each one is filled in and checked anew.
+  const saveBox = document.getElementById('repSave'), saveName = document.getElementById('repSaveName');
+  saveBox.hidden = rep.changes; saveName.value = '';
+  document.getElementById('repSaveBtn').onclick = () => {
+    const fail = t => { err.textContent = t; err.hidden = false; };
+    err.hidden = true;
+    const name = saveName.value.trim();
+    if (!name) { fail('Give it a name to save it under.'); saveName.focus(); return; }
+    const got = collectFields(inputs, err);
+    if (!got) return;
+    const others = savedReports().filter(s => s.name.toLowerCase() !== name.toLowerCase());
+    if (others.length >= SAVED_MAX) { fail(`You can save up to ${SAVED_MAX}. Delete one first.`); return; }
+    try { keepSaved([...others, { name, report: rep.id, params: got.params, shown: got.shown }]); }
+    catch { fail('This browser does not allow saving.'); return; }
+    repForm.hidden = true; repList.hidden = false;
   };
   setTimeout(() => (inputs[0] && inputs[0][1]).focus(), 50);
 }
@@ -1354,6 +1445,23 @@ function startWizard() {
   WIZ = { step: 0, rep: null, values: {}, shown: [], folder: SCH.default_folder || '', email: '',
           freq: { kind: 'weekdays', time: '07:30', day: 1, every: 4 }, startup: !SCH.start_with_windows };
   schList.hidden = true; schWizard.hidden = false;
+  showStep();
+}
+
+// A schedule asked for in the chat: the wizard opens filled in, at the first step that still needs something.
+async function openScheduleFrom(s) {
+  await openSchedules();
+  await loadEmail();
+  const rep = reportById(s.report);
+  if (!rep || !schDlg.open) return;
+  startWizard();
+  WIZ.rep = rep; WIZ.freq = { ...WIZ.freq, ...s.frequency };
+  if (s.folder) WIZ.folder = s.folder;
+  WIZ.email = s.email_to || '';
+  const steps = stepList();
+  const missing = rep.params.some(p => p.required && p.type !== 'choice' && !p.default) ? 'Options'
+    : WIZ.email && !EMAIL.configured ? 'Save to' : 'Check';
+  WIZ.step = steps.indexOf(missing);
   showStep();
 }
 

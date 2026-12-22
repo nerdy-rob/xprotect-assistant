@@ -211,7 +211,7 @@ public class ParityTests
     [Fact]
     public void EveryReportHasItsScript()
     {
-        Assert.Equal(24, Catalog.Reports.Count);
+        Assert.Equal(34, Catalog.Reports.Count);
         Assert.All(Catalog.Reports.Values, r => Assert.False(string.IsNullOrWhiteSpace(r.Script), r.Id));
         Assert.Contains("sc_view", Catalog.Reports.Keys);
         Assert.Equal(5, Catalog.OptionScripts.Count);

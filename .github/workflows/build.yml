@@ -59,6 +59,11 @@ jobs:
           Import-Module .\module\XProtectAssistant.psd1 -Force
           (Get-Command -Module XProtectAssistant).Name -join ', '
           Get-XProtectAssistant -Offline | Format-List
+      - name: Check the reports and actions in Windows PowerShell 5.1 (against a pretend XProtect)
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\reports\run.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Check the training examples (real commands and parameters, valid PowerShell)
         shell: pwsh
         run: |

@@ -29,7 +29,7 @@ $open = @($open | Where-Object {
 
 "Open alarms: $($open.Count) ($how)"
 if ($open) {
-    $view = foreach ($a in $open) {
+    $view = @(foreach ($a in $open) {
         $t = Pick $a @('Timestamp', 'Time')
         if ($t -is [datetime]) { $t = $t.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss') }
         $lvl = Pick $a @('StateLevel', 'State')
@@ -40,10 +40,20 @@ if ($open) {
             Alarm    = Pick $a @('Name', 'Message', 'Description')
             Source   = Pick $a @('SourceName', 'Source')
             Assigned = Pick $a @('AssignedTo', 'Owner')
+            Number   = Pick $a @('LocalId')
+            Message  = Pick $a @('Message', 'Description')
+            Level    = $lvl
         }
+    })
+    # The filter picked in the page: a state, and text found in the name, message, source or number
+    if ($P.state -and $P.state -ne 'open') { $view = @($view | Where-Object { "$($_.Level)" -eq $P.state }) }
+    if ($P.search) {
+        $view = @($view | Where-Object { "$($_.Alarm) $($_.Message) $($_.Source) $($_.Number)".IndexOf($P.search, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
     }
-    Show-Table $view 200 -Csv 'open-alarms'
-    Save-Chart (New-CountChart 'Open alarms by priority' 'alarms' @($view | ForEach-Object { $_.Priority })) '1-alarms-priority'
+    if ($P.search -or ($P.state -and $P.state -ne 'open')) { "Matching the filter: $($view.Count)" }
+    $view = @($view | Select-Object -Property * -ExcludeProperty Level)
+    if ($view) { Show-Table $view 200 -Csv 'open-alarms'
+    Save-Chart (New-CountChart 'Open alarms by priority' 'alarms' @($view | ForEach-Object { $_.Priority })) '1-alarms-priority' }
 }
 
 # Alarm counts in every state (the Event Server's estimate)

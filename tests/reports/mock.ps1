@@ -1,0 +1,113 @@
+# A small pretend XProtect: the MilestonePSTools commands the tested reports use, with the documented parameters.
+# Two recording servers, four hardware devices, five cameras. Changes are kept in memory.
+function New-Id([int]$n) { [guid]('00000000-0000-0000-0000-{0:D12}' -f $n) }
+$utc = (Get-Date).ToUniversalTime()
+$global:Rec = @(
+    [pscustomobject]@{ Id = New-Id 1; Name = 'Rec A'; HostName = 'rec-a' }
+    [pscustomobject]@{ Id = New-Id 2; Name = 'Rec B'; HostName = 'rec-b' }
+)
+function New-Hw($n, $rec, $name, $address, $model, $enabled, $changed) {
+    [pscustomobject]@{ Id = New-Id $n; Name = $name; Address = $address; Model = $model; Enabled = $enabled; PasswordLastModified = $changed; UserName = 'root'; Rec = New-Id $rec }
+}
+$global:Hw = @(
+    New-Hw 11 1 'Axis 1' 'http://192.0.2.11/' 'AXIS P3245' $true $utc.AddDays(-400)
+    New-Hw 12 1 'Axis 2' 'https://192.0.2.12/' 'AXIS P3245' $true $utc.AddDays(-10)
+    New-Hw 13 2 'Bosch 1' 'http://192.0.2.13/' 'Bosch X' $true ([datetime]'0001-01-01')
+    New-Hw 14 2 'Old one' 'http://192.0.2.14/' 'Bosch X' $false $utc.AddDays(-20)
+)
+$global:HwSet = @{ 11 = @{ FirmwareVersion = '10.1'; HTTPSEnabled = 'no' }; 12 = @{ FirmwareVersion = '11.2'; HTTPSEnabled = 'no' }; 13 = @{ FirmwareVersion = ''; HTTPSEnabled = 'yes' }; 14 = @{ FirmwareVersion = '7' } }
+function New-Cam($n, $hw, $name, $enabled, $recording, $created) {
+    [pscustomobject]@{ Id = New-Id $n; Name = $name; Enabled = $enabled; RecordingEnabled = $recording; CreatedDate = $created; ParentItemPath = "Hardware[$(New-Id $hw)]" }
+}
+$global:Cam = @(
+    New-Cam 21 11 'CAM-001-Gate' $true $true $utc.AddDays(-300)
+    New-Cam 22 11 'Gate 10' $true $false $utc.AddDays(-300)
+    New-Cam 23 12 'Gate 2' $true $true $utc.AddDays(-5)
+    New-Cam 24 13 'gate 2' $true $true $utc.AddDays(-300)
+    New-Cam 25 13 'Yard' $false $true $utc.AddDays(-300)
+)
+$global:Fps = @{}; foreach ($c in $global:Cam) { $global:Fps["$($c.Id)"] = '25' }
+$global:Roles = @([pscustomobject]@{ Id = New-Id 31; Name = 'Operators' }); $global:RoleSec = @{}
+$global:Calls = New-Object System.Collections.ArrayList
+
+function Select-On($list, $filter) {
+    switch ("$filter") { 'All' { $list } 'Disabled' { $list | Where-Object { -not $_.Enabled } } default { $list | Where-Object { $_.Enabled } } }
+}
+function Get-VmsRecordingServer { param([string]$Name, [guid]$Id) if ($Id) { $global:Rec | Where-Object { $_.Id -eq $Id } } else { $global:Rec } }
+function Get-VmsHardware {
+    param([Parameter(ValueFromPipeline)]$RecordingServer, [string]$EnableFilter)
+    process { Select-On @($global:Hw | Where-Object { -not $RecordingServer -or $_.Rec -eq $RecordingServer.Id }) $EnableFilter }
+}
+function Get-VmsCamera { param([guid]$Id, [string]$EnableFilter) if ($Id) { $global:Cam | Where-Object { $_.Id -eq $Id } } else { Select-On $global:Cam $EnableFilter | ForEach-Object { $_.PSObject.Copy() } } }
+function Get-VmsMicrophone { param([string]$EnableFilter) Select-On @([pscustomobject]@{ Id = New-Id 41; Name = 'Mic 1'; Enabled = $false; ParentItemPath = "Hardware[$(New-Id 11)]" }) $EnableFilter }
+function Get-VmsSpeaker { param([string]$EnableFilter) }
+function Get-VmsMetadata { param([string]$EnableFilter) }
+function Get-VmsInput { param([string]$EnableFilter) throw 'no access' }
+function Get-VmsOutput { param([string]$EnableFilter) Select-On @([pscustomobject]@{ Id = New-Id 42; Name = 'Out 1'; Enabled = $true; ParentItemPath = "Hardware[$(New-Id 12)]" }) $EnableFilter }
+function Get-HardwareSetting { param($Hardware) [pscustomobject]$global:HwSet[[int]"$($Hardware.Id)".Substring(24)] }
+function Get-VmsHardwareDriver { param($Hardware) [pscustomobject]@{ GroupName = ($Hardware.Model -split ' ')[0] } }
+function Get-VmsDeviceStatus {
+    param([guid[]]$RecordingServerId, [string[]]$DeviceType)
+    process {
+        foreach ($c in @($global:Cam | Where-Object { $_.Enabled })) {
+            $h = $global:Hw | Where-Object { "Hardware[$($_.Id)]" -eq $c.ParentItemPath }
+            if ($h.Rec -ne $RecordingServerId[0]) { continue }
+            $down = $c.Name -ceq 'gate 2'
+            [pscustomobject]@{ DeviceId = $c.Id; DeviceName = $c.Name; Started = $true; Error = $down; ErrorNoConnection = $down; ErrorNotLicensed = $false; Recording = ($c.Name -eq 'CAM-001-Gate') }
+        }
+    }
+}
+function Get-VmsCameraReport {
+    param($RecordingServer, [switch]$IncludeRetentionInfo)
+    $kept = @{ 21 = @(-30, 0); 23 = @(-5, 0); 24 = @(-10, -2) }
+    foreach ($c in @($global:Cam | Where-Object { $_.Enabled })) {
+        $k = $kept[[int]"$($c.Id)".Substring(24)]
+        [pscustomobject]@{ Id = $c.Id; Name = $c.Name; RecorderName = 'Rec'; RecordingStorageName = 'Local'; ExpectedRetentionDays = 30
+            MediaDatabaseBegin = $(if ($k) { $utc.AddDays($k[0]) }); MediaDatabaseEnd = $(if ($k) { $utc.AddDays($k[1]) }); UsedSpaceInGB = 1 }
+    }
+}
+function Get-Snapshot {
+    param($Camera, [switch]$Live, [int]$LiveTimeoutMS)
+    if ($Camera.Name -ceq 'gate 2') { Write-Error 'No picture in time' -ErrorAction $ErrorActionPreference; return }
+    [pscustomobject]@{ BeginTime = [datetime]::SpecifyKind((Get-Date).ToUniversalTime().AddSeconds($(if ($Camera.Name -eq 'Gate 10') { -61 } else { 0 })), 'Unspecified'); Content = 1 }
+}
+function New-AlarmOrder { param($Order, $Target) }
+function New-AlarmCondition { param($Operator, $Target, $Value) 1 }
+function Get-AlarmLine {
+    param($Conditions, $SortOrders, $PageSize, [switch]$SinglePage)
+    [pscustomobject]@{ LocalId = 7; Timestamp = $utc; PriorityName = 'High'; StateLevel = 1; StateName = 'New'; Name = 'Door forced'; Message = 'Back door'; SourceName = 'Gate 2' }
+    [pscustomobject]@{ LocalId = 8; Timestamp = $utc; PriorityName = 'Low'; StateLevel = 4; StateName = 'In progress'; Name = 'Motion'; Message = 'Yard'; SourceName = 'Yard' }
+}
+function Get-AlarmStatistics { }
+function Set-VmsCamera {
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$InputObject, [string]$Name)
+    process { $null = $global:Calls.Add("rename $($InputObject.Name) -> $Name"); ($global:Cam | Where-Object { $_.Id -eq $InputObject.Id }).Name = $Name }
+}
+function Get-VmsCameraStream {
+    [CmdletBinding()] param([Parameter(ValueFromPipeline)]$Camera, [switch]$Enabled, [switch]$Recorded, [string]$Name)
+    process {
+        $list = $Camera.Name -like 'Gate*'   # these take a choice of values, the others a range
+        $info = if ($list) { [pscustomobject]@{ Name = '12 fps'; Value = '12' }, [pscustomobject]@{ Name = '25'; Value = '25' } }
+                else { [pscustomobject]@{ Name = 'MinValue'; Value = '1' }, [pscustomobject]@{ Name = 'MaxValue'; Value = '30' }, [pscustomobject]@{ Name = 'StepValue'; Value = '1' } }
+        [pscustomobject]@{ Name = 'Video stream 1'; CamId = "$($Camera.Id)"; Settings = @{ FPS = $global:Fps["$($Camera.Id)"]; Codec = 'H.264' }; ValueTypeInfo = @{ FPS = $info; Codec = @() } }
+    }
+}
+function Set-VmsCameraStream {
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$Stream, [hashtable]$Settings)
+    process { $null = $global:Calls.Add("fps $($Stream.CamId.Substring(34)) = $($Settings.FPS)"); $global:Fps[$Stream.CamId] = $Settings.FPS }
+}
+function Get-VmsRole { $global:Roles }
+function New-VmsRole {
+    [CmdletBinding(SupportsShouldProcess)] param([string]$Name, [string]$Description, [switch]$AllowSmartClientLogOn, [switch]$PassThru)
+    $r = [pscustomobject]@{ Id = New-Id 32; Name = $Name }; $global:Roles += $r; $null = $global:Calls.Add("role $Name login=$AllowSmartClientLogOn"); $r
+}
+function Get-VmsRoleOverallSecurity {
+    param($Role, [guid[]]$SecurityNamespace)
+    $h = @{ Role = 'x'; SecurityNamespace = $SecurityNamespace[0] }
+    foreach ($k in 'GENERIC_READ', 'VIEW_LIVE', 'LISTEN', 'LIVE', 'OPERATE', 'PLAYBACK', 'READ_SEQUENCES', 'READ_BOOKMARKS', 'EXPORT') { $h[$k] = 'None' }
+    $h
+}
+function Set-VmsRoleOverallSecurity {
+    [CmdletBinding(SupportsShouldProcess)] param($Role, [guid]$SecurityNamespace, [hashtable]$Permissions)
+    $global:RoleSec["$SecurityNamespace"] = $Permissions
+}

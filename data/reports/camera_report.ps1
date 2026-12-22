@@ -14,6 +14,7 @@ $columns = [ordered]@{
     'Address'          = @('Address', 'HardwareAddress', 'IPAddress')
     'State'            = @('State', 'Status')
     'Recording'        = @('IsRecording', 'Recording')
+    'Recording switched on' = @('RecordingEnabled')
     'Resolution'       = @('CurrentRecordedResolution', 'ConfiguredRecordedResolution', 'CurrentLiveResolution', 'ConfiguredLiveResolution', 'Resolution')
     'FPS'              = @('CurrentRecordedFPS', 'ConfiguredRecordedFPS', 'CurrentLiveFPS', 'ConfiguredLiveFPS', 'FPS')
 }
