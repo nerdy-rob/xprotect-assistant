@@ -17,3 +17,7 @@ against these columns, so changes to the prompt, examples or model can be measur
 
 Questions that open a built-in report are still asked of the model directly, so the score shows how it would
 cope without the report.
+
+`misses.jsonl` holds questions the shipped model got wrong on a real system, prompt included, for `training/score.py`;
+`misses-reports.jsonl` holds the same questions for `training/score_reports.py`. They are never trained on as they stand.
+The checks can't see an invented property such as `$_.DeviceGroup`, so read the scripts too.
