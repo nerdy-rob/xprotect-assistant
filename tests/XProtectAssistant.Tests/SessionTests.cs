@@ -231,7 +231,7 @@ public sealed class SessionReportTests : IDisposable
         Environment.SetEnvironmentVariable("PSModulePath", _dir + Path.PathSeparator + _modulePath);
     }
 
-    private static readonly Regex Clock = new(@"\d{1,2}:\d{2}(:\d{2})?|(?<=\d_)\d{2}-\d{2}");   // times, and the time in a file name
+    private static readonly Regex Clock = new(@"\d{1,2}:\d{2}(:\d{2})?|(?<=\d_)\d{2}-\d{2}(-\d{2})?");   // times, and the time in a file name
 
     [Fact]
     public async Task ReportsGiveTheSameInAnOpenPowerShell()
