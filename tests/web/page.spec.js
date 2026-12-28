@@ -108,3 +108,25 @@ test('shows the version, and the build number of a test build', async ({ page, a
   await page.reload();
   await expect(page.locator('#version')).toHaveText('Version 2.3.0');
 });
+
+test('after an update the dashboard reloads itself, and the chat asks first', async ({ page, api }) => {
+  await page.clock.install();
+  const update = async v => {
+    api.answers['GET /api/status'].version = v;
+    await page.clock.runFor(31000);
+  };
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Connected to');
+  await update('1.0.0');
+  await expect(page.locator('#updateBar')).toContainText('was updated');
+  await page.locator('#updateBar').getByRole('button', { name: 'Reload' }).click();
+  await expect(page.locator('#updateBar')).toBeHidden();
+
+  await page.goto('/#dashboard');
+  await expect(page.locator('.d-tile').first()).toBeVisible();
+  const reloaded = page.waitForEvent('load');
+  await update('1.0.1');
+  await reloaded;
+  await expect(page.locator('.d-tile').first()).toBeVisible();
+  await expect(page.locator('#updateBar')).toBeHidden();
+});
