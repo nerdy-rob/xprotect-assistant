@@ -326,6 +326,8 @@ public sealed partial class Assistant
         if (targetToken is null && !noReport)
         {
             var text = msgs[^1].Content;
+            // "What can you do?": the app knows this better than the model, which makes something up.
+            if (AsksAboutTheApp(text)) return TextReply(AboutText());
             // "Every Monday at 7 save the camera report to D:\Reports": fills in the schedule wizard.
             if (ScheduleRequest.Parse(text, Catalog) is { } wanted) return ScheduleReply(wanted);
             var reportId = ReportCatalog.MatchReport(text);
@@ -402,10 +404,10 @@ public sealed partial class Assistant
         JsonObject data;
         string code;
         List<string> unknown;
+        ScriptCheck check;
         var badProps = new List<string>();
         var realProps = new List<string>();
         Dictionary<string, (List<string> Bad, List<string> Real)> badParams;
-        List<string> syntax;
 
         async Task<JsonObject> Retry(JsonObject previous, string feedback) =>
             await Llm.AskAsync(msgs.Concat(new[]
@@ -413,32 +415,37 @@ public sealed partial class Assistant
                 new ChatMessage("assistant", previous.ToJsonString()), new ChatMessage("user", feedback),
             }).ToList(), system, ct);
 
+        async Task<(string, ScriptCheck, List<string>)> Inspect(JsonObject reply)
+        {
+            var script = EnsurePreamble(ModelReply.Script(reply));
+            var found = await CheckScript(script);
+            return (script, found, Safety.FindUnknownCommands(script, Index).Concat(found.Missing).ToList());
+        }
+
         try
         {
             data = await Llm.AskAsync(msgs, system, ct);
-            code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
+            (code, check, unknown) = await Inspect(data);
 
-            // Hallucination guard: Vms cmdlets that are not in the official index get one chance to be fixed.
-            unknown = Safety.FindUnknownCommands(code, Index);
+            // Hallucination guard: Vms cmdlets that are not in the official index, and words PowerShell does not know as
+            // a command, get one chance to be fixed.
             if (unknown.Count > 0)
             {
-                data = await Retry(data, "These cmdlets do not exist in MilestonePSTools: " + string.Join(", ", unknown) +
+                data = await Retry(data, "These commands do not exist: " + string.Join(", ", unknown) +
                     ". Rewrite the script using only commands from the COMMAND INDEX (or their aliases), " +
-                    "or use a read-only discovery script if you are unsure.");
-                code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
-                unknown = Safety.FindUnknownCommands(code, Index);
+                    "or use a read-only discovery script if you are unsure. If the question needs no script, answer it in explanation.");
+                (code, check, unknown) = await Inspect(data);
             }
 
             // Property guard: check the column names against the real object before running anything.
-            (badProps, realProps) = await FindBadProperties(code);
+            if (check is { Checked: true, Bare.Count: 0 }) (badProps, realProps) = await FindBadProperties(code);
             if (badProps.Count > 0)
             {
                 data = await Retry(data, "These properties do not exist on the objects that command returns: " + string.Join(", ", badProps) +
                     ". The real properties are: " + string.Join(", ", realProps) +
                     ". Rewrite the script using only the real properties. Do not invent any.");
-                code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
-                unknown = Safety.FindUnknownCommands(code, Index);
-                (badProps, realProps) = await FindBadProperties(code);
+                (code, check, unknown) = await Inspect(data);
+                (badProps, realProps) = check is { Checked: true, Bare.Count: 0 } ? await FindBadProperties(code) : (new(), new());
             }
 
             // Parameter guard: check every MilestonePSTools parameter against Get-Command before anything runs.
@@ -451,21 +458,17 @@ public sealed partial class Assistant
                 data = await Retry(data, "Your script uses parameters that do not exist. " + detail +
                     ". Rewrite it using only real parameters. If no parameter does what is needed, get the object, " +
                     "change its properties and call .Save(), after checking the properties exist.");
-                code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
-                unknown = Safety.FindUnknownCommands(code, Index);
+                (code, check, unknown) = await Inspect(data);
                 badParams = await FindBadParameters(code);
             }
 
             // Syntax guard: the script must be complete, valid PowerShell (a reply cut off mid-script parses badly).
-            syntax = await FindSyntaxErrors(code);
-            if (syntax.Count > 0)
+            if (check.Syntax.Count > 0)
             {
-                data = await Retry(data, "Your script is not valid PowerShell: " + string.Join("; ", syntax) +
+                data = await Retry(data, "Your script is not valid PowerShell: " + string.Join("; ", check.Syntax) +
                     ". It may have been cut off. Send the complete script again, shorter if you can.");
-                code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
-                unknown = Safety.FindUnknownCommands(code, Index);
+                (code, check, unknown) = await Inspect(data);
                 badParams = await FindBadParameters(code);
-                syntax = await FindSyntaxErrors(code);
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -476,8 +479,13 @@ public sealed partial class Assistant
 
         var explanation = ModelReply.Str(data["explanation"]).Trim();
         var modelFlag = ModelReply.RequiresApproval(data);
-        var forced = code.Length > 0 ? Safety.ClassifyScript(code, Index) : new List<string>();
-        var warnings = unknown.Select(n => $"{n} is not in the MilestonePSTools command index and may not exist.").ToList();
+        // A script was expected (the field was filled in) but it was only a placeholder: say that nothing ran.
+        if (code.Length == 0 && ModelReply.Str(data["powershell_code"]).Trim().Length > 0)
+            explanation = (explanation + "\n\nThe AI wrote no script for this, so nothing was run.").Trim();
+        var forced = code.Length > 0 ? Safety.ClassifyScript(code, Index).Concat(check.Reasons).ToList() : new List<string>();
+        var warnings = unknown.Select(n => check.Missing.Contains(n)
+            ? $"PowerShell does not know the command {n}. The script will fail if run."
+            : $"{n} is not in the MilestonePSTools command index and may not exist.").ToList();
         if (Safety.AddsAdministrator(code))
             warnings.Add("This script may make someone an administrator, with full control of XProtect. Check exactly who before approving.");
         if (badParams.Count > 0)
@@ -497,11 +505,11 @@ public sealed partial class Assistant
 
         PsResult? result = null;
         string? approvalId = null;
-        if (code.Length > 0 && syntax.Count > 0)
+        if (code.Length > 0 && check.Syntax.Count > 0)
         {
             // Never run or offer a script PowerShell cannot even parse.
             requiresApproval = false;
-            result = PsResult.NotRun("Not run: the script is not valid PowerShell (" + string.Join("; ", syntax) +
+            result = PsResult.NotRun("Not run: the script is not valid PowerShell (" + string.Join("; ", check.Syntax) +
                                      "). Try asking again, perhaps in smaller steps.");
         }
         else if (code.Length > 0 && requiresApproval)
@@ -561,10 +569,10 @@ public sealed partial class Assistant
                     "with Get-Member. Keep it read-only."),
             }).ToList();
             var data2 = await Llm.AskAsync(retry, system, ct);
-            var code2 = EnsurePreamble(ModelReply.Str(data2["powershell_code"]));
+            var code2 = EnsurePreamble(ModelReply.Script(data2));
             if (code2.Length == 0 || code2 == code || ModelReply.RequiresApproval(data2)) return null;
             if (Safety.FindUnknownCommands(code2, Index).Count > 0 || Safety.ClassifyScript(code2, Index).Count > 0) return null;
-            if ((await FindSyntaxErrors(code2)).Count > 0) return null;
+            if (await CheckScript(code2) is not { Checked: true, Syntax.Count: 0, Bare.Count: 0 }) return null;
             if ((await FindBadParameters(code2)).Count > 0) return null;
             return (data2, code2, await Ps.RunAsync(code2, ct: ct));
         }

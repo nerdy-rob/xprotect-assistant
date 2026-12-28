@@ -13,6 +13,13 @@
 - **Faster reports**: the built-in read-only reports, pick-lists and status checks now share a PowerShell that stays open
   and connected, instead of loading MilestonePSTools and connecting every time. AI scripts and anything that changes
   XProtect still get a new one. `REUSE_POWERSHELL=0` turns it off.
+- **"What can you do?"** and "help" are answered by the app itself, with its real reports and actions, instead of by
+  the AI, which made something up.
+- **Safer scripts from the AI**: programs (such as `shutdown`), short names of commands that change things (such as
+  `del`) and words PowerShell does not know no longer run automatically. They were not noticed before, because only
+  names like `Get-VmsCamera` were checked. A placeholder instead of a script is never run.
+- **Fixed**: while checking column names, the app could run part of a script before you approved it, including a
+  command that changes something. It now only does that check with a single read-only command.
 - `XProtectAssistant.exe --speedtest` times reports both ways on your own system.
 
 ## 2.2.0

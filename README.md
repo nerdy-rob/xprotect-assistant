@@ -356,8 +356,9 @@ The choice is held on the server and the page only holds an opaque token.
 1. The model returns JSON: `explanation`, `powershell_code`, `requires_approval`.
 2. The server does not trust that flag on its own. It also scans the script, and if it finds
    anything that is not clearly read-only (non-`Get-` cmdlets, property assignments, `.Save()`
-   calls, redirection, `Invoke-Expression`, and so on) it forces approval. The card says when
-   this happened.
+   calls, redirection, `Invoke-Expression`, and so on) it forces approval. PowerShell's own parser
+   lists every command in the script, so programs (`shutdown`), short names (`del`) and words
+   PowerShell does not know wait for approval too. The card says when this happened.
 3. Scripts waiting for approval are held on the server. The Approve button sends only an id, so
    nothing else can post arbitrary code to the execute endpoint.
 4. The server only answers requests addressed to `localhost` / `127.0.0.1`. Keep `HOST=127.0.0.1`
