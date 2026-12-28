@@ -49,9 +49,11 @@ foreach ($r in @(Get-VmsRecordingServer)) {
         try {
             foreach ($s in Get-RecorderStorages $r) {
                 $size = [double]$s.UsedSpaceInBytes + [double]$s.FreeSpaceInBytes
+                $full = $null   # a real null: Windows PowerShell 5.1 writes an "if" without a result as {} in JSON
+                if ($size -gt 0) { $full = [math]::Round(100 * [double]$s.UsedSpaceInBytes / $size) }
                 $out.storages += [ordered]@{ recorder = [string]$r.Name; name = [string]$s.Name; available = "$($s.Available)" -eq 'True'
                     used_gb = [math]::Round([double]$s.UsedSpaceInBytes / 1GB, 1); size_gb = [math]::Round($size / 1GB, 1)
-                    pct = $(if ($size -gt 0) { [math]::Round(100 * [double]$s.UsedSpaceInBytes / $size) }) }
+                    pct = $full }
             }
         } catch { }
     }
