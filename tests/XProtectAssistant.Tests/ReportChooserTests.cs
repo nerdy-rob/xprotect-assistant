@@ -42,10 +42,25 @@ public class ReportChooserTests(ITestOutputHelper output)
         Assert.Equal("<|im_start|>system\nLIST<|im_end|>\n<|im_start|>user\ndisk space?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
                      LocalLlm.ChooserPrompt("disk space?", "LIST"));
 
+    [Theory]
+    [InlineData("Which cameras have a problem?", "health")]
+    [InlineData("Is anything wrong with the cameras?", "health")]
+    [InlineData("What cameras are down at the moment?", "health")]
+    [InlineData("Which cameras were down last week?", null)]
+    [InlineData("Are any storages full?", "storage")]
+    [InlineData("How much disk space is left?", "storage")]
+    [InlineData("Which camera uses the most storage?", "retention")]
+    [InlineData("Is any recording server offline?", "recorders")]
+    [InlineData("Which recorders are disconnected?", "recorders")]
+    [InlineData("Which cameras never record?", "recording")]
+    [InlineData("Is every camera recording?", "recording")]
+    [InlineData("Turn all cameras down to 5 fps.", null)]
+    public void EverydayWordingsOpenTheirReport(string text, string? want) => Assert.Equal(want, ReportCatalog.MatchReport(text));
+
     [Fact]
     public void WordRulesOpenNoWrongReport()
     {
-        var rows = TestSetTests.ReadCsv(Path.Combine(Root, "tests", "eval", "reports.csv"));
+        var rows = TestSetTests.ReadCsv(Environment.GetEnvironmentVariable("XPA_REPORT_QUESTIONS") ?? Path.Combine(Root, "tests", "eval", "reports.csv"));
         var wrong = new List<string>();
         int right = 0, open = 0;
         foreach (var r in rows)

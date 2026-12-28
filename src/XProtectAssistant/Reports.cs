@@ -74,6 +74,9 @@ public sealed class ReportCatalog
     private static readonly Regex StorageRe = new(@"\b(storage|storages|disk|disks|drive|drives|space|capacity|full|archive|archives)\b", I);
     private static readonly Regex Recorder = new(@"\b(recorders?|recording\s+servers?)\b", I);
 
+    // The health reports show how things are now, so a question about the past is not theirs.
+    private static readonly Regex Past = new(@"\b(was|were|yesterday|last|past|ago|how\s+long|since|overnight)\b", I);
+
     private static bool M(string t, string pattern) => Regex.IsMatch(t, pattern, I);
 
     /// <summary>The read-only report a chat message asks for, or null. Requests to change anything never match,
@@ -91,6 +94,19 @@ public sealed class ReportCatalog
         if (M(t, @"\b(?:not|aren'?t|isn'?t)\s+recording\b|\brecording\s+(?:is\s+|are\s+)?(?:(?:switched|turned)\s+)?(?:off|disabled)\b|\brecording\s+status\b"))
             return "recording";
         if (M(t, @"\bcameras?'?s?\s+clocks?\b|\bclocks?\b.*\bcameras?\b|\bcameras?\b.*\bwrong\s+time\b")) return "clocks";
+        if (M(t, @"\bevery\s+camera\s+recording\b|\b(?:never|don'?t|doesn'?t)\s+record\b|\brecording\s+(?:is\s+)?(?:switched|turned)\s+off\b|\brecording\s+disabled\b"))
+            return "recording";
+        if (Recorder.IsMatch(t) && !Past.IsMatch(t) && M(t, @"\b(?:(?:dis)?connected|not\s+responding|offline|down|healthy)\b|\bcheck\s+(?:all\s+)?(?:the\s+|my\s+)?(?:recorders|recording\s+servers)\b"))
+            return "recorders";
+        if (!Past.IsMatch(t) && !M(t, @"\brecord|\bnames?\b|\bclocks?\b|\btimes?\b|\bfirmware\b|\bpasswords?\b") &&
+            (M(t, @"\b(?:cameras|cams)\b.*\b(?:down(?!\s+to)|dead|disconnected|healthy|problems?|issues|need(?:s|ing)?\s+attention|lost\s+(?:their\s+)?connection|" +
+                  @"not\s+online|(?:not|aren'?t|stopped)\s+working)\b") ||
+             M(t, @"\bwrong\s+with\s+(?:the\s+|my\s+|any\s+of\s+the\s+|our\s+)?(?:cameras|cams)\b|\bcamera\s+(?:problems|issues)\b|\bdead\s+cameras\b")))
+            return "health";
+        if (M(t, @"\bcameras?\b") && M(t, @"\bmost\s+(?:disk\s+)?(?:space|storage|disk|recorded\s+data)\b|\bby\s+(?:storage|disk)(?:\s+(?:used|usage))?\b")) return "retention";
+        if (M(t, @"\b(?:storages?|disks?|(?:recording\s+)?drives?)\b.*\b(?:full|problems?|unavailable|running\s+out|space\s+left)\b|\brunning\s+out\s+of\s+(?:disk\s+)?(?:space|storage)\b|" +
+                 @"\b(?:disk\s+)?space\s+(?:is\s+|do\s+we\s+have\s+)?left\b|\bcheck\s+(?:the\s+|my\s+)?(?:storages?|disks)\b"))
+            return "storage";
         if (M(t, @"\b(health\s*check|camera\s+health|offline|not\s+responding|not\s+recording|(cameras?|devices?)\s+" +
                  @"(?:that\s+are\s+|which\s+are\s+)?(down|failing|broken|with\s+(?:problems|errors|issues)))\b")) return "health";
         if (M(t, @"\bfailover\b") || (Recorder.IsMatch(t) && M(t, @"\b(status|health|up|down|online|offline|reachable|running|responding)\b")))
