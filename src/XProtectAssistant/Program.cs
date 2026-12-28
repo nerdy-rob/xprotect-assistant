@@ -92,7 +92,7 @@ if (args.Length >= 2 && args[0] == "--selftest")
     var sw = Stopwatch.StartNew();
     var system = testIndex.BuildSystemPrompt(args[1], null, tester.Preamble(), settings.CompactPrompt);
     var reply = await testLlm.AskAsync(new[] { new ChatMessage("user", args[1]) }, system);
-    var code = tester.EnsurePreamble(ModelReply.Str(reply["powershell_code"]));
+    var code = tester.EnsurePreamble(ModelReply.Script(reply));
     Console.WriteLine($"Model: {testLlm.ModelLabel}. Reply in {sw.Elapsed.TotalSeconds:0} s:");
     Console.WriteLine(reply.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     Console.WriteLine("Needs approval: " + string.Join(", ", Safety.ClassifyScript(code, testIndex)));

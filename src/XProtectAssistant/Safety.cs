@@ -202,6 +202,26 @@ public static class Safety
         return bad;
     }
 
+    private static readonly Regex VerbNounRe = new(@"^[A-Za-z]+-[A-Za-z]\w*$");
+
+    // PowerShell's built-in short names for commands that only read, shape or print.
+    private static readonly HashSet<string> ReadOnlyAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "where", "?", "select", "sort", "foreach", "%", "group", "measure", "compare", "diff", "ft", "fl", "fw", "oh",
+        "gm", "gci", "ls", "dir", "gi", "gc", "cat", "type", "gp", "gcm", "gsv", "gps", "ps", "gv", "gl", "pwd",
+        "echo", "write", "sls",
+    };
+
+    /// <summary>Commands not written as Verb-Noun, which the other checks cannot see: programs (shutdown), short names
+    /// of commands that change things (del, kill) and words PowerShell does not know. The names come from PowerShell's
+    /// own parser (see CheckScript).</summary>
+    public static List<string> BareCommands(IEnumerable<string> commands, IEnumerable<string> ownFunctions)
+    {
+        var own = ownFunctions.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return commands.Where(c => !VerbNounRe.IsMatch(c) && !ReadOnlyAliases.Contains(c) && !own.Contains(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     private static readonly HashSet<string> PsOperators = new(StringComparer.Ordinal)
     {
         "eq", "ne", "gt", "ge", "lt", "le", "like", "notlike", "match", "notmatch", "contains", "notcontains",

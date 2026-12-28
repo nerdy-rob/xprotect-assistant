@@ -45,6 +45,19 @@ public static class ModelReply
         _ => true,
     };
 
+    // What a small model writes in the script field when it has no script: the field's own name (seen with the built-in
+    // model on "what can you do?"), its type, or a word for nothing.
+    private static readonly Regex NoScriptRe = new(
+        @"^[\s`'""<>\[\](){}#]*(?:powershell[_ -]?(?:code|script)|code|script|string|empty(?:[_ ]string)?|none|null|n/?a|no[_ ]script(?:[_ ]needed)?)[\s`'""<>\[\](){}.;]*$",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>The script in a reply; empty when the field holds a placeholder or only comments.</summary>
+    public static string Script(JsonObject data)
+    {
+        var code = Str(data["powershell_code"]);
+        return NoScriptRe.IsMatch(code) || Safety.StripLiterals(code).Trim().Length == 0 ? "" : code;
+    }
+
     public static bool RequiresApproval(JsonObject data) =>
         !data.ContainsKey("requires_approval") || Truthy(data["requires_approval"]);
 

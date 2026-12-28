@@ -70,6 +70,8 @@ public class TestSetTests
     {
         foreach (var r in Rows)
         {
+            Assert.True((r["expected_route"] == "app") == Assistant.AsksAboutTheApp(r["question"]), $"{r["id"]}: is it a question about the app?");
+            if (r["expected_route"] == "app") continue;
             var want = r["expected_route"] == "model" ? null : r["expected_route"];
             if (want is not null) Assert.True(Catalog.Reports.ContainsKey(want), $"{r["id"]}: no report '{want}'");
             Assert.True(want == ReportCatalog.MatchReport(r["question"]), $"{r["id"]}: expected {want ?? "model"}, app chose {ReportCatalog.MatchReport(r["question"]) ?? "model"}");
