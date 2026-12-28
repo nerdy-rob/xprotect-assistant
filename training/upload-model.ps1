@@ -70,8 +70,8 @@ It is [Qwen/Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) with a LoRA adap
   changes anything), checked against the command syntax and parsed as PowerShell
 - the official command examples from [MilestonePSTools](https://github.com/milestonesys/MilestonePSTools) (Apache 2.0)
 
-Each example uses the exact prompt the app sends. The reply is JSON with `explanation`, `powershell_code` and
-`requires_approval`. Training code and data: [training/](https://github.com/nerdy-rob/xprotect-assistant/tree/main/training).
+Each example uses the exact prompt the app sends. The reply is JSON with ``explanation``, ``powershell_code`` and
+``requires_approval``. Training code and data: [training/](https://github.com/nerdy-rob/xprotect-assistant/tree/main/training).
 
 ## Scores on 29 held-out questions (no VMS; reply checks only)
 
