@@ -303,7 +303,8 @@ in the report folder). If Brevo blocks the PC's IP address the first time, appro
 
 Typed requests to change anything (set, change, acknowledge, close ...) never trigger a report; they go to
 the model and wait for Approve as usual, and quick actions only run from their buttons. The disk part of
-the storage report reads each recording server's drives remotely, which needs WinRM access to that server.
+the storage report reads each recording server's drives remotely, which needs WinRM access to that server
+(see [Troubleshooting](#troubleshooting)).
 
 ## Command reference
 
@@ -388,6 +389,12 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
 - **"Unable to load DLL 'onnxruntime-genai'" (0x8007045A)** in version 2.0.0: quit the app from the tray and
   start it from the Start menu (newer Windows builds have their own older copy of the AI engine, which 2.0.0
   could pick up when started from a PowerShell window in System32). Fixed in 2.0.1.
+- **No free disk space on the dashboard or in the disk usage report**: Windows remote management (WinRM) has to be on
+  for that recording server. Run `Enable-PSRemoting` there in PowerShell as administrator, and let this PC reach it on
+  port 5985. The Windows account that runs XProtect Assistant must be an administrator on the recording server. If the
+  two are not in the same domain, this PC must also trust the server: with the WinRM service running, run
+  `Set-Item WSMan:\localhost\Client\TrustedHosts -Value 'SERVER-NAME' -Concatenate` here as administrator. To test it, run
+  `Get-CimInstance Win32_LogicalDisk -ComputerName SERVER-NAME`. Not needed when the app runs on the recording server.
 - **AI answers are slow**: without a graphics card the built-in model runs on the processor. Quick reports
   never need the model, or set `AI_PROVIDER` to anthropic or openai.
 - **PowerShell not found**: set `POWERSHELL_EXE` in the settings to the full path.
