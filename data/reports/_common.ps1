@@ -49,6 +49,15 @@ function Get-RemoteReadProblem($problem, [string]$hostName) {
     return $text
 }
 
+# The recording and archive storages of a recording server with their used space, asked from the recording server itself.
+# Works without access to Windows. Free space is what is left of the storage's maximum size, not of the disk (measured
+# on a real system: used + free = MaxSize).
+function Get-RecorderStorages($recorder) {
+    $svc = $recorder | Get-RecorderStatusService2 -ErrorAction Stop
+    $token = $recorder | Get-VmsToken -ErrorAction Stop
+    return @(@($svc.GetRecordingStorageStatus($token)) + @($svc.GetArchiveStorageStatus($token)) | Where-Object { $_ })
+}
+
 # Inputs picked in the page arrive in $P (the app defines it before this block)
 if (-not (Get-Variable -Name P -Scope Script -ErrorAction SilentlyContinue)) { $P = @{} }
 

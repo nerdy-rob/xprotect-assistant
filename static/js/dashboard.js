@@ -156,7 +156,7 @@ function dashTiles(d, g) {
   if (g.disk_pct !== null) tile('disk', 'Fullest disk', `${g.disk_pct}%`, '', level(diskKind(g.disk_pct), g.disk_name), 'storage', diskKind(g.disk_pct) || 'good', change(g.disk_pct, y.disk, '%'));
   else {
     const s = (g.storages || []).filter(x => x.pct !== null).sort((a, b) => b.pct - a.pct)[0];
-    if (s) tile('disk', 'Fullest storage', `${s.pct}%`, 'of its limit', level('', `${s.name} on ${s.recorder}`), 'storage');
+    if (s) tile('disk', 'Fullest storage', `${s.pct}%`, 'of its limit', level('', `${sizeText(s.used_gb)} of ${sizeText(s.size_gb)}, ${s.name}`), 'storage');
     else tile('disk', 'Fullest disk', '–', '', level('', 'Disks could not be read'), 'storage');
   }
   if (g.alarms) {
@@ -166,6 +166,8 @@ function dashTiles(d, g) {
   return row;
 }
 
+/** 3588.2 GB as '3.5 TB'. */
+const sizeText = gb => gb >= 1024 ? `${(gb / 1024).toFixed(1)} TB` : `${Math.round(gb)} GB`;
 const highAlarms = g => (g.alarms || []).filter(a => a.label === 'High').reduce((n, a) => n + a.value, 0);
 
 /** What needs attention, problems before warnings: { kind, what, detail, when, report }. */
@@ -257,7 +259,7 @@ function dashServers(g) {
     disks.slice(0, 3).forEach(x => c.append(dashMeter('Disk ' + x.name, x.pct + '%', x.pct, diskKind(x.pct))));
     if (unread.has(s.name)) {
       const stores = (g.storages || []).filter(x => x.recorder === s.name && x.pct !== null).slice(0, 3);
-      stores.forEach(x => c.append(dashMeter('Storage ' + x.name, x.pct + '% of its limit', x.pct, '')));
+      stores.forEach(x => c.append(dashMeter('Storage ' + x.name, `${sizeText(x.used_gb)} of ${sizeText(x.size_gb)}`, x.pct, '')));
       c.append(el('p', null, stores.length ? 'Disks could not be read. A storage near its limit is normal: XProtect then deletes or archives the oldest recordings.' : 'Disks could not be read.'));
     }
     if (s.up) c.append(el('p', null, `${s.recording} recording now`));
@@ -288,7 +290,7 @@ function dashHistory(h) {
   const mostAlarms = 2 * Math.ceil(Math.max(2, ...pts.map(p => p.alarms || 0)) / 2);   // even, so the middle line is a whole number
   row.append(
     dashChart('Cameras OK', `Lowest count in each period, of ${most} cameras`, h, 'ok', most, p => `${p.ok} of ${p.total}`, v => Math.round(v)),
-    dashChart('Fullest recorder disk', 'Highest percentage in each period', h, 'disk', 100, p => `${p.disk}%`, v => v + '%', DISK_BAD),
+    pts.some(p => p.disk !== null) ? dashChart('Fullest recorder disk', 'Highest percentage in each period', h, 'disk', 100, p => `${p.disk}%`, v => v + '%', DISK_BAD) : '',
     dashChart('Open alarms', 'Highest count in each period', h, 'alarms', mostAlarms, p => plural(p.alarms, 'open alarm'), v => Math.round(v)));
   sec.append(row);
   if (dashNumbers) {

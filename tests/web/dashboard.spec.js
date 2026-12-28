@@ -54,12 +54,13 @@ test('does not say all good when disks or alarms could not be read', async ({ pa
 });
 
 test('shows storage from XProtect when the disks could not be read', async ({ page, api }) => {
-  const storages = [{ recorder: 'REC01', name: 'Local', available: true, pct: 97 }, { recorder: 'REC02', name: 'Archive', available: false, pct: null }];
+  const storages = [{ recorder: 'REC01', name: 'Local', available: true, used_gb: 3588.2, size_gb: 5000, pct: 72 }, { recorder: 'REC02', name: 'Archive', available: false, used_gb: 0, size_gb: 0, pct: null }];
   api.answers['GET /api/dashboard'] = dashboard(168, { data: statusCheck({ disks: [], disk_pct: null, disks_unread: ['REC01'], storages }) });
   await page.goto('/#dashboard');
-  await expect(tile(page, 'Fullest storage')).toContainText('97% of its limit');
+  await expect(tile(page, 'Fullest storage')).toContainText('72% of its limit');
+  await expect(tile(page, 'Fullest storage')).toContainText('3.5 TB of 4.9 TB');
   await expect(tile(page, 'Fullest storage')).not.toHaveClass(/warn|bad/);   // nearly full is normal
-  await expect(page.locator('.d-server').filter({ hasText: 'REC01' })).toContainText('Storage Local');
+  await expect(page.locator('.d-server').filter({ hasText: 'REC01' })).toContainText('Storage Local3.5 TB of 4.9 TB');
   await expect(page.locator('.d-attention')).toContainText('Storage Archive on REC02');
 });
 

@@ -77,6 +77,11 @@ try {
     $o = Run 'open_alarms' @{ state = '9' }
     Check 'alarms: nothing matches' ($o -match 'Matching the filter: 0' -and $o -notmatch 'ERROR')
 
+    $o = Run 'storage'
+    $s = @(Csv 'storage-profiles')
+    Check 'storage: used space from the recording server' ($s.Count -eq 2 -and $s[0].'Used GB' -eq '970' -and $s[0].'Max GB' -eq '1000' -and $o -match 'Used space from: the recording server\.')
+    Check 'storage: says why a disk could not be read' ($o -match 'Could not read the disks on rec-b: this PC does not trust rec-b')
+
     # ---- the status strip and dashboard
     $o = Run '_glance'
     $g = if ($o -match '(?m)^XPA_GLANCE\|(\{.*\})\s*$') { ConvertFrom-Json $Matches[1] }
@@ -85,7 +90,7 @@ try {
     Check 'glance: each recording server, problems first' (@($g.servers).Count -eq 2 -and $g.servers[0].name -eq 'Rec B' -and $g.servers[0].ok -eq 0 -and $g.servers[0].total -eq 1 -and $g.servers[1].ok -eq 3 -and $g.servers[1].recording -eq 1)
     Check 'glance: disks' (@($g.disks).Count -eq 2 -and $g.disk_pct -eq 88 -and $g.disk_name -eq 'D: on rec-a' -and @($g.disks_unread) -contains 'Rec B')
     Check 'glance: why the disks could not be read' (@($g.disk_errors).Count -eq 1 -and $g.disk_errors[0].recorder -eq 'Rec B' -and $g.disk_errors[0].why -match 'does not trust rec-b')
-    Check 'glance: storages from XProtect, the lost one first' (@($g.storages).Count -eq 3 -and $g.storages[0].name -eq 'Archive' -and -not $g.storages[0].available -and $null -eq $g.storages[0].pct -and $g.storages[1].pct -eq 97)
+    Check 'glance: storages from XProtect, the lost one first' (@($g.storages).Count -eq 3 -and $g.storages[0].name -eq 'Archive' -and -not $g.storages[0].available -and $null -eq $g.storages[0].pct -and $g.storages[1].pct -eq 97 -and $g.storages[1].used_gb -eq 970 -and $g.storages[1].size_gb -eq 1000)
     Check 'glance: open alarms by priority' (@($g.alarms).Count -eq 2 -and @($g.alarms | Where-Object { $_.label -eq 'High' })[0].value -eq 1)
 
     # ---- actions: the list first, then only that list

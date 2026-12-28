@@ -111,12 +111,14 @@ function Set-VmsRoleOverallSecurity {
     [CmdletBinding(SupportsShouldProcess)] param($Role, [guid]$SecurityNamespace, [hashtable]$Permissions)
     $global:RoleSec["$SecurityNamespace"] = $Permissions
 }
+function Get-VmsStorage { param($RecordingServer) [pscustomobject]@{ Id = New-Id $(if ($RecordingServer.Name -eq 'Rec A') { 51 } else { 52 }); Name = 'Local'; DiskPath = 'D:\MediaDatabase'; MaxSize = 1000 * 1024; RetainMinutes = 1440; IsDefault = $true } }
+function Get-VmsArchiveStorage { param([Parameter(ValueFromPipeline)]$Storage) process { } }
 function Get-VmsToken { param([Parameter(ValueFromPipeline)]$Site) process { 'TOKEN' } }
 function Get-RecorderStatusService2 {
     [CmdletBinding()] param([Parameter(ValueFromPipeline)]$RecordingServer)
     process {
         $s = [pscustomobject]@{ Rec = $RecordingServer.Name }
-        $s | Add-Member ScriptMethod GetRecordingStorageStatus { param($token) [pscustomobject]@{ Name = "Local $($this.Rec)"; Path = 'D:\MediaDatabase'; Available = $true; UsedSpaceInBytes = [uint64]970; FreeSpaceInBytes = [uint64]30 } }
+        $s | Add-Member ScriptMethod GetRecordingStorageStatus { param($token) [pscustomobject]@{ StorageId = New-Id $(if ($this.Rec -eq 'Rec A') { 51 } else { 52 }); Name = "Local $($this.Rec)"; Path = 'D:\MediaDatabase'; Available = $true; UsedSpaceInBytes = [uint64]970GB; FreeSpaceInBytes = [uint64]30GB } }
         $s | Add-Member ScriptMethod GetArchiveStorageStatus { param($token) if ($this.Rec -eq 'Rec B') { [pscustomobject]@{ Name = 'Archive'; Path = 'E:\Archive'; Available = $false; UsedSpaceInBytes = [uint64]0; FreeSpaceInBytes = [uint64]0 } } }
         $s
     }

@@ -47,11 +47,10 @@ foreach ($r in @(Get-VmsRecordingServer)) {
     # size, not of the disk. A storage that has run for a while is always nearly full, so this is never a warning.
     if ($out.unchecked -notcontains [string]$r.Name) {
         try {
-            $svc = $r | Get-RecorderStatusService2 -ErrorAction Stop
-            $token = $r | Get-VmsToken -ErrorAction Stop
-            foreach ($s in @($svc.GetRecordingStorageStatus($token)) + @($svc.GetArchiveStorageStatus($token)) | Where-Object { $_ }) {
+            foreach ($s in Get-RecorderStorages $r) {
                 $size = [double]$s.UsedSpaceInBytes + [double]$s.FreeSpaceInBytes
                 $out.storages += [ordered]@{ recorder = [string]$r.Name; name = [string]$s.Name; available = "$($s.Available)" -eq 'True'
+                    used_gb = [math]::Round([double]$s.UsedSpaceInBytes / 1GB, 1); size_gb = [math]::Round($size / 1GB, 1)
                     pct = $(if ($size -gt 0) { [math]::Round(100 * [double]$s.UsedSpaceInBytes / $size) }) }
             }
         } catch { }
