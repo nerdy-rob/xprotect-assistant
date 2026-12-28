@@ -119,6 +119,7 @@ public sealed partial class Assistant
                     finally { _undoLock.Release(); }
                     AddDone(await RunUndo(e));
                     ClearOptionCache();
+                    Ps.ResetSessions();
                 }
             }
             catch (OperationCanceledException) { return; }
@@ -159,6 +160,7 @@ public sealed partial class Assistant
         var done = await RunUndo(entry);
         AddDone(done);
         ClearOptionCache();
+        Ps.ResetSessions();
         return (JsonObject)done.DeepClone();
     }
 
@@ -179,8 +181,14 @@ public sealed partial class Assistant
         try
         {
             var code = Preamble() + "\n$P = @{}\n" + Catalog.CommonPs.Trim() + "\n" + Catalog.GlancePs.Trim();
-            var r = await Ps.RunAsync(code, timeout: 240);
+            var r = await Ps.RunReusedAsync(code, 240);
             var m = GlanceRe.Match(r.Stdout);
+            // Before the dashboard says a recording server went away, ask again on a new connection.
+            if (r.Reused && m.Success && NewlyUnreachable(m.Groups[1].Value, profile))
+            {
+                r = await Ps.RunAsync(code, timeout: 240);
+                m = GlanceRe.Match(r.Stdout);
+            }
             if (m.Success && Conn.Profile == profile)
             {
                 _glanceData = JsonNode.Parse(m.Groups[1].Value);
@@ -192,6 +200,12 @@ public sealed partial class Assistant
         }
         catch (Exception e) { _glanceError = Trunc(e.Message, 200); }
         finally { _glanceRunning = false; }
+    }
+
+    private bool NewlyUnreachable(string json, string? profile)
+    {
+        static IEnumerable<string> Names(JsonNode? data) => (data?["unchecked"] as JsonArray ?? new JsonArray()).Select(ModelReply.Str);
+        return Names(JsonNode.Parse(json)).Except(_glanceProfile == profile ? Names(_glanceData) : Array.Empty<string>()).Any();
     }
 
     public async Task GlanceLoop(CancellationToken ct)
@@ -246,7 +260,7 @@ public sealed partial class Assistant
         try
         {
             var rep = Catalog.Reports["retention"];
-            var r = await Ps.RunAsync(Preamble() + "\n$P = @{}\n" + Catalog.CommonPs.Trim() + "\n" + rep.Script.Trim(), timeout: rep.Timeout);
+            var r = await Ps.RunReusedAsync(Preamble() + "\n$P = @{}\n" + Catalog.CommonPs.Trim() + "\n" + rep.Script.Trim(), rep.Timeout);
             var chart = r.Charts.OfType<JsonObject>().FirstOrDefault(c => ModelReply.Str(c["title"]) == "Retention status");
             if (r.ExitCode == 0 && !r.TimedOut && chart?["items"] is JsonArray items)
                 History.SetRetention(profile, Now(), new JsonArray(items.OfType<JsonObject>()

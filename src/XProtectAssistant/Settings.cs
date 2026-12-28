@@ -77,6 +77,8 @@ public sealed class Settings
     public int LocalMaxTokens => Math.Clamp(GetInt("LOCAL_MAX_TOKENS", 2048), 256, 16384);
     public int ConnectTimeout => GetInt("CONNECT_TIMEOUT", 45);
     public int ScriptTimeout => GetInt("SCRIPT_TIMEOUT", 120);
+    /// <summary>Keep a connected PowerShell open for the built-in read-only reports and checks.</summary>
+    public bool ReusePowerShell => Get("REUSE_POWERSHELL", "1") is not ("0" or "false" or "no" or "off");
     public double GlanceMinutes => GetDouble("GLANCE_MINUTES", 5);
     /// <summary>Days of status checks kept on this PC for the dashboard's charts.</summary>
     public int HistoryDays => Math.Clamp(GetInt("HISTORY_DAYS", 90), 1, 730);
@@ -132,6 +134,8 @@ public sealed class Settings
         # Seconds to wait for the connection step, and for a script
         CONNECT_TIMEOUT=45
         SCRIPT_TIMEOUT=120
+        # 1 keeps PowerShell open and connected between the built-in reports, which is faster; 0 starts a new one each time
+        REUSE_POWERSHELL=1
         # Full path to powershell.exe or pwsh.exe if auto-detection fails
         POWERSHELL_EXE=
         # Minutes between status checks for the status strip and the dashboard (0 turns both off)

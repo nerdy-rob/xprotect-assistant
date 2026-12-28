@@ -86,6 +86,7 @@ password) and `scheduled_undo.json`.
 | `LOCAL_MODEL_PATH` | the installed `model` folder | another ONNX Runtime GenAI model folder |
 | `LOCAL_PROMPT` | `compact` | `full` sends the small model the whole prompt |
 | `SCRIPT_TIMEOUT`, `CONNECT_TIMEOUT` | 120, 45 | seconds |
+| `REUSE_POWERSHELL` | 1 | keep a connected PowerShell open for the built-in read-only reports; 0 starts a new one each time |
 | `GLANCE_MINUTES` | 5 | minutes between checks for the status strip and dashboard; 0 turns both off |
 | `HISTORY_DAYS` | 90 | days of checks kept for the dashboard's charts |
 | `DASHBOARD_RETENTION_HOURS` | 24 | hours between the dashboard's retention checks; 0 turns them off |
@@ -93,6 +94,13 @@ password) and `scheduled_undo.json`.
 
 `XProtectAssistant.exe --selftest "list all cameras"` asks the configured AI one question without
 connecting to XProtect and prints the reply, which is a quick way to check the model works on a PC.
+
+The built-in read-only reports, pick-lists and background checks run in a PowerShell that stays open and connected to
+XProtect (two at most), so MilestonePSTools is not loaded again each time. Its cache is cleared before every report. It is
+closed after 15 minutes without use, after an hour, when you connect again and after any change you approve. Scripts from the AI and
+everything that changes XProtect always get a new PowerShell. `XProtectAssistant.exe --speedtest` times a few reports both
+ways on the last connection, changes nothing in XProtect, and also saves the result to `speedtest.txt` in the settings folder;
+add report names from `data/reports.json` to time others.
 
 The installer is not code-signed yet, so Chrome and Windows SmartScreen may warn about it.
 

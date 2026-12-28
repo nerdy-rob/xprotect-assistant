@@ -13,6 +13,8 @@ public sealed class PsResult
     public int ExitCode { get; set; }
     public bool TimedOut { get; set; }
     public double Duration { get; set; }
+    /// <summary>Ran in a PowerShell that was already open and connected.</summary>
+    public bool Reused { get; set; }
     public JsonArray Images { get; set; } = new();
     public JsonArray Charts { get; set; } = new();
     public JsonArray Files { get; set; } = new();
@@ -29,7 +31,7 @@ public sealed class PsResult
 }
 
 /// <summary>Runs scripts in Windows PowerShell (or pwsh) and collects the images, charts and files they save.</summary>
-public sealed class PowerShellRunner(Settings settings)
+public sealed partial class PowerShellRunner(Settings settings)
 {
     public const int MaxOutputChars = 20_000;
 
@@ -56,6 +58,20 @@ public sealed class PowerShellRunner(Settings settings)
 
     public string? Find() => Candidates().FirstOrDefault();
 
+    internal static ProcessStartInfo StartInfo(string exe, string scriptPath)
+    {
+        var psi = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
+            StandardInputEncoding = new UTF8Encoding(false),
+        };
+        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath }) psi.ArgumentList.Add(a);
+        return psi;
+    }
+
+    /// <summary>Runs a script in a PowerShell of its own.</summary>
     public async Task<PsResult> RunAsync(string code, IDictionary<string, string>? env = null, string? stdin = null,
                                          int? timeout = null, CancellationToken ct = default)
     {
@@ -75,14 +91,7 @@ public sealed class PowerShellRunner(Settings settings)
         {
             foreach (var exe in candidates)
             {
-                var psi = new ProcessStartInfo(exe)
-                {
-                    UseShellExecute = false, CreateNoWindow = true,
-                    RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                    StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
-                    StandardInputEncoding = new UTF8Encoding(false),
-                };
-                foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path }) psi.ArgumentList.Add(a);
+                var psi = StartInfo(exe, path);
                 if (env is not null) foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
                 psi.Environment["XPA_OUT_DIR"] = outDir;
                 Process proc;
@@ -122,21 +131,27 @@ public sealed class PowerShellRunner(Settings settings)
                          "\nSet POWERSHELL_EXE in the settings file to a working powershell.exe or pwsh.exe, " +
                          "and check that security software is not blocking XProtect Assistant from launching it.",
             };
-            result.Stdout = result.Stdout.Replace("\r\n", "\n");
-            result.Stderr = result.Stderr.Replace("\r\n", "\n");
-            (result.Images, result.Stdout) = CollectImages(outDir, result.Stdout);
-            result.Charts = CollectCharts(outDir);
-            result.Files = CollectFiles(outDir);
+            Finish(result, outDir, sw);
         }
         finally
         {
             try { Directory.Delete(outDir, true); } catch (Exception) { }
             try { File.Delete(path); } catch (Exception) { }
         }
+        return result;
+    }
+
+    /// <summary>Tidies the output and collects the images, charts and files the script left in its folder.</summary>
+    private static void Finish(PsResult result, string outDir, Stopwatch sw)
+    {
+        result.Stdout = result.Stdout.Replace("\r\n", "\n");
+        result.Stderr = result.Stderr.Replace("\r\n", "\n");
+        (result.Images, result.Stdout) = CollectImages(outDir, result.Stdout);
+        result.Charts = CollectCharts(outDir);
+        result.Files = CollectFiles(outDir);
         if (result.Stdout.Length > MaxOutputChars) result.Stdout = result.Stdout[..MaxOutputChars] + $"\n... output truncated at {MaxOutputChars} characters";
         if (result.Stderr.Length > MaxOutputChars) result.Stderr = result.Stderr[..MaxOutputChars] + $"\n... output truncated at {MaxOutputChars} characters";
         result.Duration = Math.Round(sw.Elapsed.TotalSeconds, 1);
-        return result;
     }
 
     // ------------------------------------------------------------------ images

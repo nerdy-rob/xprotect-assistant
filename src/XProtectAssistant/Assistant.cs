@@ -191,7 +191,7 @@ public sealed partial class Assistant
             bas["result"] = null;
             return bas;
         }
-        var result = await Ps.RunAsync(code, timeout: Math.Max(Settings.ScriptTimeout, rep.Timeout));
+        var result = await Ps.RunReusedAsync(code, Math.Max(Settings.ScriptTimeout, rep.Timeout));
         result.Stdout = StripModuleWarnings(result.Stdout);
         var ok = result.ExitCode == 0 && !result.TimedOut;
         bas["explanation"] = ok ? rep.Explanation : $"The {rep.Label.ToLowerInvariant()} did not finish. The output below says why.";
@@ -217,7 +217,7 @@ public sealed partial class Assistant
         if (!refresh && _optionCache.TryGetValue(key, out var hit) && Now() - hit.Ts < OptionTtl)
             return new JsonObject { ["options"] = hit.Options.DeepClone() };
         var code = Preamble() + "\n$P = @{}\n" + Catalog.CommonPs.Trim() + "\n" + script.Trim();
-        var r = await Ps.RunAsync(code, timeout: 180);
+        var r = await Ps.RunReusedAsync(code, 180);
         if (r.ExitCode != 0 && !OptionRe.IsMatch(r.Stdout))
             throw new ApiException(502, "Could not read the list from XProtect: " + Trunc(r.Stderr.Trim(), 300));
         var opts = OptionRe.Matches(r.Stdout)
@@ -244,7 +244,7 @@ public sealed partial class Assistant
         var err = "";
         foreach (var script in new[] { StorageRules.DiscoverPs, StorageRules.DiscoverPsFallback })
         {
-            var r = await Ps.RunAsync(Preamble() + "\n" + script);
+            var r = await Ps.RunReusedAsync(Preamble() + "\n" + script);
             var m = Regex.Match(r.Stdout, @"XPA_JSON\|(.*)");
             if (r.ExitCode == 0 && m.Success)
             {
@@ -576,6 +576,7 @@ public sealed partial class Assistant
         if (!_pending.TryRemove(approvalId, out var item))
             throw new ApiException(404, "This approval expired or was already used. Ask again to get a fresh script.");
         var result = await Ps.RunAsync(item.Code, timeout: item.Timeout);
+        Ps.ResetSessions();   // reports start with a new connection after a change
         ClearOptionCache();   // an approved change can rename, enable or remove items in the pick-lists
         if (item.Report == "enable_camera")
             result.Stdout = TakeUndoMarkers(result.Stdout, item.Profile ?? Conn.Profile ?? "");
