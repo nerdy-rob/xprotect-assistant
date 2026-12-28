@@ -7,6 +7,7 @@
 - **Updating keeps your model**: the installer copies the model from the version it replaces (2.0.3 or later), so there
   is nothing to download again.
 - **Updates close the running app**: the old version no longer keeps running from the tray after an update.
+- **Open pages notice an update**: the dashboard loads the new version by itself, and the chat offers a Reload button.
 - **New installs**: choose Download at the top of the page. It shows progress, and an interrupted download goes on from
   where it stopped. `Install-XProtectAssistant` downloads the model for you (`-SkipModel` leaves it out).
 - **PCs without internet**: copy the MSI and the model file over, then choose Use a downloaded file, or run
