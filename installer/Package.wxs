@@ -52,12 +52,19 @@
       <RegistrySearch Id="OldInstallFolder" Root="HKLM" Key="Software\XProtectAssistant" Name="InstallDir" Type="raw" Bitness="always64" />
     </Property>
     <CustomAction Id="KeepModel" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" Execute="immediate" Return="ignore" />
+    <!-- The app lives in the tray, so it is usually running during an update. Left running, the old version stays in
+         memory without its files (and its model), and starting the app only opens that old one. -->
+    <CustomAction Id="CloseApp" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" Execute="immediate" Return="ignore" />
+    <CustomAction Id="CloseAppCommand" Property="WixQuietExecCmdLine"
+                  Value="&quot;[System64Folder]taskkill.exe&quot; /F /IM XProtectAssistant.exe" />
     <CustomAction Id="RemoveModels" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" Execute="immediate" Return="ignore" />
     <CustomAction Id="KeepModelCommand" Property="WixQuietExecCmdLine"
                   Value="&quot;[System64Folder]robocopy.exe&quot; &quot;[OLDINSTALLDIR]model&quot; &quot;[LocalAppDataFolder]XProtectAssistant\models\from-installer&quot; /R:1 /W:1 /NP" />
     <CustomAction Id="RemoveModelsCommand" Property="WixQuietExecCmdLine"
                   Value="&quot;[System64Folder]cmd.exe&quot; /c rd /s /q &quot;[LocalAppDataFolder]XProtectAssistant\models&quot;" />
     <InstallExecuteSequence>
+      <Custom Action="CloseAppCommand" Before="CloseApp" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="CloseApp" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
       <Custom Action="KeepModelCommand" Before="KeepModel" Condition="WIX_UPGRADE_DETECTED AND OLDINSTALLDIR" />
       <Custom Action="KeepModel" Before="RemoveExistingProducts" Condition="WIX_UPGRADE_DETECTED AND OLDINSTALLDIR" />
       <!-- Uninstalling (not updating) also removes the model of the user who uninstalls; settings and schedules stay. -->

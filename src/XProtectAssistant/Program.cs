@@ -113,17 +113,26 @@ if (args.Length >= 1 && args[0] == "--speedtest")
 var url = settings.AppUrl();
 if (PortInUse(settings.Host is "0.0.0.0" or "::" ? "127.0.0.1" : settings.Host, settings.Port))
 {
-    // Already running (for example started from the Start menu twice): just open the page.
-    if (await IsThisApp(url))
+    var running = await RunningVersion(url);
+    // An older version can still be running after an update: stop it and take over.
+    if (running is not null && running != Settings.Version && StopOtherCopies())
+    {
+        Console.WriteLine($"Stopped version {running}, which was still running.");
+        running = null;
+    }
+    else if (running is null)
+    {
+        Tray.ShowError($"Another program is using port {settings.Port}, so XProtect Assistant cannot start.\n\n" +
+                       $"Close that program, or open the settings (Start menu > XProtect Assistant settings) and change PORT.");
+        return 1;
+    }
+    if (running is not null)
     {
         // Already running (for example started from the Start menu twice): just open the page.
         Console.WriteLine($"XProtect Assistant is already running at {url}.");
         if (!noBrowser) OpenBrowser(url);
         return 0;
     }
-    Tray.ShowError($"Another program is using port {settings.Port}, so XProtect Assistant cannot start.\n\n" +
-                   $"Close that program, or open the settings (Start menu > XProtect Assistant settings) and change PORT.");
-    return 1;
 }
 
 var appDir = AppContext.BaseDirectory;
@@ -298,15 +307,35 @@ catch (Exception e)
 Console.WriteLine("Stopped.");
 return 0;
 
-static async Task<bool> IsThisApp(string url)
+// Stops other copies started from this same install folder. False if there are none or one could not be stopped.
+static bool StopOtherCopies()
+{
+    var stopped = false;
+    foreach (var p in Process.GetProcessesByName("XProtectAssistant"))
+        using (p)
+        {
+            try
+            {
+                if (p.Id == Environment.ProcessId || !string.Equals(p.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) continue;
+                p.Kill();
+                if (!p.WaitForExit(10_000)) return false;
+                stopped = true;
+            }
+            catch (Exception e) { Console.WriteLine("Could not stop the running copy: " + e.Message); return false; }
+        }
+    return stopped;
+}
+
+/// The version of XProtect Assistant that answers at this address, or null when it is another program.
+static async Task<string?> RunningVersion(string url)
 {
     try
     {
         using var c = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
         var j = System.Text.Json.Nodes.JsonNode.Parse(await c.GetStringAsync(url + "/api/status"));
-        return j?["version"] is not null;
+        return (string?)j?["version"];
     }
-    catch (Exception) { return false; }
+    catch (Exception) { return null; }
 }
 
 static bool PortInUse(string host, int port)
