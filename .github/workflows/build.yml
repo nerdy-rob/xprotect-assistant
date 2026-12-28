@@ -217,9 +217,20 @@ jobs:
           $models = "$env:LOCALAPPDATA\XProtectAssistant\models"
           Msi '/i' (Get-Item old\*.msi).FullName old.log
           if (-not (Test-Path "$app\model\model.onnx.data")) { throw 'The old version did not install its model' }
+          # The app is in the tray during most updates, with the model loaded.
+          function Status { try { Invoke-RestMethod http://127.0.0.1:8000/api/status -TimeoutSec 5 } catch { $null } }
+          function WaitReady([string]$Which) {
+            foreach ($i in 1..60) { $s = Status; if ($s.model_status -eq 'ready') { break }; Start-Sleep -Seconds 3 }
+            if ($s.model_status -ne 'ready') { throw "The $Which version did not load its model: $($s | ConvertTo-Json -Compress)" }
+            Write-Host "Running: $($s.version), $($s.model)"
+            $s.version
+          }
+          Start-Process "$app\XProtectAssistant.exe" -ArgumentList '--no-browser'
+          $before = WaitReady 'old'
           $new = (Get-Item new\*.msi).FullName
           Msi '/i' $new new.log
-          Select-String -Path new.log -Pattern 'KeepModel|robocopy|WixQuietExec' | Select-Object -First 20 | ForEach-Object Line
+          if (Get-Process XProtectAssistant -ErrorAction SilentlyContinue) { throw 'The old version is still running after the update' }
+          Select-String -Path new.log -Pattern 'CloseApp|KeepModel|robocopy|WixQuietExec' | Select-Object -First 20 | ForEach-Object Line
           if (Test-Path "$app\model\model.onnx.data") { throw 'The old model is still in the install folder' }
           if (-not (Test-Path "$models\from-installer\model.onnx.data")) { throw 'The update did not keep the model' }
           $env:LOCAL_MODEL_URL = 'http://127.0.0.1:9/none.zip'   # a download would fail
@@ -227,7 +238,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The kept model was not used' }
           & "$app\XProtectAssistant.exe" --selftest 'list all cameras with their name and whether they are enabled' | Out-Host
           if ($LASTEXITCODE -ne 0) { throw 'The kept model did not answer' }
-          # A second update must leave the model alone.
+          Start-Process "$app\XProtectAssistant.exe" -ArgumentList '--no-browser'
+          $after = WaitReady 'new'
+          if ($after -eq $before) { throw "Still version $before after the update" }
+          # A second update, again with the app running, must leave the model alone.
           Msi '/i' $new again.log
           & "$app\XProtectAssistant.exe" --install-model | Out-Host
           if ($LASTEXITCODE -ne 0) { throw 'The second update lost the model' }
