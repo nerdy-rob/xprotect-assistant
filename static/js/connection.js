@@ -7,6 +7,8 @@ async function loadStatus() {
       fetch('/api/connection').then(r => r.json()),
     ]);
     connInfo = c; connected = c.connected;
+    // Test builds are 2.3.0-build.126, releases are 2.3.0
+    document.getElementById('version').textContent = 'Version ' + s.version.replace(/-build\.(\d+)$/, ' (build $1)');
     statusEl.textContent = '';
     statusEl.append(document.createTextNode(`${s.provider}: ${s.model}  |  ${s.commands} commands known` + (s.docs ? `, ${s.docs} with examples` : '')));
     const line = el('div');

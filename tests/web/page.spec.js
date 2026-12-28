@@ -99,3 +99,12 @@ test('a failed model download says why and can be tried again', async ({ page, a
   await expect(page.locator('#modelBar .bad')).toHaveText('The download stopped.');
   await expect(page.locator('#modelBar').getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
 });
+
+test('shows the version, and the build number of a test build', async ({ page, api }) => {
+  api.answers['GET /api/status'].version = '2.3.0-build.126';
+  await page.goto('/');
+  await expect(page.locator('#version')).toHaveText('Version 2.3.0 (build 126)');
+  api.answers['GET /api/status'].version = '2.3.0';
+  await page.reload();
+  await expect(page.locator('#version')).toHaveText('Version 2.3.0');
+});

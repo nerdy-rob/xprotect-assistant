@@ -21,6 +21,7 @@
   names like `Get-VmsCamera` were checked. A placeholder instead of a script is never run.
 - **Fixed**: while checking column names, the app could run part of a script before you approved it, including a
   command that changes something. It now only does that check with a single read-only command.
+- **Version number**: shown under the name at the top left, with the build number for a test build.
 - `XProtectAssistant.exe --speedtest` times reports both ways on your own system.
 
 ## 2.2.0
