@@ -1,4 +1,4 @@
-/* The status strip and the Dashboard tab. */
+/* The status strip, the AI model download and the Dashboard tab. */
 
 /* status strip */
 .glance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 7px 24px; font-size: 13px;
@@ -9,6 +9,16 @@
 .glance button:hover { color: var(--text); }
 .glance .g-item { cursor: pointer; } .glance .g-item:hover { color: var(--text); }
 .glance .g-age { margin-left: auto; }
+
+/* AI model download */
+.model-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 9px 24px; font-size: 13.5px;
+             border-bottom: 1px solid var(--line); background: var(--raised); }
+.model-bar[hidden] { display: none; }
+.model-bar .bad { color: var(--error); flex-basis: 100%; }
+.model-bar progress { width: 180px; accent-color: var(--accent); }
+.model-bar button { font: inherit; color: var(--text); background: none; border: 1px solid var(--line-hover); border-radius: 4px; padding: 3px 11px; cursor: pointer; }
+.model-bar button:hover:not(:disabled) { border-color: var(--accent); }
+.model-bar a { color: var(--muted); }
 
 /* dashboard */
 .dash { --good: #00b5a0; }

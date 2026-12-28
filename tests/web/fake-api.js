@@ -43,8 +43,13 @@ function dashboard(hours, over = {}) {
 const CONNECTED = { connected: true, profile: 'lab', server: 'http://lab', auth: 'windows', name: 'Lab', include_child_sites: false, recent: [] };
 const DISCONNECTED = { connected: false, profile: null, server: null, auth: null, name: null, include_child_sites: false, recent: [] };
 
+/** The built-in AI model on this PC (ModelStore.Status). */
+const model = (over = {}) => ({ installed: true, up_to_date: true, name: 'test model', url: 'http://127.0.0.1:9/model.zip', size: 1.4e9,
+  state: 'idle', done: 0, total: 0, error: '', ...over });
+
 const defaults = () => ({
-  'GET /api/status': { version: '0.0.0', provider: 'Built-in', model: 'test model', api_key_set: true, powershell: 'powershell.exe', commands: 500, docs: 400, model_status: 'ready' },
+  'GET /api/status': { version: '0.0.0', provider: 'local', model: 'test model', api_key_set: true, powershell: 'powershell.exe', commands: 500, docs: 400, model_status: 'ready' },
+  'GET /api/model': model(),
   'GET /api/connection': CONNECTED,
   'GET /api/reports': reports,
   'GET /api/glance': { enabled: true, connected: true, running: false, error: '', age: 30, data: statusCheck() },
@@ -83,4 +88,4 @@ const test = base.test.extend({
   }, { auto: true }],
 });
 
-module.exports = { test, expect: base.expect, NOW, CONNECTED, DISCONNECTED, result, statusCheck, dashboard, fail, reports };
+module.exports = { test, expect: base.expect, NOW, CONNECTED, DISCONNECTED, result, statusCheck, model, dashboard, fail, reports };

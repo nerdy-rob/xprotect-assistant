@@ -15,7 +15,8 @@ async function loadStatus() {
     b.type = 'button'; b.onclick = openConn;
     line.append(b);
     statusEl.append(line);
-    if (!s.api_key_set) statusEl.append(el('div', 'warn', 'AI provider not configured (API key or LOCAL_MODEL). Edit .env and restart.'));
+    if (s.provider === 'local') loadModel();
+    else if (!s.api_key_set) statusEl.append(el('div', 'warn', 'AI provider not configured (API key). Edit .env and restart.'));
     if (!s.powershell) statusEl.append(el('div', 'warn', 'PowerShell not found. Set POWERSHELL_EXE in .env.'));
     return c;
   } catch { statusEl.textContent = 'Cannot reach the server.'; return null; }

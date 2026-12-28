@@ -1,6 +1,6 @@
 // The page itself: its files, the connection window, the status line and the undo bar.
 const fs = require('fs'), path = require('path');
-const { test, expect, NOW, CONNECTED, DISCONNECTED, fail } = require('./fake-api');
+const { test, expect, NOW, CONNECTED, DISCONNECTED, model, fail } = require('./fake-api');
 
 test('loads every file in static/css and static/js, and asks the browser to check them for updates', async ({ page }) => {
   const seen = {};
@@ -18,7 +18,7 @@ test('loads every file in static/css and static/js, and asks the browser to chec
 });
 
 test('says what is missing in the setup', async ({ page, api }) => {
-  Object.assign(api.answers['GET /api/status'], { api_key_set: false, powershell: null });
+  Object.assign(api.answers['GET /api/status'], { provider: 'openai', api_key_set: false, powershell: null });
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Connected to Lab');
   await expect(page.locator('#status')).toContainText('AI provider not configured');
@@ -78,4 +78,24 @@ test('a camera that will be switched back shows in the undo bar', async ({ page,
   await expect(bar).toContainText('(in 10 min)');
   await bar.getByRole('button', { name: 'Cancel' }).click();
   await expect(bar).toBeHidden();
+});
+
+test('a missing AI model can be downloaded, with progress, and the strip goes away when it is ready', async ({ page, api }) => {
+  api.answers['GET /api/model'] = model({ installed: false, up_to_date: false });
+  api.answers['POST /api/model/download'] = () => api.answers['GET /api/model'] = model({ installed: false, up_to_date: false, state: 'downloading', done: 0.7e9, total: 1.4e9 });
+  await page.goto('/');
+  const bar = page.locator('#modelBar');
+  await expect(bar).toContainText('The AI model is not on this PC yet. It is a one-time download of 1.4 GB');
+  await bar.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect(bar).toContainText('Downloading the AI model: 50% (0.7 of 1.4 GB)');
+  await expect(bar.getByRole('button', { name: 'Stop' })).toBeVisible();
+  api.answers['GET /api/model'] = model();
+  await expect(bar).toBeHidden();
+});
+
+test('a failed model download says why and can be tried again', async ({ page, api }) => {
+  api.answers['GET /api/model'] = model({ installed: false, up_to_date: false, error: 'The download stopped.' });
+  await page.goto('/');
+  await expect(page.locator('#modelBar .bad')).toHaveText('The download stopped.');
+  await expect(page.locator('#modelBar').getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
 });

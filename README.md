@@ -4,7 +4,7 @@ A local app that turns plain-English Milestone XProtect admin tasks into
 [MilestonePSTools](https://www.milestonepstools.com) PowerShell. Read-only scripts run
 immediately. Anything that changes or deletes waits for your **Approve & Execute** click.
 
-**Version 2.** One installer, no Python and no Ollama: the app is built on .NET 10 and includes a small AI
+**Version 2.** One installer, no Python and no Ollama: the app is built on .NET 10 and comes with a small AI
 model that runs on your PC. Tested against XProtect 2026 R2 with MilestonePSTools 25.2. See
 [CHANGELOG.md](CHANGELOG.md) for what is included, and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for how it
 is built and released.
@@ -32,9 +32,11 @@ be wrong, and the small built-in model in particular needs checking.
    running in the system tray (next to the clock). Right-click the tray icon for **Open**, **Settings**,
    **Open log**, **Start with Windows** and **Quit**. There is no console window; what it used to show is in
    `%LOCALAPPDATA%\XProtectAssistant\logs\XProtectAssistant.log`.
+4. Choose **Download** at the top of the page to fetch the built-in AI model (1.4 GB, once). Quick reports work
+   without it. An update from an earlier version keeps the model you already have.
 
 Or from PowerShell, with the module on the PowerShell Gallery (it downloads the latest release, checks its
-SHA-256 and installs it). An administrator PowerShell window works best: there are no prompts during the
+SHA-256, installs it, and fetches the AI model if this PC does not have it; `-SkipModel` leaves the model out). An administrator PowerShell window works best: there are no prompts during the
 install, and the app is still started without administrator rights. From a normal window, Windows asks for
 administrator permission when it installs:
 
@@ -47,7 +49,15 @@ To install somewhere other than `C:\Program Files`, add `-InstallFolder 'D:\XPro
 the folder you chose, whether you installed with the module or the installer wizard.
 
 `Get-XProtectAssistant` shows the installed and latest versions, and `Uninstall-XProtectAssistant` removes the
-app (your settings and schedules are kept).
+app and its AI model (your settings and schedules are kept).
+
+### On a PC without internet
+
+Download two files on another PC and copy them over: the MSI from the
+[latest release](https://github.com/nerdy-rob/xprotect-assistant/releases/latest), and the
+[AI model file](https://github.com/nerdy-rob/xprotect-assistant/releases/tag/model-ft1). Install the MSI, start the app
+and choose **Use a downloaded file** at the top of the page. For later updates you only need the MSI, unless its
+release notes mention a new model.
 
 The PC also needs Windows PowerShell 5.1 (part of Windows) and the
 [MilestonePSTools](https://www.milestonepstools.com) module, because every script runs through it.
@@ -57,11 +67,14 @@ out). With the MSI installer, install it yourself from an administrator PowerShe
 
 ## The built-in AI model
 
-The installer includes a small model that runs inside the app through
+A small model runs inside the app through
 [ONNX Runtime GenAI](https://github.com/microsoft/onnxruntime-genai): Qwen3-1.7B, fine-tuned on a worked example for
 every MilestonePSTools command ([nerdy-rob/xprotect-assistant-qwen3-1.7b](https://huggingface.co/nerdy-rob/xprotect-assistant-qwen3-1.7b),
-see [training/](training/README.md)), int4, about 1 GB:
+see [training/](training/README.md)), int4. It is
+a separate 1.4 GB download (1.6 GB on disk), so app updates stay small:
 
+- It is kept in `%LOCALAPPDATA%\XProtectAssistant\models`, per Windows user, and every file is checked against the
+  SHA-256 in the app before it is used. An interrupted download goes on from where it stopped.
 - On a PC with a DirectX 12 graphics card it runs on the card (DirectML).
 - Otherwise it runs on the processor. On a typical desktop processor a question takes about one to
   three minutes; a graphics card is much faster. If the card runs out of memory the app switches to the
@@ -83,7 +96,8 @@ password) and `scheduled_undo.json`.
 |---|---|---|
 | `AI_PROVIDER` | `local` | `local`, `anthropic` or `openai` |
 | `LOCAL_DEVICE` | `auto` | `auto` (graphics card, else processor), `dml` or `cpu` |
-| `LOCAL_MODEL_PATH` | the installed `model` folder | another ONNX Runtime GenAI model folder |
+| `LOCAL_MODEL_PATH` | empty (the downloaded model) | another ONNX Runtime GenAI model folder |
+| `LOCAL_MODEL_URL` | the GitHub release | another address for the model file, such as a server on your own network |
 | `LOCAL_PROMPT` | `compact` | `full` sends the small model the whole prompt |
 | `SCRIPT_TIMEOUT`, `CONNECT_TIMEOUT` | 120, 45 | seconds |
 | `REUSE_POWERSHELL` | 1 | keep a connected PowerShell open for the built-in read-only reports; 0 starts a new one each time |
@@ -384,4 +398,4 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
 
 MIT, see [LICENSE](LICENSE). Free to use, change and share; it comes with no warranty, so test in a lab
 before using it on a production system. The built-in model, a fine-tuned Qwen3-1.7B, is licensed under Apache 2.0
-(`model\LICENSE.txt` in the install folder).
+(`LICENSE.txt` in the model's folder).

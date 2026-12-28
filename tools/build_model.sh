@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the model that ships inside the installer. Runs in GitHub Actions only: users never need Python.
+# Converts the built-in model for its own release (model.yml). Runs in GitHub Actions only: users never need Python.
 #   tools/build_model.sh <output folder>
 # Converts the model to ONNX with int4 weights for ONNX Runtime GenAI (DirectML, which also runs on the processor).
 #   MODEL_ID    the Hugging Face model to ship (the fine-tuned one, see training/)

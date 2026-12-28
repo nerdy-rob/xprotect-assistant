@@ -346,7 +346,7 @@ public sealed partial class Assistant
         }
         if (!Llm.Configured)
             throw new ApiException(500, Llm.Name == "local"
-                ? "The built-in model is missing. Reinstall XProtect Assistant, or set AI_PROVIDER in the settings file."
+                ? ModelStore.MissingHelp
                 : $"No API key for {Llm.Name} found. Add it to the settings file ({Settings.UserEnvPath}) and restart.");
 
         StorageTarget? target = null;

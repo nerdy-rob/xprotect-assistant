@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 2.3.0
 
+- **Much smaller updates**: the installer is about 80 MB instead of 1.4 GB, because the AI model is now a separate
+  download that you only need once.
+- **Updating keeps your model**: the installer copies the model from the version it replaces (2.0.3 or later), so there
+  is nothing to download again.
+- **New installs**: choose Download at the top of the page. It shows progress, and an interrupted download goes on from
+  where it stopped. `Install-XProtectAssistant` downloads the model for you (`-SkipModel` leaves it out).
+- **PCs without internet**: copy the MSI and the model file over, then choose Use a downloaded file, or run
+  `Install-XProtectAssistant -ModelFile`.
 - **Faster reports**: the built-in read-only reports, pick-lists and status checks now share a PowerShell that stays open
   and connected, instead of loading MilestonePSTools and connecting every time. AI scripts and anything that changes
   XProtect still get a new one. `REUSE_POWERSHELL=0` turns it off.
