@@ -328,9 +328,20 @@ public sealed partial class Assistant
             if (ScheduleRequest.Parse(text, Catalog) is { } wanted) return ScheduleReply(wanted);
             var reportId = ReportCatalog.MatchReport(text);
             if (reportId is not null && Llm.Configured && IsDetailedQuestion(text)) reportId = null;
-            if (reportId is not null && Catalog.Reports[reportId].NeedsInput)
+            // No known wording: a model trained for it says which report fits, which is much faster than writing a script.
+            if (reportId is null && !IsDetailedQuestion(text) && !StorageRules.WantsStorageChange(text)
+                && Llm is LocalLlm { Configured: true, ChoosesReports: true } chooser)
             {
-                var form = TextReply($"The {Catalog.Reports[reportId].Label.ToLowerInvariant()} needs some details first. Fill in the form to run it.");
+                try { reportId = await chooser.ChooseReportAsync(text, Catalog, ct); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e) { Console.WriteLine("[local] choosing a report failed: " + e.Message); }
+            }
+            // An action is never run from a chat message: its form opens, and the person runs it from there.
+            if (reportId is not null && (Catalog.Reports[reportId].NeedsInput || Catalog.Reports[reportId].Changes))
+            {
+                var form = TextReply(Catalog.Reports[reportId].Changes
+                    ? $"\"{Catalog.Reports[reportId].Label}\" does this. Fill in the form to run it. Nothing has changed yet."
+                    : $"The {Catalog.Reports[reportId].Label.ToLowerInvariant()} needs some details first. Fill in the form to run it.");
                 form["open_report"] = reportId;
                 if (Llm.Configured) form["ask_ai"] = true;
                 return form;

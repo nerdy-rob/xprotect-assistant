@@ -53,6 +53,8 @@ jobs:
           ./app/XProtectAssistant.exe --prompts "$PWD/training/out/questions.jsonl" "$PWD/training/out/all.jsonl" | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "--prompts failed ($LASTEXITCODE)" }
           python -c "import json; rows=[json.loads(l) for l in open('training/out/all.jsonl',encoding='utf-8')]; [open(f'training/out/{s}.jsonl','w',encoding='utf-8').writelines(json.dumps(r,ensure_ascii=False)+'\n' for r in rows if r['split']==s) for s in ('train','eval')]; print(len(rows), 'rows')"
+          python training/reports.py --out training/out
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem training/out | Format-Table Name, Length
       - uses: actions/upload-artifact@v7
         with:
@@ -60,6 +62,8 @@ jobs:
           path: |
             training/out/train.jsonl
             training/out/eval.jsonl
+            training/out/reports-train.jsonl
+            training/out/reports-test.jsonl
       - name: Publish as the training-data pre-release
         if: inputs.publish
         shell: pwsh
@@ -73,4 +77,4 @@ jobs:
           } else {
             gh release edit training-data --notes $notes
           }
-          gh release upload training-data training/out/train.jsonl training/out/eval.jsonl --clobber
+          gh release upload training-data training/out/train.jsonl training/out/eval.jsonl training/out/reports-train.jsonl training/out/reports-test.jsonl --clobber

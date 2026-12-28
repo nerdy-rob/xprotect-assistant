@@ -17,6 +17,12 @@
         curl.exe --location --output t.ps1 raw.githubusercontent.com/nerdy-rob/xprotect-assistant/main/training/train-on-windows.ps1
         powershell -executionpolicy bypass -file t.ps1
     Add -retrain to train again after the examples change.
+
+    To run a round unattended after another job on the same card:
+        -Python <python.exe>    use this Python 3.12 instead of installing a private copy
+        -FromRelease            take the training data, prompts included, from the "training-data" pre-release, so
+                                the app need not be installed
+        -Compare <model>        also score an earlier model (a Hugging Face id or a folder) on the same script questions
 #>
 [CmdletBinding()]
 param(
@@ -24,13 +30,16 @@ param(
     [string]$Branch = 'main',
     [switch]$SkipBaseScore,
     [switch]$Retrain,   # train, score and convert again (keeps Python, packages and the before score)
-    [double]$Epochs = 3
+    [double]$Epochs = 3,
+    [string]$Python = '',
+    [switch]$FromRelease,
+    [string]$Compare = ''
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
-if ($Retrain) { Remove-Item (Join-Path $Folder 'done-train'), (Join-Path $Folder 'done-score-tuned'), (Join-Path $Folder 'done-convert') -ErrorAction SilentlyContinue }
+if ($Retrain) { Remove-Item (Join-Path $Folder 'done-train'), (Join-Path $Folder 'done-score-tuned'), (Join-Path $Folder 'done-convert'), (Join-Path $Folder 'done-score-reports') -ErrorAction SilentlyContinue; Remove-Item (Join-Path $Folder 'checkpoints') -Recurse -Force -ErrorAction SilentlyContinue }
 Start-Transcript -Path (Join-Path $Folder 'train.log') -Append | Out-Null
 $env:HF_HOME = Join-Path $Folder 'hf'
 $env:PYTHONUTF8 = '1'
@@ -54,7 +63,7 @@ try {
     Run 'nvidia-smi' @('--query-gpu=name,memory.total,driver_version', '--format=csv')
 
     $pyDir = Join-Path $Folder 'python'
-    $py = Join-Path $pyDir 'python.exe'
+    $py = if ($Python) { $Python } else { Join-Path $pyDir 'python.exe' }
     Step '2. Python 3.12 (private copy)'
     if (-not (Test-Path $py)) {
         $setup = Join-Path $Folder 'python-3.12.10-amd64.exe'
@@ -96,6 +105,12 @@ try {
         Run $venvPy @('training/examples.py')
         Run $venvPy @('training/build_dataset.py')
     } finally { Pop-Location }
+    if ($FromRelease) {
+        foreach ($f in 'train.jsonl', 'eval.jsonl', 'reports-train.jsonl', 'reports-test.jsonl') {
+            Invoke-WebRequest "https://github.com/nerdy-rob/xprotect-assistant/releases/download/training-data/$f" -OutFile (Join-Path $data $f) -UseBasicParsing
+        }
+        Get-FileHash (Join-Path $data '*.jsonl') | ForEach-Object { Write-Host "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
+    } else {
     # The app can be installed on any drive: the installer records where (older installers: the Start menu shortcut).
     $appDir = (Get-ItemProperty 'HKLM:\SOFTWARE\XProtectAssistant' -Name InstallDir -ErrorAction SilentlyContinue).InstallDir
     $lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\XProtect Assistant\XProtect Assistant.lnk'
@@ -105,6 +120,8 @@ try {
     if (-not (Test-Path $exe)) { throw "XProtect Assistant is not installed ($exe); it is needed for the prompts." }
     Run $exe @('--prompts', (Join-Path $repo 'training\out\questions.jsonl'), (Join-Path $data 'all.jsonl'))
     Run $venvPy @('-c', "import json,sys; d=sys.argv[1]; rows=[json.loads(l) for l in open(d+'/all.jsonl',encoding='utf-8')]; [open(d+f'/{s}.jsonl','w',encoding='utf-8').writelines(json.dumps(r,ensure_ascii=False)+'\n' for r in rows if r['split']==s) for s in ('train','eval')]; print(len(rows),'examples')", $data)
+    Run $venvPy @((Join-Path $repo 'training\reports.py'), '--out', $data)
+    }
 
     Push-Location $Folder
     try {
@@ -115,13 +132,23 @@ try {
         }
         if (-not (Done 'train')) {
             Step '7. Train (about an hour)'
-            Run $venvPy @((Join-Path $repo 'training\train_lora.py'), '--data', (Join-Path $data 'train.jsonl'), '--eval', (Join-Path $data 'eval.jsonl'), '--out', 'merged', '--epochs', "$Epochs")
+            Run $venvPy @((Join-Path $repo 'training\train_lora.py'), '--data', (Join-Path $data 'train.jsonl'), (Join-Path $data 'reports-train.jsonl'), '--eval', (Join-Path $data 'eval.jsonl'), '--out', 'merged', '--epochs', "$Epochs")
             Mark 'train'
         }
         if (-not (Done 'score-tuned')) {
             Step '8. Score the trained model'
             Run $venvPy @((Join-Path $repo 'training\score.py'), '--model', 'merged', '--data', (Join-Path $data 'eval.jsonl'), '--out', 'tuned_replies.jsonl')
             Mark 'score-tuned'
+        }
+        if (-not (Done 'score-reports')) {
+            Step '8b. Score choosing a report'
+            Run $venvPy @((Join-Path $repo 'training\score_reports.py'), '--model', 'merged', '--data', (Join-Path $data 'reports-test.jsonl'), '--out', 'report_replies.jsonl')
+            Mark 'score-reports'
+        }
+        if ($Compare -and -not (Done 'score-compare')) {
+            Step "8c. Score the earlier model ($Compare)"
+            Run $venvPy @((Join-Path $repo 'training\score.py'), '--model', $Compare, '--data', (Join-Path $data 'eval.jsonl'), '--out', 'compare_replies.jsonl')
+            Mark 'score-compare'
         }
         if (-not (Done 'convert')) {
             Step '9. Convert for the app (ONNX int4, DirectML)'
@@ -130,13 +157,14 @@ try {
             Run $venvPy @('-m', 'onnxruntime_genai.models.builder', '-m', 'Qwen/Qwen3-1.7B', '-i', 'merged', '-o', 'model-tuned', '-p', 'int4', '-e', 'dml', '-c', 'convert-cache', '--extra_options', 'hf_token=false')
             if (Test-Path 'merged\LICENSE') { Copy-Item 'merged\LICENSE' 'model-tuned\LICENSE.txt' }
             Set-Content 'model-tuned\model_name.txt' 'Qwen3-1.7B int4, fine-tuned for XProtect Assistant'
+            Set-Content 'model-tuned\chooses_reports.txt' 'This model was trained to choose a built-in report (training/reports.py).'
             Remove-Item 'convert-cache' -Recurse -Force -ErrorAction SilentlyContinue
             Mark 'convert'
         }
     } finally { Pop-Location }
 
     Step 'Finished'
-    foreach ($f in 'base_replies.jsonl', 'tuned_replies.jsonl') {
+    foreach ($f in 'base_replies.jsonl', 'compare_replies.jsonl', 'tuned_replies.jsonl') {
         $path = Join-Path $Folder $f
         if (Test-Path $path) {
             $rows = @(Get-Content $path -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })

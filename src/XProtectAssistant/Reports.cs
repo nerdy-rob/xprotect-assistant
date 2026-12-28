@@ -23,6 +23,10 @@ public sealed class ReportCatalog
     public List<string> Order { get; } = new();
     public string CommonPs { get; private set; } = "";
     public string GlancePs { get; private set; } = "";
+    /// <summary>What the built-in model is told when it chooses a report (data/report_chooser.txt).</summary>
+    public string ChooserPrompt { get; private set; } = "";
+    /// <summary>The reports and actions it may choose from.</summary>
+    public List<string> ChooserIds { get; } = new();
     public Dictionary<string, string> OptionScripts { get; } = new(StringComparer.Ordinal);
 
     public static ReportCatalog Load(string dataDir)
@@ -47,7 +51,16 @@ public sealed class ReportCatalog
         cat.GlancePs = File.ReadAllText(Path.Combine(dataDir, "reports", "_glance.ps1"));
         foreach (var f in Directory.GetFiles(Path.Combine(dataDir, "options"), "*.ps1"))
             cat.OptionScripts[Path.GetFileNameWithoutExtension(f)] = File.ReadAllText(f);
+        cat.ChooserPrompt = File.ReadAllText(Path.Combine(dataDir, "report_chooser.txt")).Replace("\r\n", "\n").Trim();
+        foreach (Match m in Regex.Matches(cat.ChooserPrompt, @"^- (\w+):", RegexOptions.Multiline)) cat.ChooserIds.Add(m.Groups[1].Value);
         return cat;
+    }
+
+    /// <summary>The report named in a reply such as {"report": "storage"}; null for "none" and anything else.</summary>
+    public string? ChosenReport(string? reply)
+    {
+        var m = Regex.Match(reply ?? "", "\"report\"\\s*:\\s*\"(\\w+)\"");
+        return m.Success && ChooserIds.Contains(m.Groups[1].Value) && Reports.ContainsKey(m.Groups[1].Value) ? m.Groups[1].Value : null;
     }
 
     private const RegexOptions I = RegexOptions.IgnoreCase;

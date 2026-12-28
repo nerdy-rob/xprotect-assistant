@@ -249,7 +249,33 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
         return sb.ToString();
     }
 
-    public async Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default)
+    /// <summary>Whether the installed model was trained to choose a built-in report (training/reports.py). Older models
+    /// and models of the user's own were not, and are never asked.</summary>
+    public bool ChoosesReports => File.Exists(Path.Combine(s.LocalModelPath, "chooses_reports.txt"));
+
+    /// <summary>The prompt for choosing a report; training/reports.py writes the same text for training.</summary>
+    public static string ChooserPrompt(string question, string chooser) =>
+        $"<|im_start|>system\n{chooser}<|im_end|>\n<|im_start|>user\n{question}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+
+    /// <summary>The report or action that answers the question, or null when the model names none.</summary>
+    public async Task<string?> ChooseReportAsync(string question, ReportCatalog catalog, CancellationToken ct = default)
+    {
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["report"] = new JsonObject { ["enum"] = new JsonArray(catalog.ChooserIds.Append("none").Select(x => (JsonNode)x).ToArray()) },
+            },
+            ["required"] = new JsonArray("report"), ["additionalProperties"] = false,
+        };
+        return catalog.ChosenReport(await RunAsync(ChooserPrompt(question, catalog.ChooserPrompt), schema, 32, ct));
+    }
+
+    public async Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default) =>
+        ModelReply.ParseLoose(await RunAsync(BuildPrompt(messages, system), ModelReply.Schema, s.LocalMaxTokens, ct));
+
+    private async Task<string> RunAsync(string prompt, JsonObject schema, int maxTokens, CancellationToken ct)
     {
         if (!Configured)
             throw new BadReplyException($"The built-in model was not found in {s.LocalModelPath}. Reinstall XProtect Assistant, or set " +
@@ -261,9 +287,7 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            var prompt = BuildPrompt(messages, system);
-            string text;
-            try { text = await Task.Run(() => Generate(prompt, ct), ct); }
+            try { return await Task.Run(() => Generate(prompt, schema, maxTokens, ct), ct); }
             catch (Exception e) when (e is not OperationCanceledException && _device == "graphics card" && s.LocalDevice == "auto")
             {
                 // The graphics card can run out of memory (for example when another program holds a model on it).
@@ -273,20 +297,19 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
                 _tokenizer = null; _model = null; _device = "";
                 await Task.Run(() => Load(new[] { "cpu" }), ct);
                 if (_model is null) throw new BadReplyException("The built-in model failed on the graphics card and could not load on the processor: " + _loadError);
-                text = await Task.Run(() => Generate(prompt, ct), ct);
+                return await Task.Run(() => Generate(prompt, schema, maxTokens, ct), ct);
             }
-            return ModelReply.ParseLoose(text);
         }
         finally { _gate.Release(); }
     }
 
-    private string Generate(string prompt, CancellationToken ct)
+    private string Generate(string prompt, JsonObject schema, int maxTokens, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
         using var sequences = _tokenizer!.Encode(prompt);
         var promptTokens = sequences[0].Length;
         using var gp = new GeneratorParams(_model!);
-        gp.SetSearchOption("max_length", promptTokens + s.LocalMaxTokens);
+        gp.SetSearchOption("max_length", promptTokens + maxTokens);
         gp.SetSearchOption("do_sample", false);
         var guided = false;
         try
@@ -297,7 +320,7 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
             {
                 var args = setGuidance.GetParameters().Select((p, i) => i switch
                 {
-                    0 => (object?)"json_schema", 1 => ModelReply.Schema.ToJsonString(),
+                    0 => (object?)"json_schema", 1 => schema.ToJsonString(),
                     _ => p.HasDefaultValue ? p.DefaultValue : (p.ParameterType == typeof(bool) ? false : null),
                 }).ToArray();
                 setGuidance.Invoke(gp, args);

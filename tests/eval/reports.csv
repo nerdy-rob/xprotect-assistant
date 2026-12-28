@@ -1,0 +1,139 @@
+question,report
+Do we have any cameras that dropped off the network?,health
+Is something up with any of the cameras?,health
+Which cameras lost their signal?,health
+cams down?,health
+Is every recorder up?,recorders
+Did a recording server drop out?,recorders
+Is failover active anywhere?,recorders
+Are any cameras showing the wrong hour?,clocks
+Is the camera time accurate?,clocks
+cameras with bad timestamps,clocks
+Is there anything in alarm?,open_alarms
+What alarms do I still have to deal with?,open_alarms
+unhandled alarms,open_alarms
+Who removed a user last week?,log
+Has anything failed in the past few hours?,log
+What do the logs say about today?,log
+Are the recording disks getting full?,storage
+How much space do we have left?,storage
+Will the drives overflow soon?,storage
+disk space?,storage
+Which of our cameras takes up the most storage?,retention
+How old is the oldest footage?,retention
+Do we really hold 90 days of video?,retention
+Which camera is the biggest space hog?,retention
+Which online cams aren't recording at the moment?,recording
+Did somebody disable recording on any camera?,recording
+Is anything not being recorded?,recording
+What footage have we locked?,evidence
+Any evidence locks about to run out?,evidence
+bookmarks from the past week,evidence
+Can I get a CSV with every camera and its IP?,camera_report
+Export the camera list to Excel.,camera_report
+Download a report of all our cameras.,camera_report
+Which cameras don't use H.265?,camera_streams
+How many of our cameras are 1080p?,camera_streams
+What fps are the cameras running?,camera_streams
+What camera brands are on this system?,camera_models
+How many Bosch cameras are there?,camera_models
+Which models do we have the most of?,camera_models
+Are the Axis cameras all on one firmware version?,firmware
+Which cameras are due for new firmware?,firmware
+firmware per model,firmware
+Do two cameras have the same name?,naming
+Which camera names don't fit the pattern SITE-###?,naming
+Are our cameras named properly?,naming
+Which cameras have no motion detection?,motion
+How sensitive is motion detection on each camera?,motion
+is motion on for every camera,motion
+I need all serial numbers and MAC addresses.,inventory
+What are the IPs of all our devices?,inventory
+Asset list of the hardware for the auditor.,inventory
+How many cams are there per server?,device_counts
+What's the total number of devices?,device_counts
+Which recording server carries the most cameras?,device_counts
+Is anything switched off that shouldn't be?,disabled
+Show all disabled cameras and microphones.,disabled
+Which hardware is turned off?,disabled
+Show the licence status.,licences
+How many more cameras can we add on our licence?,licences
+When does Care Plus run out?,licences
+Who are the admins?,access
+Which people belong to which role?,access
+Who is allowed into the system?,access
+Is any basic user account locked?,basic_users
+Show the non-Windows accounts.,basic_users
+basic accounts overview,basic_users
+Which devices are not encrypted?,security
+Do any cameras have a password older than a year?,security
+How safe is our hardware setup?,security
+Are any cameras still on the factory password?,passwords
+Which cameras have identical passwords?,passwords
+Any devices with no password?,passwords
+What do our rules do?,rules
+Which rules are turned off?,rules
+Is there a rule for motion at night?,rules
+Back up the VMS config.,backup
+I need a copy of the system settings before tonight's work.,backup
+Export the full configuration.,backup
+Snapshot wall of every camera.,snapshots
+Can I see what all cameras are showing?,snapshots
+one picture per camera please,snapshots
+Is there a gap in the Canteen recordings?,playback
+Did Bike Shed record last night?,playback
+Check whether Parking Level 2 has footage for the last 4 hours.,playback
+Put MEL- in front of every camera name.,rename_cameras
+Add (spare) to the end of all the cameras on REC3.,rename_cameras
+Mass rename my cameras.,rename_cameras
+All cameras to 15 fps please.,frame_rate
+Reduce every camera to 6 frames a second.,frame_rate
+Set all the Docks cameras to 20 fps.,frame_rate
+Create a role called Watch Floor for live viewing only.,new_role
+New role Evidence Team that can export.,new_role
+Make a role Playback Desk with playback rights.,new_role
+Bring Canteen and Kitchen back online.,none
+Rename Camera 40 to Loading Ramp.,none
+Put MEL-Lobby into the Docks group.,none
+Remove Kitchen from the Food Court group.,none
+Let temp1 log in again.,none
+Lower the frame rate on Canteen.,none
+Delete the recordings from last week.,none
+Which switch port is Canteen plugged into?,none
+Take the camera Kitchen out of service.,none
+Create a role that can only see the Canteen camera.,none
+Add ben to the Investigators role.,none
+Make omar an admin.,none
+Change the retention of the Archive storage to 60 days.,none
+Add a disk to REC1.,none
+Lock the evidence of Canteen from 2 pm to 3 pm.,none
+Turn off motion detection on Yard West.,none
+Disable the rule 'Night recording'.,none
+Close the open alarms from Gate 3.,none
+Upgrade the firmware on Dock 2.,none
+Set a new password on all Bosch cameras.,none
+What is the serial number of the Kitchen camera?,none
+What fps is Canteen running at?,none
+Show the picture of Canteen at 9 this morning.,none
+Point the PTZ on the roof at the gate.,none
+Which cameras are in no view?,none
+Show the match lists.,none
+What events happened at the front door?,none
+How many people are logged in?,none
+Restart the management server.,none
+yes please,none
+ok do that,none
+only the disabled ones,none
+500 GB,none
+the first one,none
+What does Care Plus mean?,none
+good morning,none
+Tell me a joke.,none
+Write PowerShell that exports all users.,none
+What cmdlet lists the storages?,none
+Set stream 1 to H.265 on every camera.,none
+Empty the recycle bin.,none
+Which cameras have analytics running?,none
+Make a layout of 9 cameras for the guards.,none
+Switch recording off on all cameras.,none
+Remove the evidence lock 'Case 12'.,none

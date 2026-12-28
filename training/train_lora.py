@@ -9,6 +9,7 @@ exact text the app sends to the built-in model, and "answer", the reply it shoul
 only; the prompt is masked out of the loss.
 """
 import argparse, json, math, random
+from pathlib import Path
 import torch
 from torch.utils.data import Dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments
@@ -50,7 +51,7 @@ def collate(batch, pad_id):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="Qwen/Qwen3-1.7B")
-    ap.add_argument("--data", default="train.jsonl")
+    ap.add_argument("--data", default="train.jsonl", nargs="+", help="one or more files of examples")
     ap.add_argument("--eval", default="eval.jsonl")
     ap.add_argument("--out", default="merged")
     ap.add_argument("--epochs", type=float, default=3)
@@ -74,7 +75,7 @@ def main():
             p.data = p.data.float()
     model.print_trainable_parameters()
 
-    train_rows = read(args.data)
+    train_rows = [r for f in ([args.data] if isinstance(args.data, str) else args.data) for r in read(f)]
     random.Random(1).shuffle(train_rows)
     train = Examples(train_rows, tok, args.max_len)
     evals = Examples(read(args.eval), tok, args.max_len)
@@ -91,9 +92,10 @@ def main():
             output_dir="checkpoints", num_train_epochs=args.epochs, learning_rate=args.lr,
             per_device_train_batch_size=1, gradient_accumulation_steps=8, per_device_eval_batch_size=1,
             lr_scheduler_type="cosine", warmup_steps=warmup, logging_steps=10, eval_strategy="epoch",
-            save_strategy="no", bf16=bf16, fp16=not bf16, report_to=[], remove_unused_columns=False),
+            save_strategy="steps", save_steps=50, save_total_limit=1, bf16=bf16, fp16=not bf16, report_to=[], remove_unused_columns=False),
     )
-    trainer.train()
+    # After a stop, the same command goes on from the last checkpoint (delete the folder "checkpoints" to start again).
+    trainer.train(resume_from_checkpoint=any(Path("checkpoints").glob("checkpoint-*")))
     loss = trainer.evaluate()["eval_loss"]
     print(f"Evaluation loss {loss:.3f} (perplexity {math.exp(loss):.2f})")
 
