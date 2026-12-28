@@ -108,7 +108,7 @@ public sealed class ReportCatalog
                  @"\b(?:disk\s+)?space\s+(?:is\s+|do\s+we\s+have\s+)?left\b|\bcheck\s+(?:the\s+|my\s+)?(?:storages?|disks)\b"))
             return "storage";
         if (M(t, @"\b(health\s*check|camera\s+health|offline|not\s+responding|not\s+recording|(cameras?|devices?)\s+" +
-                 @"(?:that\s+are\s+|which\s+are\s+)?(down|failing|broken|with\s+(?:problems|errors|issues)))\b")) return "health";
+                 @"(?:that\s+are\s+|which\s+are\s+)?(down(?!\s+to)|failing|broken|with\s+(?:problems|errors|issues)))\b")) return "health";
         if (M(t, @"\bfailover\b") || (Recorder.IsMatch(t) && M(t, @"\b(status|health|up|down|online|offline|reachable|running|responding)\b")))
             return "recorders";
         if (M(t, @"\balarms?\b") && M(t, @"\b(open|active|current|outstanding|unacknowledged|unresolved|pending|list|show|any|which)\b"))
