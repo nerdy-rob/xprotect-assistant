@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0
+
+- **Dashboard**: a new tab with the state of the system now, a list of what needs attention and since when, charts of
+  cameras OK and the fullest disk over 24 hours, 7 days or 30 days, and bars for disks, open alarms and retention.
+- **History**: the app now keeps its status checks on this PC for 90 days (`HISTORY_DAYS`) to draw those charts. They
+  start empty and fill while the app is running and connected.
+- The status check also reads open alarms, and a retention check runs in the background once a day
+  (`DASHBOARD_RETENTION_HOURS`; 0 turns it off).
+
 ## 2.1.0
 
 Features from the [OpenXClient Assistant](https://github.com/nerdy-rob/openxclient-xpa) fork, rebuilt for this app.

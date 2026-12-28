@@ -78,6 +78,10 @@ public sealed class Settings
     public int ConnectTimeout => GetInt("CONNECT_TIMEOUT", 45);
     public int ScriptTimeout => GetInt("SCRIPT_TIMEOUT", 120);
     public double GlanceMinutes => GetDouble("GLANCE_MINUTES", 5);
+    /// <summary>Days of status checks kept on this PC for the dashboard's charts.</summary>
+    public int HistoryDays => Math.Clamp(GetInt("HISTORY_DAYS", 90), 1, 730);
+    /// <summary>Hours between the dashboard's retention checks; 0 turns them off.</summary>
+    public double RetentionHours => GetDouble("DASHBOARD_RETENTION_HOURS", 24);
     public string Host => Get("HOST", "127.0.0.1");
     public int Port => GetInt("PORT", 8000);
     public string PowerShellExe => Get("POWERSHELL_EXE").Trim('"');
@@ -130,8 +134,12 @@ public sealed class Settings
         SCRIPT_TIMEOUT=120
         # Full path to powershell.exe or pwsh.exe if auto-detection fails
         POWERSHELL_EXE=
-        # Minutes between status strip refreshes (0 turns the strip off)
+        # Minutes between status checks for the status strip and the dashboard (0 turns both off)
         GLANCE_MINUTES=5
+        # Days of status checks to keep on this PC for the dashboard's charts
+        HISTORY_DAYS=90
+        # Hours between the dashboard's retention checks (0 turns them off)
+        DASHBOARD_RETENTION_HOURS=24
 
         HOST=127.0.0.1
         PORT=8000

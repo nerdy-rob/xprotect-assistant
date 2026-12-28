@@ -86,7 +86,9 @@ password) and `scheduled_undo.json`.
 | `LOCAL_MODEL_PATH` | the installed `model` folder | another ONNX Runtime GenAI model folder |
 | `LOCAL_PROMPT` | `compact` | `full` sends the small model the whole prompt |
 | `SCRIPT_TIMEOUT`, `CONNECT_TIMEOUT` | 120, 45 | seconds |
-| `GLANCE_MINUTES` | 5 | status strip refresh; 0 turns it off |
+| `GLANCE_MINUTES` | 5 | minutes between checks for the status strip and dashboard; 0 turns both off |
+| `HISTORY_DAYS` | 90 | days of checks kept for the dashboard's charts |
+| `DASHBOARD_RETENTION_HOURS` | 24 | hours between the dashboard's retention checks; 0 turns them off |
 | `HOST`, `PORT` | 127.0.0.1, 8000 | where the page is served |
 
 `XProtectAssistant.exe --selftest "list all cameras"` asks the configured AI one question without
@@ -212,6 +214,23 @@ A line under the header shows cameras OK, cameras recording, recording servers u
 recorder disk and cameras whose recording is switched off (if any), refreshed in the background every 5 minutes while connected (`GLANCE_MINUTES` in the settings;
 0 turns it off). Amber and red mark problems. Click a figure to open the matching report, or **Refresh**
 to check now. The disk figure needs WinRM access to the recording servers, like the disk usage report.
+
+### Dashboard
+
+The **Dashboard** tab at the top (or `http://127.0.0.1:8000/#dashboard`, for a bookmark) shows the system at a glance:
+
+- **Right now**: cameras OK, recording, recording servers, the fullest disk and open alarms. Click one for its report.
+- **Needs attention**: recording servers that do not answer, cameras with problems, disks above 75% and cameras short of
+  their retention target, with when the app first saw each one.
+- **Over time**: cameras OK and the fullest disk over 24 hours, 7 days or 30 days. Each step shows its worst value, so a
+  short outage stays visible. **Show the numbers** lists the values.
+- **Storage, alarms and retention**: bars for the recorder disks, open alarms by priority and the retention check.
+
+The figures come from the same check as the status strip. The history starts when you first run this version and
+grows while the app is running and connected; a gap in a chart means it was not. It stays on this PC, in
+`%LOCALAPPDATA%\XProtectAssistant\history` (camera ids and recording server names, no camera names), for 90 days
+(`HISTORY_DAYS`). The retention check can take minutes on a large system, so it runs once a day
+(`DASHBOARD_RETENTION_HOURS`), or when you click **Check retention now**.
 
 ### Scheduled reports
 

@@ -36,6 +36,7 @@ public sealed partial class Assistant
     public PowerShellRunner Ps { get; }
     public ILlm Llm { get; }
     public Connection Conn { get; } = new();
+    public StatusHistory History { get; }
 
     private sealed record Pending(string Code, double Ts, int? Timeout, string? Report, string? Profile);
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
@@ -46,6 +47,7 @@ public sealed partial class Assistant
     public Assistant(Settings settings, CommandIndex index, ReportCatalog catalog, PowerShellRunner ps, ILlm llm)
     {
         Settings = settings; Index = index; Catalog = catalog; Ps = ps; Llm = llm;
+        History = new StatusHistory(Path.Combine(settings.UserDir, "history"), settings.HistoryDays);
         UndoFile = Path.Combine(settings.UserDir, "scheduled_undo.json");
         ConnFile = Path.Combine(settings.UserDir, "connection.json");
     }

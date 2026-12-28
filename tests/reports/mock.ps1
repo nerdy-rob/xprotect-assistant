@@ -111,3 +111,9 @@ function Set-VmsRoleOverallSecurity {
     [CmdletBinding(SupportsShouldProcess)] param($Role, [guid]$SecurityNamespace, [hashtable]$Permissions)
     $global:RoleSec["$SecurityNamespace"] = $Permissions
 }
+function Get-CimInstance {
+    param($ClassName, $Filter, $ComputerName, $OperationTimeoutSec)
+    if ($ComputerName -eq 'rec-b') { throw 'WinRM cannot connect' }
+    [pscustomobject]@{ DeviceID = 'C:'; Size = 100; FreeSpace = 60 }
+    [pscustomobject]@{ DeviceID = 'D:'; Size = 100; FreeSpace = 12 }
+}

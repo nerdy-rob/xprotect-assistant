@@ -149,6 +149,8 @@ app.MapGet("/api/reports", () => Json(assistant.Catalog.ListJson(settings.AppUrl
 app.MapGet("/api/options/{kind}", async (string kind, bool? refresh) => Json(await assistant.ListOptions(kind, refresh ?? false)));
 app.MapGet("/api/glance", () => Json(assistant.Glance()));
 app.MapPost("/api/glance/refresh", () => Json(assistant.StartGlanceRefresh()));
+app.MapGet("/api/dashboard", (int? hours) => Json(assistant.Dashboard(hours ?? 168)));
+app.MapPost("/api/dashboard/retention", () => Json(assistant.StartRetentionRefresh()));
 app.MapPost("/api/chat", async (HttpRequest req) => Json(await assistant.Chat(await Body(req), req.HttpContext.RequestAborted)));
 app.MapPost("/api/execute", async (HttpRequest req) =>
     Json(await assistant.Execute(ModelReply.Str((await Body(req))["approval_id"]))));
@@ -196,6 +198,7 @@ app.MapGet("/", () => Results.File(Path.Combine(staticDir, "index.html"), "text/
 
 _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));
+_ = Task.Run(() => assistant.RetentionLoop(stopping));
 _ = Task.Run(() => schedules.Loop(stopping));
 if (llm is LocalLlm local && local.Configured) _ = local.WarmUpAsync();
 
