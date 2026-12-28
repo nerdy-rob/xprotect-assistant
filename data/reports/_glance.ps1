@@ -1,6 +1,6 @@
-# The status strip and the dashboard, in one pass: counts, each camera with a problem, disks and open alarms.
+# The status strip and the dashboard, in one pass: counts, each camera with a problem, each recording server, disks and open alarms.
 $out = [ordered]@{ cameras = 0; cameras_ok = 0; cameras_enabled = $null; recording = 0; recorders = 0; recorders_up = 0; disk_pct = $null; disk_name = ''
-    recording_off = $null; errors = @(); problems = @(); disks = @(); unchecked = @(); disks_unread = @(); alarms = $null }
+    recording_off = $null; errors = @(); problems = @(); disks = @(); servers = @(); unchecked = @(); disks_unread = @(); alarms = $null }
 $names = @{}
 try {
     $enabled = @(Get-VmsCamera -EnableFilter Enabled | Where-Object { $_ })
@@ -14,7 +14,8 @@ foreach ($r in @(Get-VmsRecordingServer)) {
         $ds = @(Get-VmsDeviceStatus -RecordingServerId $r.Id -DeviceType Camera -ErrorAction Stop | Where-Object { $_ })
         $out.recorders_up++
         $out.cameras += $ds.Count
-        $out.recording += @($ds | Where-Object { "$($_.Recording)" -eq 'True' }).Count
+        $rec = @($ds | Where-Object { "$($_.Recording)" -eq 'True' }).Count; $okBefore = $out.cameras_ok
+        $out.recording += $rec
         foreach ($d in $ds) {
             if ("$($d.Started)" -eq 'True' -and "$($d.Error)" -ne 'True') { $out.cameras_ok++; continue }
             $issue = if ("$($d.ErrorNoConnection)" -eq 'True') { 'No connection' } elseif ("$($d.ErrorNotLicensed)" -eq 'True') { 'Not licensed' }
@@ -24,7 +25,9 @@ foreach ($r in @(Get-VmsRecordingServer)) {
             $name = if ($names[$id]) { $names[$id] } else { [string](Pick $d @('DeviceName', 'Name')) }
             $out.problems += [ordered]@{ id = $id; name = $name; recorder = [string]$r.Name; issue = $issue }
         }
-    } catch { $out.errors += "$($r.Name): not reachable"; $out.unchecked += [string]$r.Name }
+        $out.servers += [ordered]@{ name = [string]$r.Name; up = $true; ok = $out.cameras_ok - $okBefore; total = $ds.Count; recording = $rec }
+    } catch { $out.errors += "$($r.Name): not reachable"; $out.unchecked += [string]$r.Name
+        $out.servers += [ordered]@{ name = [string]$r.Name; up = $false; ok = $null; total = $null; recording = $null } }
     try {
         $h = [string]$r.HostName
         $disks = if (Test-IsLocal $h) { Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' }
@@ -39,8 +42,10 @@ foreach ($r in @(Get-VmsRecordingServer)) {
     } catch { $out.disks_unread += [string]$r.Name }
 }
 # The app reads at most 20,000 characters of output, so the lists are kept short
-$out.problems = @($out.problems | Select-Object -First 60)
+$out.problems = @($out.problems | Select-Object -First 50)
 $out.disks = @($out.disks | Sort-Object -Property @{ Expression = { $_.pct }; Descending = $true } | Select-Object -First 40)
+# Servers that are down or have cameras with problems come first, so a long list never hides them
+$out.servers = @($out.servers | Sort-Object -Property @{ Expression = { if (-not $_.up) { 0 } elseif ($_.ok -lt $_.total) { 1 } else { 2 } } }, @{ Expression = { $_.name } } | Select-Object -First 40)
 try {
     $open = (Get-OpenAlarms).Alarms
     $out.alarms = @($open | Group-Object -Property { "$(Pick $_ @('PriorityName', 'Priority'))" } | Sort-Object -Property Count -Descending |

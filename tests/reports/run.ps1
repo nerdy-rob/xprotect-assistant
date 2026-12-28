@@ -82,6 +82,7 @@ try {
     $g = if ($o -match '(?m)^XPA_GLANCE\|(\{.*\})\s*$') { ConvertFrom-Json $Matches[1] }
     Check 'glance: counts' ($g.cameras -eq 4 -and $g.cameras_ok -eq 3 -and $g.cameras_enabled -eq 4 -and $g.recorders_up -eq 2 -and $g.recording_off -eq 1)
     Check 'glance: the camera with a problem' (@($g.problems).Count -eq 1 -and $g.problems[0].name -ceq 'gate 2' -and $g.problems[0].issue -eq 'No connection' -and $g.problems[0].recorder -eq 'Rec B')
+    Check 'glance: each recording server, problems first' (@($g.servers).Count -eq 2 -and $g.servers[0].name -eq 'Rec B' -and $g.servers[0].ok -eq 0 -and $g.servers[0].total -eq 1 -and $g.servers[1].ok -eq 3 -and $g.servers[1].recording -eq 1)
     Check 'glance: disks' (@($g.disks).Count -eq 2 -and $g.disk_pct -eq 88 -and $g.disk_name -eq 'D: on rec-a' -and @($g.disks_unread) -contains 'Rec B')
     Check 'glance: open alarms by priority' (@($g.alarms).Count -eq 2 -and @($g.alarms | Where-Object { $_.label -eq 'High' })[0].value -eq 1)
 

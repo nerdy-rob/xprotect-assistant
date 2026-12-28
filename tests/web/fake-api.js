@@ -22,6 +22,7 @@ const result = (over = {}) => ({ stdout: 'Camera 1\nCamera 2', stderr: '', exit_
 const statusCheck = (over = {}) => ({
   cameras: 20, cameras_enabled: 20, cameras_ok: 19, recording: 12, recording_off: 0, recorders: 2, recorders_up: 2, errors: [],
   disk_pct: 92, disk_name: 'REC01 D:', disks: [{ recorder: 'REC01', name: 'D:', pct: 92 }, { recorder: 'REC02', name: 'D:', pct: 40 }], disks_unread: [],
+  servers: [{ name: 'REC01', up: true, ok: 9, total: 10, recording: 5 }, { name: 'REC02', up: true, ok: 10, total: 10, recording: 7 }],
   problems: [{ id: 'cam-1', name: 'Loading dock', issue: 'Not responding', recorder: 'REC01' }], unchecked: [],
   alarms: [{ label: 'High', value: 2 }, { label: 'Low', value: 5 }], ...over,
 });
@@ -32,7 +33,8 @@ function dashboard(hours, over = {}) {
     enabled: true, connected: true, running: false, error: '', age: 240, server: 'Lab', data: statusCheck(),
     first_seen: { 'camera|cam-1': NOW - 3 * 3600 },
     history: { hours, step, now: NOW, first: NOW - 40 * 86400,
-      points: Array.from({ length: n }, (_, i) => ({ t: NOW - (n - 1 - i) * step, ok: i === 4 ? null : 18 + i % 3, total: 20, disk: i === 4 ? null : 80 + i })) },
+      points: Array.from({ length: n }, (_, i) => ({ t: NOW - (n - 1 - i) * step, ok: i === 4 ? null : 18 + i % 3, total: 20, disk: i === 4 ? null : 80 + i, alarms: i === 4 ? null : i })) },
+    yesterday: { ok: 20, total: 20, disk: 91, alarms: 7 },
     retention: { enabled: true, running: false, error: '', last: { ts: NOW - 7200, items: [{ label: 'On target', value: 17 }, { label: 'Short of target', value: 3 }] } },
     ...over,
   };

@@ -219,12 +219,15 @@ to check now. The disk figure needs WinRM access to the recording servers, like 
 
 The **Dashboard** tab at the top (or `http://127.0.0.1:8000/#dashboard`, for a bookmark) shows the system at a glance:
 
-- **Right now**: cameras OK, recording, recording servers, the fullest disk and open alarms. Click one for its report.
+- **Right now**: cameras OK, recording, recording servers, the fullest disk and open alarms, with
+  the change since yesterday once there is a day of history. Click one for its report.
 - **Needs attention**: recording servers that do not answer, cameras with problems, disks above 75% and cameras short of
-  their retention target, with when the app first saw each one.
-- **Over time**: cameras OK and the fullest disk over 24 hours, 7 days or 30 days. Each step shows its worst value, so a
+  their retention target, problems first, with when the app first saw each one.
+  Beside it, the share of cameras that are OK.
+- **Recording servers**: a card for each with its cameras, disks and how many cameras are recording, problems first.
+- **Over time**: cameras OK, the fullest disk and open alarms over 24 hours, 7 days or 30 days. Each step shows its worst value, so a
   short outage stays visible. **Show the numbers** lists the values.
-- **Storage, alarms and retention**: bars for the recorder disks, open alarms by priority and the retention check.
+- **Alarms and retention**: bars for the open alarms by priority and the retention check.
 
 The figures come from the same check as the status strip. The history starts when you first run this version and
 grows while the app is running and connected; a gap in a chart means it was not. It stays on this PC, in

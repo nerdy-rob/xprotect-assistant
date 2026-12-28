@@ -72,6 +72,19 @@ public sealed class StatusHistoryTests : IDisposable
     }
 
     [Fact]
+    public void YesterdayIsTheCheckOneDayAgoOrNothing()
+    {
+        var h = new StatusHistory(_dir, 90);
+        h.Add(Profile, T0, Snap(8, 10, 60, ""","alarms":[{"label":"High","value":2},{"label":"Low","value":3}]"""));
+        h.Add(Profile, T0 + 300, Snap(9, 10, 61));
+        var y = h.Yesterday(Profile, T0 + 86400 + 60)!;
+        Assert.Equal(8, (int)y["ok"]!);
+        Assert.Equal(5, (double)y["alarms"]!);
+        Assert.Null(h.Yesterday(Profile, T0 + 86400 + 7200));
+        Assert.Equal(5, Points(h.Series(Profile, 24, T0 + 600, 5)).Max(p => (double?)p["alarms"]));
+    }
+
+    [Fact]
     public void RetentionIsKeptAndBadNamesAreNot()
     {
         var h = new StatusHistory(_dir, 90);

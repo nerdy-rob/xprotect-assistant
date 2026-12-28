@@ -274,6 +274,7 @@ public sealed partial class Assistant
         if (string.IsNullOrEmpty(profile)) return o;
         o["first_seen"] = History.FirstSeen(profile);
         o["history"] = History.Series(profile, hours, Now(), Settings.GlanceMinutes);
+        o["yesterday"] = History.Yesterday(profile, Now());
         o["retention"] = new JsonObject
         {
             ["enabled"] = Settings.RetentionHours > 0, ["running"] = _retentionRunning,

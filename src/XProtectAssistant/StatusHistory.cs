@@ -10,7 +10,7 @@ namespace XProtectAssistant;
 /// problem is known) and _retention.json (the last retention check). No camera names go in the monthly files.</summary>
 public sealed class StatusHistory(string folder, int keepDays)
 {
-    private sealed record Point(double T, int Ok, int Total, double? Disk);
+    private sealed record Point(double T, int Ok, int Total, double? Disk, double? Alarms);
     private sealed class Server
     {
         public List<Point> Points = new();
@@ -42,7 +42,7 @@ public sealed class StatusHistory(string folder, int keepDays)
                 try
                 {
                     if (JsonNode.Parse(line) is JsonObject o && Num(o["t"]) is { } t && Num(o["ok"]) is { } ok && Num(o["total"]) is { } total)
-                        s.Points.Add(new Point(t, (int)ok, (int)total, Num(o["disk"])));
+                        s.Points.Add(new Point(t, (int)ok, (int)total, Num(o["disk"]), Num(o["alarms"])));
                 }
                 catch (Exception) { }   // a line cut short when the PC lost power
             }
@@ -94,9 +94,9 @@ public sealed class StatusHistory(string folder, int keepDays)
             if (Get(profile) is not { } s) return;
             int ok = (int)(Num(snap["cameras_ok"]) ?? 0), total = CameraTotal(snap);
             var disk = Num(snap["disk_pct"]);
-            s.Points.Add(new Point(now, ok, total, disk));
-            // Alarms and recording are kept too, so later charts have a past to show
             double? alarms = snap["alarms"] is JsonArray a ? a.OfType<JsonObject>().Sum(x => Num(x["value"]) ?? 0) : null;
+            s.Points.Add(new Point(now, ok, total, disk, alarms));
+            // Recording is kept too, so a later chart has a past to show
             var line = new JsonObject
             {
                 ["t"] = Math.Round(now), ["ok"] = ok, ["total"] = total, ["rec"] = Num(snap["recording"]), ["disk"] = disk,
@@ -161,7 +161,7 @@ public sealed class StatusHistory(string folder, int keepDays)
         }
     }
 
-    /// <summary>The last hours in about 60 equal steps: the lowest number of cameras OK and the fullest disk in each,
+    /// <summary>The last hours in about 60 equal steps: the lowest number of cameras OK, the fullest disk and the most open alarms in each,
     /// null where the app was not running. A step is never shorter than two checks, so a normal run has no holes.</summary>
     public JsonObject Series(string profile, int hours, double now, double checkMinutes)
     {
@@ -169,7 +169,7 @@ public sealed class StatusHistory(string folder, int keepDays)
         var n = (int)Math.Ceiling(hours * 3600 / step);
         var from = now - n * step;
         int?[] ok = new int?[n], total = new int?[n];
-        double?[] disk = new double?[n];
+        double?[] disk = new double?[n], alarms = new double?[n];
         double? first = null;
         lock (_lock)
         {
@@ -181,6 +181,7 @@ public sealed class StatusHistory(string folder, int keepDays)
                     var i = Math.Min(n - 1, (int)((p.T - from) / step));
                     if (ok[i] is null || p.Ok < ok[i]) { ok[i] = p.Ok; total[i] = p.Total; }
                     if (p.Disk is { } d && !(d <= disk[i])) disk[i] = d;
+                    if (p.Alarms is { } a && !(a <= alarms[i])) alarms[i] = a;
                 }
             }
         }
@@ -188,8 +189,17 @@ public sealed class StatusHistory(string folder, int keepDays)
         {
             ["hours"] = hours, ["step"] = step, ["now"] = now, ["first"] = first,
             ["points"] = new JsonArray(Enumerable.Range(0, n).Select(i => (JsonNode)new JsonObject
-                { ["t"] = Math.Round(from + (i + 1) * step), ["ok"] = ok[i], ["total"] = total[i], ["disk"] = disk[i] }).ToArray()),
+                { ["t"] = Math.Round(from + (i + 1) * step), ["ok"] = ok[i], ["total"] = total[i], ["disk"] = disk[i], ["alarms"] = alarms[i] }).ToArray()),
         };
+    }
+
+    /// <summary>The check closest to 24 hours ago, or null when there is none within an hour of it.</summary>
+    public JsonObject? Yesterday(string profile, double now)
+    {
+        var at = now - 86400;
+        lock (_lock)
+            return Get(profile)?.Points.Where(p => Math.Abs(p.T - at) <= 3600).MinBy(p => Math.Abs(p.T - at)) is { } p
+                ? new JsonObject { ["ok"] = p.Ok, ["total"] = p.Total, ["disk"] = p.Disk, ["alarms"] = p.Alarms } : null;
     }
 
     public JsonObject? Retention(string profile)

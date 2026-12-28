@@ -21,7 +21,11 @@ test('shows the figures and what needs attention', async ({ page }) => {
   await expect(tile(page, 'Cameras OK')).toContainText('1 not OK');
   await expect(tile(page, 'Fullest disk')).toContainText('92%');
   await expect(tile(page, 'Open alarms')).toContainText('2 high priority');
-  const rows = page.locator('.d-attention tbody tr');
+  await expect(tile(page, 'Cameras OK')).toContainText('−1 since yesterday');
+  await expect(tile(page, 'Open alarms')).toContainText('Same as yesterday');
+  await expect(page.locator('.d-summary')).toHaveText('● 2 problems▲ 1 warning');
+  await expect(page.locator('.d-ring')).toContainText('95%');
+  const rows = page.locator('.d-attention li');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Loading dock');
   await expect(rows.nth(0)).toContainText('3 hours ago');
@@ -35,8 +39,32 @@ test('says so when nothing needs attention', async ({ page, api }) => {
   api.answers['GET /api/dashboard'] = dashboard(168, { data, retention: { enabled: false } });
   await page.goto('/#dashboard');
   await expect(page.getByText('Nothing right now.')).toBeVisible();
+  await expect(page.locator('.d-head .d-pill')).toHaveText('✓ All good');
   await expect(tile(page, 'Fullest disk')).toContainText('Disks could not be read');
   await expect(tile(page, 'Open alarms')).toContainText('Alarms could not be read');
+});
+
+test('each recording server has a card, the ones with problems first', async ({ page, api }) => {
+  const servers = [...Array.from({ length: 9 }, (_, i) => ({ name: `OK${i}`, up: true, ok: 2, total: 2, recording: 1 })), { name: 'DOWN', up: false, ok: null, total: null, recording: null }];
+  api.answers['GET /api/dashboard'] = dashboard(168, { yesterday: null, data: statusCheck({ servers, recorders: 10, recorders_up: 9, cameras: 18, cameras_ok: 18, unchecked: ['DOWN'], problems: [], disks: [{ recorder: 'OK3', name: 'D:', pct: 80 }] }) });
+  await page.goto('/#dashboard');
+  const cards = page.locator('.d-server');
+  await expect(cards).toHaveCount(8);
+  await expect(cards.nth(0)).toContainText('Not answering');
+  await expect(cards.nth(1)).toContainText('OK3');
+  await expect(page.locator('.d-legend')).toContainText('Server not answering2');
+  await expect(page.locator('.d-delta')).toHaveCount(0);   // no history from yesterday yet
+  await page.getByRole('button', { name: 'Show all 10' }).click();
+  await expect(cards).toHaveCount(10);
+});
+
+test('a long list of problems is cut short until asked for', async ({ page, api }) => {
+  const problems = Array.from({ length: 9 }, (_, i) => ({ id: `c${i}`, name: `Camera ${i}`, issue: 'No connection', recorder: 'REC01' }));
+  api.answers['GET /api/dashboard'] = dashboard(168, { data: statusCheck({ problems, cameras_ok: 11, disks: [] }) });
+  await page.goto('/#dashboard');
+  await expect(page.locator('.d-attention li')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Show all 10' }).click();
+  await expect(page.locator('.d-attention li')).toHaveCount(10);
 });
 
 test('the period and the numbers can be changed', async ({ page, api }) => {

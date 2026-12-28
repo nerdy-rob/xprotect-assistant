@@ -1,6 +1,6 @@
 // ---- dashboard (drawn from the status checks the server keeps; opens directly at #dashboard)
 const dashEl = document.getElementById('dash');
-let dashOn = false, dashHours = 168, dashNumbers = false, dashShown = '', dashTimer = null;
+let dashOn = false, dashHours = 168, dashNumbers = false, dashShown = '', dashTimer = null, dashAll = false, dashAllServers = false;
 const DISK_WARN = 75, DISK_BAD = 90;
 const RETENTION_WARN = ['Short of target', 'Nothing in 24 hours', 'No recordings'];
 
@@ -50,8 +50,8 @@ async function loadDash() {
   // While a check runs, look again soon
   if (d.running || (d.retention && d.retention.running) || (d.enabled && d.connected && !d.data)) dashTimer = setTimeout(loadDash, 5000);
   const age = d.age === null ? '' : 'Updated ' + agoText(d.age);
-  const key = JSON.stringify([d.connected, d.enabled, d.error, d.running, d.data, d.retention, d.first_seen, dashHours, dashNumbers,
-                              d.history && d.history.points.map(p => [p.ok, p.disk])]);
+  const key = JSON.stringify([d.connected, d.enabled, d.error, d.running, d.data, d.retention, d.first_seen, dashHours, dashNumbers, dashAll, dashAllServers, d.yesterday,
+                              d.history && d.history.points.map(p => [p.ok, p.disk, p.alarms])]);
   if (key === dashShown) { const a = document.getElementById('dashAge'); if (a) a.textContent = age; return; }
   if (dashEl.querySelector('.d-tip')) { dashTimer = setTimeout(loadDash, 3000); return; }   // someone is reading a chart
   dashShown = key;
@@ -76,66 +76,174 @@ function drawDash(d, age) {
     setTimeout(loadDash, 1500);
   });
   refresh.disabled = d.running;
-  head.append(el('h2', null, 'Right now'), ageEl, refresh);
+  const g = d.data, todo = g ? attentionList(d, g) : [];
+  head.append(el('h2', null, 'Right now'));
+  if (g) head.append(dashSummary(todo));
+  head.append(ageEl, refresh);
   now.append(head);
   if (d.error) now.append(level('bad', 'The last check did not work: ' + d.error));
   dashEl.append(now);
-  const g = d.data;
-  if (g) { now.append(dashTiles(g)); dashEl.append(dashAttention(d, g)); }
+  if (g) {
+    const row = el('div', 'd-row');
+    row.append(dashAttention(todo, g), dashStatus(d, g));
+    now.append(dashTiles(d, g), row);
+    if ((g.servers || []).length) dashEl.append(dashServers(g));
+  }
   else if (!d.error) now.append(el('p', null, 'Checking the system. The first figures take up to a minute.'));
   dashEl.append(dashHistory(d.history));
   dashEl.append(dashPanels(d, g));
 }
 
-function dashTiles(g) {
-  const row = el('div', 'd-row');
-  const tile = (label, value, of, note, report) => {
-    const t = el('button', 'd-tile'), v = el('b', null, value);
+const DASH_ICONS = {
+  camera: 'M3 7h11a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM15 11l6-3v8l-6-3',
+  record: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z',
+  server: 'M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01',
+  disk: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3s-8-1.3-8-3s3.6-3 8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  alarm: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4',
+};
+function dashSvg(size, cls) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`); svg.setAttribute('class', cls); svg.setAttribute('aria-hidden', 'true');
+  return svg;
+}
+function dashShape(svg, tag, set) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in set) s.setAttribute(k, set[k]);
+  svg.append(s);
+}
+const cameraTotal = g => Math.max(g.cameras, g.cameras_enabled || 0);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const pill = (kind, text) => el('span', 'd-pill ' + kind, (kind === 'bad' ? '● ' : kind === 'warn' ? '▲ ' : '✓ ') + text);
+
+function dashSummary(todo) {
+  const bad = todo.filter(t => t.kind === 'bad').length, warn = todo.length - bad;
+  if (!todo.length) return pill('good', 'All good');
+  const s = el('span', 'd-summary');
+  if (bad) s.append(pill('bad', plural(bad, 'problem')));
+  if (warn) s.append(pill('warn', plural(warn, 'warning')));
+  return s;
+}
+
+function dashTiles(d, g) {
+  const row = el('div', 'd-row'), y = d.yesterday || {};
+  // Change since the check 24 hours ago, once the history reaches that far
+  const change = (now, before, unit) => {
+    if (before === null || before === undefined || now === null) return '';
+    const n = now - before;
+    return n ? `${n > 0 ? '+' : '−'}${Math.abs(n)}${unit || ''} since yesterday` : 'Same as yesterday';
+  };
+  const tile = (icon, label, value, of, note, report, kind, delta) => {
+    const t = el('button', 'd-tile' + (kind ? ' ' + kind : '')), v = el('b', null, value), svg = dashSvg(24, 'd-icon');
+    dashShape(svg, 'path', { d: DASH_ICONS[icon] });
     t.type = 'button'; t.title = 'Open the report'; t.onclick = () => dashReport(report);
     if (of) v.append(el('small', null, ' ' + of));
-    t.append(el('span', null, label), v, note);
+    t.append(svg, el('span', null, label), v, note);
+    if (delta) t.append(el('span', 'd-delta', delta));
     row.append(t);
   };
-  const total = Math.max(g.cameras, g.cameras_enabled || 0), bad = total - g.cameras_ok, down = g.recorders - g.recorders_up;
-  tile('Cameras OK', g.cameras_ok, `of ${total}`, bad > 0 ? level('bad', `${bad} not OK`) : level('', 'No problems'), 'health');
-  tile('Recording now', g.recording, '', g.recording_off ? level('warn', `${g.recording_off} with recording switched off`) : level('', 'Varies with motion'), 'recording');
-  tile('Recording servers up', g.recorders_up, `of ${g.recorders}`, down > 0 ? level('bad', `${down} not answering`) : level('', 'All answering'), 'recorders');
-  if (g.disk_pct !== null) tile('Fullest disk', `${g.disk_pct}%`, '', level(diskKind(g.disk_pct), g.disk_name), 'storage');
-  else tile('Fullest disk', '–', '', level('', 'Disks could not be read (WinRM)'), 'storage');
+  const total = cameraTotal(g), bad = total - g.cameras_ok, down = g.recorders - g.recorders_up;
+  tile('camera', 'Cameras OK', g.cameras_ok, `of ${total}`, bad > 0 ? level('bad', `${bad} not OK`) : level('', 'No problems'), 'health', bad > 0 ? 'bad' : 'good', change(g.cameras_ok, y.ok));
+  tile('record', 'Recording now', g.recording, '', g.recording_off ? level('warn', `${g.recording_off} with recording switched off`) : level('', 'Varies with motion'), 'recording', g.recording_off ? 'warn' : '');
+  tile('server', 'Recording servers up', g.recorders_up, `of ${g.recorders}`, down > 0 ? level('bad', `${down} not answering`) : level('', 'All answering'), 'recorders', down > 0 ? 'bad' : 'good');
+  if (g.disk_pct !== null) tile('disk', 'Fullest disk', `${g.disk_pct}%`, '', level(diskKind(g.disk_pct), g.disk_name), 'storage', diskKind(g.disk_pct) || 'good', change(g.disk_pct, y.disk, '%'));
+  else tile('disk', 'Fullest disk', '–', '', level('', 'Disks could not be read (WinRM)'), 'storage');
   if (g.alarms) {
-    const high = g.alarms.filter(a => a.label === 'High').reduce((n, a) => n + a.value, 0);
-    tile('Open alarms', g.alarms.reduce((n, a) => n + a.value, 0), '', high ? level('bad', `${high} high priority`) : level('', 'None high priority'), 'open_alarms');
-  } else tile('Open alarms', '–', '', level('', 'Alarms could not be read'), 'open_alarms');
+    const high = g.alarms.filter(a => a.label === 'High').reduce((n, a) => n + a.value, 0), all = g.alarms.reduce((n, a) => n + a.value, 0);
+    tile('alarm', 'Open alarms', all, '', high ? level('bad', `${high} high priority`) : level('', 'None high priority'), 'open_alarms', high ? 'bad' : '', change(all, y.alarms));
+  } else tile('alarm', 'Open alarms', '–', '', level('', 'Alarms could not be read'), 'open_alarms');
   return row;
 }
 
-function dashAttention(d, g) {
-  const sec = el('section'), rows = [], seen = d.first_seen || {}, nowTs = d.history.now;
+/** What needs attention, problems before warnings: { kind, what, detail, when, report }. */
+function attentionList(d, g) {
+  const list = [], seen = d.first_seen || {}, nowTs = d.history.now;
   const since = key => seen[key] ? agoText(nowTs - seen[key]) : 'just now';
-  (g.unchecked || []).forEach(r => rows.push(['bad', r, 'Recording server not reachable', r, since('recorder|' + r), 'recorders', 'Recording servers']));
-  (g.problems || []).forEach(p => rows.push(['bad', p.name, p.issue, p.recorder, since('camera|' + p.id), 'health', 'Camera health']));
+  const add = (kind, what, detail, when, report) => list.push({ kind, what, detail, when, report });
+  (g.unchecked || []).forEach(r => add('bad', r, 'Recording server not reachable', since('recorder|' + r), 'recorders'));
+  (g.problems || []).forEach(p => add('bad', p.name, `${p.issue} · ${p.recorder}`, since('camera|' + p.id), 'health'));
   (g.disks || []).filter(x => x.pct >= DISK_WARN).forEach(x =>
-    rows.push([diskKind(x.pct), `Disk ${x.name}`, `${x.pct}% full`, x.recorder, since(`disk|${x.recorder}|${x.name}`), 'storage', 'Disk usage']));
+    add(diskKind(x.pct), `Disk ${x.name} on ${x.recorder}`, `${x.pct}% full`, since(`disk|${x.recorder}|${x.name}`), 'storage'));
   const last = d.retention && d.retention.last;
   if (last) last.items.filter(i => RETENTION_WARN.includes(i.label)).forEach(i =>
-    rows.push(['warn', `${i.value} camera${i.value === 1 ? '' : 's'}`, 'Retention: ' + i.label.toLowerCase(), '', 'Checked ' + agoText(nowTs - last.ts), 'retention', 'Retention check']));
-  sec.append(el('h2', null, 'Needs attention'));
-  if (!rows.length) { sec.append(el('p', null, 'Nothing right now.')); return sec; }
-  const box = el('div', 'd-scroll'), t = el('table', 'd-table d-attention'), hr = el('tr'), body = el('tbody');
-  [['What', '28%'], ['Problem', '24%'], ['Recording server', '16%'], ['First seen', '16%'], ['Report', '16%']].forEach(([h, w]) => {
-    const th = el('th', null, h); th.scope = 'col'; th.style.width = w; hr.append(th); });
-  const thead = el('thead'); thead.append(hr); t.append(thead, body);
-  rows.forEach(([kind, what, problem, where, when, report, label]) => {
-    const tr = el('tr'), th = el('th'), last = el('td');
-    th.scope = 'row';
-    th.append(el('span', 'd-' + kind, kind === 'bad' ? '● ' : '▲ '), document.createTextNode(what));
-    last.append(dashLink(label, () => dashReport(report)));
-    tr.append(th, el('td', null, problem), el('td', null, where), el('td', null, when), last);
-    body.append(tr);
+    add('warn', plural(i.value, 'camera'), 'Retention: ' + i.label.toLowerCase(), 'checked ' + agoText(nowTs - last.ts), 'retention'));
+  return [...list.filter(i => i.kind === 'bad'), ...list.filter(i => i.kind !== 'bad')];
+}
+
+const ATTENTION_FIRST = 6;
+function dashAttention(todo, g) {
+  const box = el('div', 'd-panel wide d-attention'), ul = el('ul', 'd-list');
+  box.append(el('h3', null, 'Needs attention'));
+  if (!todo.length) { box.append(el('p', null, 'Nothing right now.')); return box; }
+  (dashAll ? todo : todo.slice(0, ATTENTION_FIRST)).forEach(i => {
+    const li = el('li'), b = el('button'), text = el('span', 'd-what');
+    b.type = 'button'; b.title = 'Open the report'; b.onclick = () => dashReport(i.report);
+    text.append(el('b', null, i.what), el('small', null, i.detail));
+    b.append(text, pill(i.kind, i.kind === 'bad' ? 'Problem' : 'Warning'), el('span', 'd-when', i.when));
+    li.append(b); ul.append(li);
   });
-  box.append(t); sec.append(box);
+  box.append(ul);
   const more = g.cameras - g.cameras_ok - (g.problems || []).length;
-  if (more > 0) sec.append(el('p', null, `And ${more} more cameras with problems. The camera health check lists them all.`));
+  if (more > 0 && (dashAll || todo.length <= ATTENTION_FIRST)) box.append(el('p', null, `And ${plural(more, 'more camera')} with problems. The camera health check lists them all.`));
+  if (todo.length > ATTENTION_FIRST) box.append(dashLink(dashAll ? 'Show fewer' : `Show all ${todo.length}`, () => { dashAll = !dashAll; loadDash(); }));
+  return box;
+}
+
+/** A ring and a legend: the cameras that are OK, have a problem, or could not be checked. */
+function dashStatus(d, g) {
+  const box = el('div', 'd-panel d-status'), total = cameraTotal(g);
+  const parts = [['good', 'OK', g.cameras_ok], ['bad', 'With a problem', g.cameras - g.cameras_ok], ['none', 'Server not answering', total - g.cameras]].filter(p => p[2] > 0);
+  box.append(el('h3', null, 'Camera status'));
+  const ring = el('div', 'd-ring'), svg = dashSvg(120, ''), len = 2 * Math.PI * 52, gap = parts.length > 1 ? 3 : 0;
+  let at = 0;
+  parts.forEach(([kind, , n]) => {
+    const part = n / total * len;
+    dashShape(svg, 'circle', { class: 'd-arc ' + kind, cx: 60, cy: 60, r: 52, 'stroke-dasharray': `${Math.max(1, part - gap)} ${len}`, 'stroke-dashoffset': -at });
+    at += part;
+  });
+  // Rounded down, so 100% always means every camera
+  ring.append(svg, el('b', null, total ? `${Math.floor(g.cameras_ok / total * 100)}%` : '–'), el('span', null, 'OK'));
+  const legend = el('ul', 'd-legend');
+  parts.forEach(([kind, label, n]) => { const li = el('li'); li.append(el('i', kind), el('span', null, label), el('b', null, n)); legend.append(li); });
+  box.append(ring, legend);
+  const last = d.retention && d.retention.last;
+  if (last) {
+    const all = last.items.reduce((n, i) => n + i.value, 0), short = last.items.filter(i => RETENTION_WARN.includes(i.label)).reduce((n, i) => n + i.value, 0);
+    if (all) box.append(dashMeter('Keeping recordings long enough', `${all - short} of ${all}`, (all - short) / all * 100, short ? 'warn' : 'good'));
+  }
+  return box;
+}
+function dashMeter(label, value, pct, kind) {
+  const m = el('div', 'd-meter'), head = el('div'), track = el('span', 'd-track'), fill = el('span', 'd-fill ' + (kind ? 'd-' + kind : ''));
+  fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  head.append(el('span', null, label), el('b', null, (kind === 'bad' ? '● ' : kind === 'warn' ? '▲ ' : '') + value));
+  track.append(fill); m.append(head, track);
+  return m;
+}
+
+const SERVERS_FIRST = 8;
+function dashServers(g) {
+  const sec = el('section'), grid = el('div', 'd-servers'), all = g.servers, unread = new Set(g.disks_unread || []);
+  const kindOf = s => {
+    const fullest = Math.max(0, ...(g.disks || []).filter(x => x.recorder === s.name).map(x => x.pct));
+    return !s.up || s.ok < s.total ? 'bad' : diskKind(fullest) || 'good';
+  };
+  const rank = { bad: 0, warn: 1, good: 2 };
+  const list = all.map(s => ({ ...s, kind: kindOf(s) })).sort((a, b) => rank[a.kind] - rank[b.kind]);
+  sec.append(el('h2', null, 'Recording servers'));
+  (dashAllServers ? list : list.slice(0, SERVERS_FIRST)).forEach(s => {
+    const c = el('div', 'd-panel d-server'), head = el('div', 'd-server-head'), disks = (g.disks || []).filter(x => x.recorder === s.name);
+    head.append(el('h3', null, s.name), pill(s.kind, !s.up ? 'Not answering' : s.kind === 'bad' ? 'Problem' : s.kind === 'warn' ? 'Warning' : 'OK'));
+    c.append(head);
+    if (s.up) c.append(dashMeter('Cameras OK', `${s.ok} of ${s.total}`, s.total ? s.ok / s.total * 100 : 0, s.ok < s.total ? 'bad' : 'good'));
+    else c.append(el('p', null, 'Its cameras could not be checked.'));
+    disks.slice(0, 3).forEach(x => c.append(dashMeter('Disk ' + x.name, x.pct + '%', x.pct, diskKind(x.pct))));
+    if (unread.has(s.name)) c.append(el('p', null, 'Disks could not be read (WinRM).'));
+    if (s.up) c.append(el('p', null, `${s.recording} recording now`));
+    grid.append(c);
+  });
+  sec.append(grid);
+  if (list.length > SERVERS_FIRST) sec.append(dashLink(dashAllServers ? 'Show fewer' : `Show all ${list.length}`, () => { dashAllServers = !dashAllServers; loadDash(); }));
+  if (g.recorders > all.length) sec.append(el('p', null, `The first ${all.length} of ${g.recorders}, those with problems first.`));
   return sec;
 }
 
@@ -155,17 +263,19 @@ function dashHistory(h) {
     ? `History starts ${whenText(h.first)}. It grows while XProtect Assistant is running and connected.`
     : 'No history yet. It grows while XProtect Assistant is running and connected.'));
   const most = Math.max(1, ...pts.map(p => p.total || 0)), row = el('div', 'd-row');
+  const mostAlarms = 2 * Math.ceil(Math.max(2, ...pts.map(p => p.alarms || 0)) / 2);   // even, so the middle line is a whole number
   row.append(
     dashChart('Cameras OK', `Lowest count in each period, of ${most} cameras`, h, 'ok', most, p => `${p.ok} of ${p.total}`, v => Math.round(v)),
-    dashChart('Fullest recorder disk', 'Highest percentage in each period', h, 'disk', 100, p => `${p.disk}%`, v => v + '%', DISK_BAD));
+    dashChart('Fullest recorder disk', 'Highest percentage in each period', h, 'disk', 100, p => `${p.disk}%`, v => v + '%', DISK_BAD),
+    dashChart('Open alarms', 'Highest count in each period', h, 'alarms', mostAlarms, p => plural(p.alarms, 'open alarm'), v => Math.round(v)));
   sec.append(row);
   if (dashNumbers) {
     const box = el('div', 'd-scroll d-numbers'), t = el('table', 'd-table'), hr = el('tr'), thead = el('thead'), body = el('tbody');
-    ['Period ending', 'Cameras OK', 'Fullest disk'].forEach(x => { const th = el('th', null, x); th.scope = 'col'; hr.append(th); });
+    ['Period ending', 'Cameras OK', 'Fullest disk', 'Open alarms'].forEach(x => { const th = el('th', null, x); th.scope = 'col'; hr.append(th); });
     thead.append(hr);
     pts.filter(p => p.ok !== null).reverse().forEach(p => {
       const tr = el('tr');
-      tr.append(el('td', null, whenText(p.t)), el('td', null, `${p.ok} of ${p.total}`), el('td', null, p.disk === null ? '–' : p.disk + '%'));
+      tr.append(el('td', null, whenText(p.t)), el('td', null, `${p.ok} of ${p.total}`), el('td', null, p.disk === null ? '–' : p.disk + '%'), el('td', null, p.alarms ?? '–'));
       body.append(tr);
     });
     t.append(thead, body); box.append(t); sec.append(box);
@@ -196,7 +306,7 @@ function dashChart(title, sub, h, key, max, valueText, tickText, limit) {
     path(line, { fill: 'none', stroke: 'var(--read)', 'stroke-width': run.length === 1 ? 8 : 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' });
     run = [];
   };
-  pts.forEach((p, i) => { if (p[key] === null) flush(); else run.push(i); });
+  pts.forEach((p, i) => { if ((p[key] ?? null) === null) flush(); else run.push(i); });
   flush();
   plot.append(svg);
   let marks = [];
@@ -207,9 +317,9 @@ function dashChart(title, sub, h, key, max, valueText, tickText, limit) {
     const cross = el('span', 'd-cross'), tip = el('span', 'd-tip');
     cross.style.left = tip.style.left = x(i) + '%';
     tip.style.transform = x(i) > 60 ? 'translateX(calc(-100% - 10px))' : 'translateX(10px)';
-    tip.append(el('b', null, p[key] === null ? 'No checks' : valueText(p)), document.createTextNode(' ' + whenText(p.t)));
+    tip.append(el('b', null, (p[key] ?? null) === null ? (p.ok === null ? 'No checks' : 'Not read') : valueText(p)), document.createTextNode(' ' + whenText(p.t)));
     marks = [cross, tip];
-    if (p[key] !== null) { const dot = el('span', 'd-dot'); dot.style.left = x(i) + '%'; dot.style.top = y(p[key]) + '%'; marks.push(dot); }
+    if ((p[key] ?? null) !== null) { const dot = el('span', 'd-dot'); dot.style.left = x(i) + '%'; dot.style.top = y(p[key]) + '%'; marks.push(dot); }
     plot.append(...marks);
   };
   plot.onpointerleave = clear;
@@ -229,7 +339,7 @@ function dashPanels(d, g) {
       const r = el('div', 'd-bar'), track = el('span', 'd-track'), fill = el('span', 'd-fill' + (i.kind ? ' d-' + i.kind : ''));
       fill.style.width = (max > 0 ? Math.min(100, i.value / max * 100) : 0) + '%';
       track.append(fill);
-      r.append(el('span', null, i.label), track, el('span', null, (i.kind === 'bad' ? '● ' : i.kind === 'warn' ? '▲ ' : '') + i.value + (i.unit || '')));
+      r.append(el('span', null, i.label), track, el('span', null, (i.kind === 'bad' ? '● ' : i.kind === 'warn' ? '▲ ' : '') + i.value));
       box.append(r);
     });
     if (!items.length) box.append(el('p', null, empty));
@@ -238,10 +348,6 @@ function dashPanels(d, g) {
   };
   const top = list => Math.max(1, ...list.map(i => i.value));
   if (g) {
-    const disks = (g.disks || []).slice(0, 8).map(x => ({ label: `${x.recorder} ${x.name}`, value: x.pct, unit: '%', kind: diskKind(x.pct) }));
-    const more = (g.disks || []).length - disks.length, unread = (g.disks_unread || []).length;
-    panel('Recorder disks', [more > 0 ? `The ${disks.length} fullest` : 'Whole drives, fullest first', unread ? `${unread} server${unread === 1 ? '' : 's'} could not be read` : ''].filter(Boolean).join('. '),
-      disks, 100, dashLink('Open disk usage', () => dashReport('storage')), 'No disks could be read. This needs WinRM access to the recording servers.');
     const alarms = g.alarms || [];
     panel('Open alarms by priority', 'The newest 1,000 that are not closed', alarms, top(alarms), dashLink('Open alarms report', () => dashReport('open_alarms')),
       g.alarms ? 'No open alarms.' : 'Alarms could not be read.');
@@ -258,6 +364,6 @@ function dashPanels(d, g) {
     panel('Retention against target', r.error ? 'The last check did not work: ' + r.error : r.last ? 'Checked ' + whenText(r.last.ts) : 'Checked in the background',
       items, top(items), go, r.running ? 'The first check is running. It can take a few minutes.' : 'Not checked yet.');
   }
-  if (row.childElementCount) sec.append(el('h2', null, 'Storage, alarms and retention'), row);
+  if (row.childElementCount) sec.append(el('h2', null, 'Alarms and retention'), row);
   return sec;
 }
