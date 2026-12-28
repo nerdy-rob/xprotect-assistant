@@ -2,7 +2,7 @@
 
 ## 2.3.0
 
-- **Much smaller updates**: the installer is about 100 MB instead of 1.4 GB, because the AI model is now a separate
+- **Much smaller updates**: the installer is about 80 MB instead of 1.4 GB, because the AI model is now a separate
   download that you only need once.
 - **Updating keeps your model**: the installer copies the model from the version it replaces (2.0.3 or later), so there
   is nothing to download again.

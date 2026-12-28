@@ -122,7 +122,7 @@ function Install-XProtectAssistant {
     .SYNOPSIS
     Downloads XProtect Assistant from its GitHub release, checks the download, and installs it.
     .DESCRIPTION
-    Downloads the MSI installer (about 100 MB), checks its SHA-256 against the release's SHA256SUMS.txt, stops the
+    Downloads the MSI installer (about 80 MB), checks its SHA-256 against the release's SHA256SUMS.txt, stops the
     app if it is running, and installs it with a progress bar. Windows asks for administrator permission. The
     built-in AI model (1.4 GB) is downloaded once, for the Windows user who runs this; updates keep it. The app then
     starts in the tray and opens its page in your browser.
