@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Faster reports**: the built-in read-only reports, pick-lists and status checks now share a PowerShell that stays open
+  and connected, instead of loading MilestonePSTools and connecting every time. AI scripts and anything that changes
+  XProtect still get a new one. `REUSE_POWERSHELL=0` turns it off.
+- `XProtectAssistant.exe --speedtest` times reports both ways on your own system.
+
 ## 2.2.0
 
 - **Dashboard**: a new tab with the state of the system now, a list of what needs attention and since when, a card

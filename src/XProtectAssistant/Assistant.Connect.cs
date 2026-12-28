@@ -157,6 +157,7 @@ public sealed partial class Assistant
             if (mode == "profile") detail += " (If this profile no longer exists, connect again with the server address.)";
             throw new ApiException(401, detail);
         }
+        Ps.ResetSessions();   // the profile may now sign in as someone else
         var msName = match.Groups[1].Value.Trim();
         Conn.Connected = true; Conn.Profile = profile; Conn.Server = server; Conn.Auth = mode;
         Conn.Name = msName.Length > 0 ? msName : server ?? profile;

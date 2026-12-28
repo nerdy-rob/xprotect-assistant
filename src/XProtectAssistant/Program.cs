@@ -9,7 +9,7 @@ using XProtectAssistant;
 try { Environment.CurrentDirectory = AppContext.BaseDirectory; } catch (Exception) { }
 var settings = Settings.Load();
 var noBrowser = args.Contains("--no-browser");
-var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings") || args.Contains("--prompts");
+var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings") || args.Contains("--prompts") || args.Contains("--speedtest");
 // The app has no console window: command-line options print to the console that started them, and the running
 // app writes its output to a log file (tray icon > Open log).
 if (commandLine) Tray.AttachParentConsole(); else if (!args.Contains("--console")) Tray.LogToFile(settings);
@@ -65,6 +65,16 @@ if (args.Length >= 2 && args[0] == "--selftest")
     Console.WriteLine("Needs approval: " + string.Join(", ", Safety.ClassifyScript(code, testIndex)));
     Console.WriteLine("Unknown commands: " + string.Join(", ", Safety.FindUnknownCommands(code, testIndex)));
     return code.Length > 0 ? 0 : 2;
+}
+
+// --speedtest [report ...]: time built-in read-only reports with a new PowerShell and with one that stays open.
+if (args.Length >= 1 && args[0] == "--speedtest")
+{
+    using var speedHttp = new HttpClient();
+    using var speedPs = new PowerShellRunner(settings);
+    var speedData = Path.Combine(AppContext.BaseDirectory, "data");
+    return await SpeedTest.Run(new Assistant(settings, CommandIndex.Load(speedData), ReportCatalog.Load(speedData), speedPs,
+                                             LlmFactory.Create(settings, speedHttp)), args.Skip(1).ToList());
 }
 
 var url = settings.AppUrl();
@@ -206,6 +216,7 @@ app.MapGet("/", (HttpContext ctx) =>
     return Results.File(Path.Combine(staticDir, "index.html"), "text/html; charset=utf-8");
 });
 
+stopping.Register(assistant.Ps.Dispose);   // closes the PowerShell kept open for reports
 _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));
 _ = Task.Run(() => assistant.RetentionLoop(stopping));
