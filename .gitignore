@@ -7,6 +7,10 @@ installer-out/
 *.user
 .vs/
 
+# Browser tests
+node_modules/
+tests/web/test-results/
+
 # Maintainer tools
 __pycache__/
 .venv/

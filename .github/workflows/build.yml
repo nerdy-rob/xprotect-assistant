@@ -72,6 +72,25 @@ jobs:
           ./training/parse_examples.ps1
       - name: Test
         run: dotnet test XProtectAssistant.slnx -c Release --no-build --logger "console;verbosity=normal"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Test the page in a browser (served by the app just built, in the Edge that Windows has)
+        working-directory: tests/web
+        env:
+          XPA_EXE: ${{ github.workspace }}\src\XProtectAssistant\bin\Release\net10.0-windows\XProtectAssistant.exe
+          XPA_BROWSER: msedge
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm test
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test-results
+          path: tests/web/test-results
+          retention-days: 7
+          if-no-files-found: ignore
 
   model:
     # The model is converted once and cached; the cache key changes only when the model does.

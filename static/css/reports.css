@@ -1,0 +1,59 @@
+/* The scheduled undo bar, and the reports, saved reports and schedule windows. */
+
+/* scheduled undo bar */
+.undo-bar { padding: 6px 24px; font-size: 13px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+.undo-bar div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0; }
+.undo-bar .u-wait { color: var(--change); }
+.undo-bar .u-ok { color: var(--read); } .undo-bar .u-bad { color: var(--error); }
+.undo-bar button { font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 1px solid var(--line);
+                   border-radius: 4px; padding: 1px 8px; cursor: pointer; }
+.undo-bar button:hover { color: var(--text); border-color: var(--muted); }
+
+/* all reports window */
+#repDlg { width: min(720px, 94vw); }
+.rep-group { margin: 0 0 16px; }
+.rep-group h3 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 8px; }
+.rep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.rep-item { text-align: left; font: inherit; color: var(--text); background: var(--base); border: 1px solid var(--line);
+            border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+.rep-item:hover { border-color: var(--accent); }
+.rep-item small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.4; }
+.saved-item { position: relative; display: grid; }
+.saved-item .rep-item { padding-right: 34px; }
+.saved-del { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; font: inherit; color: var(--muted); background: none; border: 0; border-radius: 4px; cursor: pointer; }
+.saved-del:hover { color: var(--error); }
+.preview-head { padding: 8px 12px 0; font-size: 13px; font-weight: 600; border-top: 1px solid var(--line); }
+pre.preview { max-height: 320px; overflow: auto; }
+.rep-item .tag-change { color: var(--change); font-size: 12px; font-weight: 600; }
+.rep-form .field select, .rep-form .field input {
+  display: block; width: 100%; margin-top: 5px; font: inherit; color: var(--text); color-scheme: dark;
+  background: var(--base); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+.rep-form .field select:focus, .rep-form .field input:focus { outline: none; border-color: var(--accent); }
+.rep-form .changes-note { color: var(--change); font-size: 13.5px; margin: 0 0 14px; }
+.quick button.more { border-style: dashed; }
+
+/* scheduled reports window and wizard */
+#schDlg { width: min(720px, 94vw); }
+.sch-steps { display: flex; gap: 6px; margin: 0 0 16px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+.sch-steps span { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; }
+.sch-steps span.on { color: var(--text); border-color: var(--accent); }
+.sch-steps span.done { color: var(--read); }
+.sch-row { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; background: var(--base); }
+.sch-row.paused { opacity: .65; }
+.sch-row b { font-weight: 600; }
+.sch-row .sch-meta { color: var(--muted); font-size: 13px; margin-top: 2px; word-break: break-word; }
+.sch-row .sch-last.ok { color: var(--read); } .sch-row .sch-last.bad { color: var(--error); }
+.sch-row .sch-btns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.sch-row .sch-btns button, .folder-row button, .sch-empty button {
+  font: inherit; font-size: 13px; color: var(--muted); background: transparent; border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.sch-row .sch-btns button:hover, .folder-row button:hover { color: var(--text); border-color: var(--muted); }
+.sch-row .sch-btns button.danger:hover { color: var(--error); border-color: var(--error); }
+.folder-row { display: flex; gap: 8px; align-items: flex-end; }
+.folder-row .field { flex: 1; margin-bottom: 0; }
+.folder-row button { padding: 9px 14px; margin-bottom: 1px; }
+.sch-review { background: var(--base); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; }
+.sch-review dt { color: var(--muted); font-size: 12.5px; } .sch-review dd { margin: 0 0 8px; word-break: break-word; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--muted); margin: 0 0 14px; }
+.check input { margin-top: 3px; }
+.sch-empty { color: var(--muted); margin: 0 0 16px; }

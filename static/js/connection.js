@@ -1,0 +1,118 @@
+// The line at the top right (AI and connection) and the window to connect to XProtect.
+
+async function loadStatus() {
+  try {
+    const [s, c] = await Promise.all([
+      fetch('/api/status').then(r => r.json()),
+      fetch('/api/connection').then(r => r.json()),
+    ]);
+    connInfo = c; connected = c.connected;
+    statusEl.textContent = '';
+    statusEl.append(document.createTextNode(`${s.provider}: ${s.model}  |  ${s.commands} commands known` + (s.docs ? `, ${s.docs} with examples` : '')));
+    const line = el('div');
+    line.append(document.createTextNode(c.connected ? `Connected to ${c.name || c.server || c.profile}` : 'Not connected'));
+    const b = el('button', 'linkbtn', c.connected ? 'Change' : 'Connect');
+    b.type = 'button'; b.onclick = openConn;
+    line.append(b);
+    statusEl.append(line);
+    if (!s.api_key_set) statusEl.append(el('div', 'warn', 'AI provider not configured (API key or LOCAL_MODEL). Edit .env and restart.'));
+    if (!s.powershell) statusEl.append(el('div', 'warn', 'PowerShell not found. Set POWERSHELL_EXE in .env.'));
+    return c;
+  } catch { statusEl.textContent = 'Cannot reach the server.'; return null; }
+}
+
+// ---- connection window ----
+const dlg = document.getElementById('connDlg');
+const connForm = document.getElementById('connForm');
+const connError = document.getElementById('connError');
+const connGo = document.getElementById('connGo');
+const connCancel = document.getElementById('connCancel');
+const AUTH_LABEL = { windows: 'Current Windows user', credential: 'Windows or AD account', basic: 'Milestone basic user' };
+let connected = false;
+let connInfo = null;
+
+dlg.addEventListener('cancel', e => { if (!connected) e.preventDefault(); });
+connCancel.onclick = () => dlg.close();
+const selectedAuth = () => document.querySelector('input[name=auth]:checked').value;
+function syncAuthFields() { document.getElementById('credFields').hidden = selectedAuth() === 'windows'; }
+document.querySelectorAll('input[name=auth]').forEach(r => r.addEventListener('change', syncAuthFields));
+
+function setConnBusy(on) {
+  connGo.disabled = on;
+  connGo.textContent = on ? 'Connecting…' : 'Connect';
+  dlg.querySelectorAll('.recent-item').forEach(b => b.disabled = on);
+}
+
+function prefill(r) {
+  if (!r) return;
+  document.getElementById('cServer').value = r.server || '';
+  const mode = ['windows', 'credential', 'basic'].includes(r.auth) ? r.auth : 'windows';
+  document.querySelector(`input[name=auth][value=${mode}]`).checked = true;
+  document.getElementById('cUser').value = r.username || '';
+  document.getElementById('cSecure').checked = !!r.secure_only;
+  document.getElementById('cChild').checked = !!r.include_child_sites;
+  syncAuthFields();
+}
+
+function renderRecent(list) {
+  const box = document.getElementById('recentList');
+  box.textContent = '';
+  (list || []).forEach(r => {
+    const b = el('button', 'recent-item');
+    b.type = 'button';
+    b.append(document.createTextNode(r.name || r.server || r.profile));
+    b.append(el('small', null, `${AUTH_LABEL[r.auth] || 'Saved profile'}${r.server ? ', ' + r.server : ''}`));
+    b.onclick = () => doConnect({ mode: 'profile', profile: r.profile, include_child_sites: !!r.include_child_sites });
+    box.append(b);
+  });
+  document.getElementById('recent').hidden = !(list && list.length);
+}
+
+function openConn() {
+  connError.hidden = true;
+  connCancel.hidden = !connected;
+  if (!dlg.open) dlg.showModal();
+  document.getElementById('cServer').focus();
+}
+
+async function doConnect(payload) {
+  connError.hidden = true;
+  setConnBusy(true);
+  const previous = connected && connInfo ? connInfo.profile : null;
+  try {
+    const res = await fetch('/api/connect', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail || res.statusText);
+    connected = true; connInfo = body;
+    if (previous && previous !== body.profile) {   // different server: start a fresh conversation
+      history.length = 0; chat.textContent = ''; renderEmpty();
+    }
+    dlg.close();
+    await loadStatus();
+    renderRecent(body.recent);
+    setTimeout(loadGlance, 3000);
+    loadDash();
+    input.focus();
+  } catch (e) {
+    connError.textContent = String(e.message || e);
+    connError.hidden = false;
+  } finally {
+    document.getElementById('cPass').value = '';
+    setConnBusy(false);
+  }
+}
+
+connForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const mode = selectedAuth();
+  doConnect({
+    mode,
+    server: document.getElementById('cServer').value,
+    username: document.getElementById('cUser').value,
+    password: document.getElementById('cPass').value,
+    secure_only: document.getElementById('cSecure').checked,
+    include_child_sites: document.getElementById('cChild').checked,
+  });
+});

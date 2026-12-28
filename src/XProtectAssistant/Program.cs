@@ -192,9 +192,19 @@ app.MapPost("/api/startup", async (HttpRequest req) =>
     try { Tray.StartsWithWindows = on; } catch (Exception e) { throw new ApiException(500, "Could not change Start with Windows: " + e.Message); }
     return Json(new JsonObject { ["start_with_windows"] = on });
 });
-app.UseStaticFiles(new StaticFileOptions { RequestPath = "/static", FileProvider = new PhysicalFileProvider(staticDir) });
+// The browser may keep the page and its files, but asks each time whether they changed, so an updated app never
+// shows a new page with old scripts.
+app.UseStaticFiles(new StaticFileOptions
+{
+    RequestPath = "/static", FileProvider = new PhysicalFileProvider(staticDir),
+    OnPrepareResponse = f => f.Context.Response.Headers.CacheControl = "no-cache",
+});
 app.MapGet("/favicon.ico", () => Results.File(Path.Combine(staticDir, "icon.ico"), "image/x-icon"));
-app.MapGet("/", () => Results.File(Path.Combine(staticDir, "index.html"), "text/html; charset=utf-8"));
+app.MapGet("/", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-cache";
+    return Results.File(Path.Combine(staticDir, "index.html"), "text/html; charset=utf-8");
+});
 
 _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));

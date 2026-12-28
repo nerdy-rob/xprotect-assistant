@@ -8,7 +8,7 @@ Everything is built by GitHub Actions ([.github/workflows/build.yml](../.github/
 
 | Step | Runs on | What it does |
 |---|---|---|
-| test | every push and pull request | builds the solution and runs the xUnit tests |
+| test | every push and pull request | builds the solution, runs the xUnit tests, then the browser tests on the built app |
 | model | pushes | converts Qwen3-1.7B to ONNX int4 with `tools/build_model.sh` (cached, so only when the model or runtime version changes) |
 | package | pushes | publishes the app self-contained for win-x64, asks the bundled model a test question, builds the MSI with WiX (kept as a build artifact for 7 days) |
 
@@ -50,6 +50,27 @@ read-only check cases from the lab.
 
 The quick reports live in `data/reports.json` (names, groups, inputs) and `data/reports/*.ps1` (the scripts).
 The model's instructions are `data/system_prompt.txt`.
+
+### The page
+
+The page is plain HTML, CSS and JavaScript in `static/`, with no build step: `index.html` holds the markup,
+`static/css` the styles and `static/js` one script per part of the page. The scripts share one scope and load in the
+order `index.html` lists them: `core.js` (shared elements and helpers) first and `main.js` (starts the page) last.
+Code that runs while a file loads can only use the files above it; functions can use any of them. A new file needs a
+`<link>` or `<script>` line in `index.html`, and a test fails if it has none.
+
+The browser tests in `tests/web` open the page in a real browser with a pretend API (`fake-api.js`), so they need no
+XProtect. They only need Node.js:
+
+```
+cd tests/web
+npm ci
+npx playwright install chromium
+npm test
+```
+
+To use an installed browser instead, skip the install and set `XPA_BROWSER` to `msedge` or `chrome`. To test the page
+as a built app serves it, set `XPA_EXE` to the path of `XProtectAssistant.exe`, as the build does.
 
 ### Refreshing the command reference
 
