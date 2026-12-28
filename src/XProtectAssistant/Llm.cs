@@ -19,11 +19,11 @@ public interface ILlm
 
 public static class LlmFactory
 {
-    public static ILlm Create(Settings s, HttpClient http) => s.Provider switch
+    public static ILlm Create(Settings s, HttpClient http, ModelStore? models = null) => s.Provider switch
     {
         "anthropic" => new AnthropicLlm(s, http),
         "openai" => new OpenAiLlm(s, http),
-        _ => new LocalLlm(s),
+        _ => new LocalLlm(s, models ?? new ModelStore(s)),
     };
 }
 
@@ -113,9 +113,9 @@ public sealed class OpenAiLlm(Settings s, HttpClient http) : ILlm
     }
 }
 
-/// <summary>The model that ships with the app, run in-process with ONNX Runtime GenAI: on the graphics card through
+/// <summary>The built-in model (see ModelStore), run in-process with ONNX Runtime GenAI: on the graphics card through
 /// DirectML when there is one, otherwise on the processor. Nothing else to install.</summary>
-public sealed class LocalLlm(Settings s) : ILlm, IDisposable
+public sealed class LocalLlm(Settings s, ModelStore models) : ILlm, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Model? _model;
@@ -129,16 +129,32 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
     {
         get
         {
-            var name = File.Exists(Path.Combine(s.LocalModelPath, "model_name.txt"))
-                ? File.ReadAllText(Path.Combine(s.LocalModelPath, "model_name.txt")).Trim() : Path.GetFileName(s.LocalModelPath.TrimEnd('\\', '/'));
+            var path = models.ModelPath;
+            var name = File.Exists(Path.Combine(path, "model_name.txt"))
+                ? File.ReadAllText(Path.Combine(path, "model_name.txt")).Trim()
+                : Configured ? Path.GetFileName(path.TrimEnd('\\', '/')) : "no model on this PC yet";
             return _device.Length > 0 ? $"{name} ({_device})" : name;
         }
     }
-    public bool Configured => File.Exists(Path.Combine(s.LocalModelPath, "genai_config.json"));
+    public bool Configured => File.Exists(Path.Combine(models.ModelPath, "genai_config.json"));
     public string Status => _model is not null ? "ready" : _loadError.Length > 0 ? "error: " + _loadError : _loading is not null ? "loading" : "not loaded";
 
     /// <summary>Starts loading in the background so the first question does not wait for it.</summary>
     public Task WarmUpAsync() => _loading ??= Task.Run(Load);
+
+    /// <summary>Loads the model again after another one was installed. A question being answered finishes first.</summary>
+    public async Task ReloadAsync()
+    {
+        await (_loading ?? Task.CompletedTask);
+        await _gate.WaitAsync();
+        try
+        {
+            _tokenizer?.Dispose(); _model?.Dispose();
+            _tokenizer = null; _model = null; _device = ""; _loadError = "";
+            await (_loading = Task.Run(Load));
+        }
+        finally { _gate.Release(); }
+    }
 
     private void Load()
     {
@@ -213,7 +229,7 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
         {
             try
             {
-                using var config = new Config(s.LocalModelPath);
+                using var config = new Config(models.ModelPath);
                 config.ClearProviders();
                 if (device == "dml") config.AppendProvider("dml");
                 var model = new Model(config);
@@ -252,8 +268,7 @@ public sealed class LocalLlm(Settings s) : ILlm, IDisposable
     public async Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default)
     {
         if (!Configured)
-            throw new BadReplyException($"The built-in model was not found in {s.LocalModelPath}. Reinstall XProtect Assistant, or set " +
-                                        "AI_PROVIDER to anthropic or openai in the settings file. Quick reports still work without a model.");
+            throw new BadReplyException(ModelStore.MissingHelp);
         await WarmUpAsync();
         if (_model is null || _tokenizer is null)
             throw new BadReplyException("The built-in model could not be loaded: " + _loadError +

@@ -85,6 +85,17 @@ function Install-MilestonePSTools {
     Write-Host 'MilestonePSTools is installed.'
 }
 
+function Install-Model([string]$File) {
+    # Puts the built-in AI model on this PC: the app itself downloads and checks it, and does nothing when it is
+    # already there. Versions before 2.3 have the model in their installer.
+    $dir = Get-InstallFolder
+    if (-not $dir -or -not (Test-Path (Join-Path $dir 'data\model.json'))) { return }
+    $exeArgs = @('--install-model') + $(if ($File) { $File })
+    & (Join-Path $dir 'XProtectAssistant.exe') $exeArgs | Out-Host   # the pipe makes PowerShell wait for it
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'XProtect Assistant works without the AI model. Its page offers the download again.' }
+    $global:LASTEXITCODE = 0
+}
+
 function Get-XProtectAssistant {
     <#
     .SYNOPSIS
@@ -111,9 +122,10 @@ function Install-XProtectAssistant {
     .SYNOPSIS
     Downloads XProtect Assistant from its GitHub release, checks the download, and installs it.
     .DESCRIPTION
-    Downloads the MSI installer (about 1.4 GB, including the built-in AI model), checks its SHA-256 against the
-    release's SHA256SUMS.txt, stops the app if it is running, and installs it with a progress bar. Windows asks
-    for administrator permission. The app then starts in the tray and opens its page in your browser.
+    Downloads the MSI installer (about 100 MB), checks its SHA-256 against the release's SHA256SUMS.txt, stops the
+    app if it is running, and installs it with a progress bar. Windows asks for administrator permission. The
+    built-in AI model (1.4 GB) is downloaded once, for the Windows user who runs this; updates keep it. The app then
+    starts in the tray and opens its page in your browser.
     .PARAMETER Version
     A release such as 2.0.1. Default: the latest release.
     .PARAMETER InstallFolder
@@ -121,6 +133,10 @@ function Install-XProtectAssistant {
     C:\Program Files\XProtect Assistant for a new install.
     .PARAMETER NoStart
     Do not start the app after installing.
+    .PARAMETER ModelFile
+    The AI model's zip file, fetched on another PC, for a PC that cannot download it.
+    .PARAMETER SkipModel
+    Do not download the AI model. Quick reports work without it, and the app's page offers the download later.
     .PARAMETER SkipMilestonePSTools
     Do not install MilestonePSTools when it is missing (the app needs it to work with XProtect).
     .EXAMPLE
@@ -129,7 +145,9 @@ function Install-XProtectAssistant {
     Install-XProtectAssistant -InstallFolder 'D:\XProtect Assistant'
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([string]$Version, [string]$InstallFolder, [switch]$NoStart, [switch]$KeepDownload, [switch]$SkipMilestonePSTools)
+    param([string]$Version, [string]$InstallFolder, [switch]$NoStart, [switch]$KeepDownload, [switch]$SkipMilestonePSTools,
+          [string]$ModelFile, [switch]$SkipModel)
+    if ($ModelFile) { $ModelFile = (Resolve-Path -LiteralPath $ModelFile -ErrorAction Stop).ProviderPath }
     if (-not $InstallFolder) { $InstallFolder = Get-InstallFolder }   # an update stays where it is
     $rel = Get-Release $Version
     if (-not $PSCmdlet.ShouldProcess("$script:DisplayName $($rel.Version)", "Download $($rel.SizeMB) MB and install")) { return }
@@ -174,6 +192,7 @@ function Install-XProtectAssistant {
     } else {
         Install-MilestonePSTools
     }
+    if (-not $SkipModel) { Install-Model $ModelFile }
     if (-not $NoStart) { Start-XProtectAssistant }
 }
 
@@ -183,14 +202,14 @@ function Update-XProtectAssistant {
     Installs the latest XProtect Assistant release if it is newer than the one installed.
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([switch]$Force, [switch]$NoStart)
+    param([switch]$Force, [switch]$NoStart, [string]$ModelFile, [switch]$SkipModel)
     $info = Get-XProtectAssistant   # the update installs into the same folder (see Install-XProtectAssistant)
     if (-not $info.Latest) { throw 'Could not check for the latest version.' }
     if (-not $Force -and $info.Installed -and -not $info.UpdateAvailable) {
         Write-Host "XProtect Assistant $($info.Installed) is up to date (latest release: $($info.Latest))."
         return
     }
-    Install-XProtectAssistant -Version $info.Latest.ToString() -NoStart:$NoStart
+    Install-XProtectAssistant -Version $info.Latest.ToString() -NoStart:$NoStart -ModelFile $ModelFile -SkipModel:$SkipModel
 }
 
 function Start-XProtectAssistant {
@@ -216,7 +235,7 @@ function Start-XProtectAssistant {
 function Uninstall-XProtectAssistant {
     <#
     .SYNOPSIS
-    Removes XProtect Assistant. Your settings, schedules and saved reports are kept.
+    Removes XProtect Assistant and its AI model. Your settings, schedules and saved reports are kept.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param()

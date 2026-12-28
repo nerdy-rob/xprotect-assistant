@@ -1,7 +1,8 @@
 name: Build
 
 # Every push and pull request: build and test.
-# Every push: also build the MSI installer with the bundled model (kept as a build artifact for 7 days).
+# Every push: also build the MSI installer and the separate AI model file (kept as build artifacts for 7 days), and
+# check that updating from the last version with the model inside keeps that model.
 # Releases are made by release.yml, which runs this workflow with the release's version number.
 on:
   push:
@@ -27,12 +28,8 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  # The built-in model: Qwen3-1.7B fine-tuned on the training/ examples (see training/README.md).
-  # Change MODEL_CACHE_KEY whenever the model changes, or the build reuses the old converted copy.
-  MODEL_ID: nerdy-rob/xprotect-assistant-qwen3-1.7b
-  MODEL_BASE: Qwen/Qwen3-1.7B
-  MODEL_NAME: Qwen3-1.7B int4, fine-tuned for XProtect Assistant
-  MODEL_CACHE_KEY: xpa-qwen3-1.7b-ft1-int4-dml-v1
+  # The last release whose installer had the model inside.
+  BUNDLED_VERSION: 2.1.0
 
 jobs:
   test:
@@ -74,31 +71,29 @@ jobs:
         run: dotnet test XProtectAssistant.slnx -c Release --no-build --logger "console;verbosity=normal"
 
   model:
-    # The model is converted once and cached; the cache key changes only when the model does.
+    # The AI model file that data/model.json describes. It has its own release (model-ft1) and only changes when
+    # data/model.json does; see docs/DEVELOPMENT.md for making a new one (model.yml).
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Runtime version
-        id: genai
-        run: echo "version=$(grep -oP 'OnnxRuntimeGenAI\.DirectML" Version="\K[^"]+' src/XProtectAssistant/XProtectAssistant.csproj)" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v6
         with:
-          path: model
-          key: ${{ env.MODEL_CACHE_KEY }}-genai-${{ steps.genai.outputs.version }}
+          path: model-zip
+          key: model-zip-${{ hashFiles('data/model.json') }}
       - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - if: steps.cache.outputs.cache-hit != 'true'
-        name: Convert the model
-        run: tools/build_model.sh model
+        name: Fetch the model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/fetch_model.sh model-zip
+      - name: Check it against data/model.json
+        run: python3 tools/model_package.py check model-zip/*.zip
       - uses: actions/upload-artifact@v7
         with:
           name: model
-          path: model
-          retention-days: 1
+          path: model-zip/*.zip
+          retention-days: 7
           compression-level: 0
 
   package:
@@ -143,7 +138,25 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: model
-          path: publish/model
+          path: model-zip
+      - name: Install the model the way the app does
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          if (Test-Path publish\model) { throw 'The model must not be in the installer' }
+          $zip = (Get-Item model-zip\*.zip).FullName
+          # A download, from a small web server on this machine.
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', 'model-zip' -PassThru
+          try {
+            Start-Sleep -Seconds 3
+            $env:LOCAL_MODEL_URL = "http://127.0.0.1:8765/$(Split-Path $zip -Leaf)"
+            .\publish\XProtectAssistant.exe --install-model | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Downloading the model failed (exit $LASTEXITCODE)" }
+          } finally { Stop-Process -Id $server.Id -Force }
+          # And from a file, as on a PC without internet.
+          Remove-Item "$env:LOCALAPPDATA\XProtectAssistant\models" -Recurse -Force
+          .\publish\XProtectAssistant.exe --install-model $zip | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Installing the model from a file failed (exit $LASTEXITCODE)" }
       - name: Check the built-in model answers (processor only on the build machine)
         timeout-minutes: 20
         shell: pwsh
@@ -166,10 +179,59 @@ jobs:
         run: dotnet build installer/XProtectAssistant.Installer.wixproj -c Release -p:Version=${{ steps.version.outputs.version }} -p:PublishDir=${{ github.workspace }}\publish\ -o installer-out
       - name: Installer size
         shell: pwsh
-        run: Get-ChildItem installer-out -Filter *.msi | ForEach-Object { "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
+        run: |
+          Get-ChildItem installer-out -Filter *.msi | ForEach-Object {
+            "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB)
+            if ($_.Length -gt 300MB) { throw 'The installer is much larger than expected. Is the model in it?' }
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: installer
           path: installer-out/*.msi
           retention-days: 7
           compression-level: 0
+
+  update:
+    # Installs the last version with the model inside, updates it with the new installer, and checks that the model is
+    # kept (no second download) and still answers, and that uninstalling removes it.
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+          path: new
+      - name: Update from the last version with the model inside
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Msi([string]$Action, [string]$File, [string]$Log) {
+            $p = Start-Process msiexec.exe -ArgumentList $Action, "`"$File`"", '/qn', '/norestart', '/l*v', $Log -Wait -PassThru
+            if ($p.ExitCode -notin 0, 3010) { Get-Content $Log -Tail 60; throw "msiexec $Action finished with code $($p.ExitCode)" }
+          }
+          gh release download "v$env:BUNDLED_VERSION" --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --dir old
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the old installer' }
+          $app = "$env:ProgramFiles\XProtect Assistant"
+          $models = "$env:LOCALAPPDATA\XProtectAssistant\models"
+          Msi '/i' (Get-Item old\*.msi).FullName old.log
+          if (-not (Test-Path "$app\model\model.onnx.data")) { throw 'The old version did not install its model' }
+          $new = (Get-Item new\*.msi).FullName
+          Msi '/i' $new new.log
+          Select-String -Path new.log -Pattern 'KeepModel|robocopy|WixQuietExec' | Select-Object -First 20 | ForEach-Object Line
+          if (Test-Path "$app\model\model.onnx.data") { throw 'The old model is still in the install folder' }
+          if (-not (Test-Path "$models\from-installer\model.onnx.data")) { throw 'The update did not keep the model' }
+          $env:LOCAL_MODEL_URL = 'http://127.0.0.1:9/none.zip'   # a download would fail
+          & "$app\XProtectAssistant.exe" --install-model | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'The kept model was not used' }
+          & "$app\XProtectAssistant.exe" --selftest 'list all cameras with their name and whether they are enabled' | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'The kept model did not answer' }
+          # A second update must leave the model alone.
+          Msi '/i' $new again.log
+          & "$app\XProtectAssistant.exe" --install-model | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'The second update lost the model' }
+          Msi '/x' $new remove.log
+          if (Test-Path $models) { throw 'Uninstalling left the model behind' }
+          if (-not (Test-Path "$env:LOCALAPPDATA\XProtectAssistant\.env")) { throw 'Uninstalling removed the settings' }
+          Write-Host 'The update kept the model, and uninstalling removed it.'

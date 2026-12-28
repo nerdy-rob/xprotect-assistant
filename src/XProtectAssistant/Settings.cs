@@ -20,9 +20,9 @@ public sealed class Settings
         return s;
     }
 
-    public static Settings FromValues(IDictionary<string, string> values, string? appDir = null)
+    public static Settings FromValues(IDictionary<string, string> values, string? appDir = null, string? userDir = null)
     {
-        var s = new Settings { AppDir = appDir ?? AppContext.BaseDirectory, UserDir = Path.GetTempPath() };
+        var s = new Settings { AppDir = appDir ?? AppContext.BaseDirectory, UserDir = userDir ?? Path.GetTempPath() };
         foreach (var kv in values) s._values[kv.Key] = kv.Value;
         return s;
     }
@@ -70,7 +70,6 @@ public sealed class Settings
     public string OpenAiKey => Get("OPENAI_API_KEY");
     public string OpenAiModel => Get("OPENAI_MODEL", "gpt-4o");
     public string OpenAiBaseUrl => Get("OPENAI_BASE_URL", "https://api.openai.com/v1").TrimEnd('/');
-    public string LocalModelPath => Get("LOCAL_MODEL_PATH", Path.Combine(AppDir, "model"));
     /// <summary>auto (graphics card through DirectML, else the processor), dml or cpu.</summary>
     public string LocalDevice => Get("LOCAL_DEVICE", "auto").ToLowerInvariant();
     public bool CompactPrompt => Provider == "local" && Get("LOCAL_PROMPT", "compact").ToLowerInvariant() == "compact";
@@ -109,7 +108,7 @@ public sealed class Settings
     public const string DefaultEnv = """
         # XProtect Assistant settings. Restart the app after changing this file.
 
-        # Which AI to use: local (the model that comes with the app, nothing to set up), anthropic or openai
+        # Which AI to use: local (the built-in model, which the app downloads once), anthropic or openai
         AI_PROVIDER=local
 
         # Claude (AI_PROVIDER=anthropic)

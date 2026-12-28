@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Uploads <folder>\merged (the full fine-tuned model) to a public Hugging Face model repository, creating it if
-    needed. The installer build downloads it from there and converts it (set MODEL_ID in .github/workflows/build.yml).
+    needed. The Model workflow (Actions > Model) downloads it from there and converts it.
     The first time, it asks you to sign in: paste a Hugging Face access token with "Write" permission
     (huggingface.co > Settings > Access Tokens). The token is kept in <folder>\hf, not in the repository.
 

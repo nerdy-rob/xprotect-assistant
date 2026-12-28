@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0
+
+- **Much smaller updates**: the installer is about 100 MB instead of 1.4 GB, because the AI model is now a separate
+  download that you only need once.
+- **Updating keeps your model**: the installer copies the model from the version it replaces (2.0.3 or later), so there
+  is nothing to download again.
+- **New installs**: choose Download at the top of the page. It shows progress, and an interrupted download goes on from
+  where it stopped. `Install-XProtectAssistant` downloads the model for you (`-SkipModel` leaves it out).
+- **PCs without internet**: copy the MSI and the model file over, then choose Use a downloaded file, or run
+  `Install-XProtectAssistant -ModelFile`.
+
 ## 2.2.0
 
 - **Dashboard**: a new tab with the state of the system now, a list of what needs attention and since when, charts of

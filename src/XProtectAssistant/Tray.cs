@@ -157,7 +157,25 @@ public static class Tray
 
     /// <summary>Windows' own folder picker, for the schedule wizard's Browse button (the browser cannot pick a folder
     /// path). Shown on top of other windows; returns null when cancelled.</summary>
-    public static Task<string?> BrowseFolder(string? start)
+    public static Task<string?> BrowseFolder(string? start) => Browse(owner =>
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Choose where XProtect Assistant saves scheduled reports",
+            UseDescriptionForTitle = true, ShowNewFolderButton = true,
+        };
+        if (!string.IsNullOrEmpty(start) && Directory.Exists(start)) dlg.InitialDirectory = start;
+        return dlg.ShowDialog(owner) == System.Windows.Forms.DialogResult.OK ? dlg.SelectedPath : null;
+    });
+
+    /// <summary>Windows' own file picker; returns null when cancelled.</summary>
+    public static Task<string?> BrowseFile(string title, string filter) => Browse(owner =>
+    {
+        using var dlg = new System.Windows.Forms.OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true };
+        return dlg.ShowDialog(owner) == System.Windows.Forms.DialogResult.OK ? dlg.FileName : null;
+    });
+
+    private static Task<string?> Browse(Func<System.Windows.Forms.Form, string?> show)
     {
         var tcs = new TaskCompletionSource<string?>();
         var t = new Thread(() =>
@@ -172,12 +190,6 @@ public static class Tray
                 };
                 owner.Show();
                 ForceToFront(owner.Handle);
-                using var dlg = new System.Windows.Forms.FolderBrowserDialog
-                {
-                    Description = "Choose where XProtect Assistant saves scheduled reports",
-                    UseDescriptionForTitle = true, ShowNewFolderButton = true,
-                };
-                if (!string.IsNullOrEmpty(start) && Directory.Exists(start)) dlg.InitialDirectory = start;
                 // Once the picker window exists (it is created on this thread, owned by the hidden form), bring it
                 // in front of the browser; otherwise it opens behind it and the Browse button seems to do nothing.
                 var tid = GetCurrentThreadId();
@@ -195,10 +207,10 @@ public static class Tray
                     else if (++tries > 50) timer.Stop();
                 };
                 timer.Start();
-                tcs.TrySetResult(dlg.ShowDialog(owner) == System.Windows.Forms.DialogResult.OK ? dlg.SelectedPath : null);
+                tcs.TrySetResult(show(owner));
             }
             catch (Exception e) { tcs.TrySetException(e); }
-        }) { IsBackground = true, Name = "FolderPicker" };
+        }) { IsBackground = true, Name = "Picker" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         return tcs.Task;

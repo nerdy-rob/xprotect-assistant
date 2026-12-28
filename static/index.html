@@ -230,6 +230,16 @@
   .glance .g-item { cursor: pointer; } .glance .g-item:hover { color: var(--text); }
   .glance .g-age { margin-left: auto; }
 
+  /* AI model download */
+  .model-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 9px 24px; font-size: 13.5px;
+               border-bottom: 1px solid var(--line); background: var(--raised); }
+  .model-bar[hidden] { display: none; }
+  .model-bar .bad { color: var(--error); flex-basis: 100%; }
+  .model-bar progress { width: 180px; accent-color: var(--accent); }
+  .model-bar button { font: inherit; color: var(--text); background: none; border: 1px solid var(--line-hover); border-radius: 4px; padding: 3px 11px; cursor: pointer; }
+  .model-bar button:hover:not(:disabled) { border-color: var(--accent); }
+  .model-bar a { color: var(--muted); }
+
   /* dashboard */
   .tabs { display: flex; gap: 20px; margin-right: auto; margin-left: 12px; }
   .tabs button { font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 2px 0; cursor: pointer; }
@@ -365,6 +375,7 @@
 </header>
 
 <div class="glance" id="glance" hidden></div>
+<div class="model-bar" id="modelBar" role="status" hidden></div>
 <div class="undo-bar" id="undoBar" hidden></div>
 <main id="scroller"><div id="chat"></div></main>
 <main id="dashMain" hidden><div class="dash" id="dash"></div></main>
@@ -485,6 +496,7 @@
   </form>
 </dialog>
 
+<script src="/static/model.js"></script>
 <script>
 const chat = document.getElementById('chat');
 const scroller = document.getElementById('scroller');
@@ -541,7 +553,8 @@ async function loadStatus() {
     b.type = 'button'; b.onclick = openConn;
     line.append(b);
     statusEl.append(line);
-    if (!s.api_key_set) statusEl.append(el('div', 'warn', 'AI provider not configured (API key or LOCAL_MODEL). Edit .env and restart.'));
+    if (s.provider === 'local') loadModel();
+    else if (!s.api_key_set) statusEl.append(el('div', 'warn', 'AI provider not configured (API key). Edit .env and restart.'));
     if (!s.powershell) statusEl.append(el('div', 'warn', 'PowerShell not found. Set POWERSHELL_EXE in .env.'));
     return c;
   } catch { statusEl.textContent = 'Cannot reach the server.'; return null; }

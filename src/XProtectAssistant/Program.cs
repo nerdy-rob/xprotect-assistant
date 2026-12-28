@@ -4,12 +4,13 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.FileProviders;
 using XProtectAssistant;
 
+var startDir = Environment.CurrentDirectory;   // for a file name given on the command line
 // Always work from the install folder, whatever folder the app was started from (for example an administrator
 // PowerShell in C:\Windows\System32), so Windows never picks up other copies of the app's DLLs from there.
 try { Environment.CurrentDirectory = AppContext.BaseDirectory; } catch (Exception) { }
 var settings = Settings.Load();
 var noBrowser = args.Contains("--no-browser");
-var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings") || args.Contains("--prompts");
+var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings") || args.Contains("--prompts") || args.Contains("--install-model");
 // The app has no console window: command-line options print to the console that started them, and the running
 // app writes its output to a log file (tray icon > Open log).
 if (commandLine) Tray.AttachParentConsole(); else if (!args.Contains("--console")) Tray.LogToFile(settings);
@@ -44,6 +45,38 @@ if (args.Length >= 3 && args[0] == "--prompts")
     }
     File.WriteAllLines(args[2], lines);
     Console.WriteLine($"Wrote {lines.Count} prompts to {args[2]}");
+    return 0;
+}
+
+// --install-model [zip]: put the built-in model on this PC, by download or from a zip fetched elsewhere (used by the
+// PowerShell module). Does nothing if it is already there.
+if (args.Length >= 1 && args[0] == "--install-model")
+{
+    var fromZip = args.Length >= 2 ? Path.GetFullPath(args[1], startDir) : null;
+    if (settings.Provider != "local" && fromZip is null)
+    {
+        Console.WriteLine($"The settings file uses {settings.Provider}, so the built-in model is not needed.");
+        return 0;
+    }
+    using var store = new ModelStore(settings);
+    if (await store.AdoptAsync()) Console.WriteLine("Kept the AI model from the version that was installed before.");
+    if (store.UpToDate) { Console.WriteLine($"The AI model is ready in {store.ModelPath}"); return 0; }
+    if (fromZip is not null && !File.Exists(fromZip)) { Console.WriteLine($"{fromZip} was not found."); return 1; }
+    Console.WriteLine(fromZip is null ? $"Downloading the AI model ({store.DownloadSize / 1e9:0.0} GB, once) from {store.Url}" : $"Installing the AI model from {fromZip}");
+    store.Start(fromZip);
+    var work = store.Wait();
+    var shown = "";
+    while (await Task.WhenAny(work, Task.Delay(500)) != work)
+    {
+        var p = store.Status();
+        var total = (long)p["total"]!;
+        if (total <= 0) continue;
+        var text = $"  {((string)p["state"]! == "checking" ? "checking and unpacking" : "downloaded")} {(long)p["done"]! * 10 / total * 10}%";
+        if (text != shown) Console.WriteLine(shown = text);
+    }
+    if ((string)store.Status()["error"]! is { Length: > 0 } problem) { Console.WriteLine("The AI model was not installed: " + problem); return 1; }
+    store.RemoveOld();
+    Console.WriteLine($"The AI model is ready in {store.ModelPath}");
     return 0;
 }
 
@@ -94,7 +127,8 @@ builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.ColorBehavior = M
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
 var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-var llm = LlmFactory.Create(settings, http);
+var models = new ModelStore(settings);
+var llm = LlmFactory.Create(settings, http, models);
 var assistant = new Assistant(settings, CommandIndex.Load(dataDirs), ReportCatalog.Load(Path.Combine(appDir, "data")),
                               new PowerShellRunner(settings), llm);
 builder.Services.AddSingleton(assistant);
@@ -165,6 +199,15 @@ app.MapGet("/api/download/{fid}/{name}", (string fid, string name) =>
     var type = PowerShellRunner.DownloadTypes.GetValueOrDefault(Path.GetExtension(path)) ?? "application/octet-stream";
     return Results.File(path, type, name);
 });
+// The built-in model: its state, download it, stop, or install it from a zip chosen on this PC.
+app.MapGet("/api/model", () => Json(models.Status()));
+app.MapPost("/api/model/download", () => { models.Start(); return Json(models.Status()); });
+app.MapPost("/api/model/cancel", () => { models.Cancel(); return Json(models.Status()); });
+app.MapPost("/api/model/file", async () =>
+{
+    if (await Tray.BrowseFile("Choose the XProtect Assistant model file", "Model file (*.zip)|*.zip") is { } zip) models.Start(zip);
+    return Json(models.Status());
+});
 app.MapGet("/api/schedules", () => Json(schedules.List()));
 app.MapPost("/api/schedules", async (HttpRequest req) => Json(schedules.Create(await Body(req))));
 app.MapPost("/api/schedules/{id}/{what}", async (string id, string what) => Json(await schedules.Change(id, what)));
@@ -200,7 +243,16 @@ _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));
 _ = Task.Run(() => assistant.RetentionLoop(stopping));
 _ = Task.Run(() => schedules.Loop(stopping));
-if (llm is LocalLlm local && local.Configured) _ = local.WarmUpAsync();
+if (llm is LocalLlm local)
+{
+    models.Installed = async () => { await local.ReloadAsync(); models.RemoveOld(); };
+    _ = Task.Run(async () =>
+    {
+        await models.AdoptAsync(stopping);
+        if (local.Configured) await local.WarmUpAsync();
+        models.RemoveOld();
+    });
+}
 
 Console.WriteLine($"XProtect Assistant {Settings.Version} running at {url}  (tray icon > Quit to stop)");
 Console.WriteLine($"AI: {llm.Name} {llm.ModelLabel}. Settings: {settings.UserEnvPath}");
