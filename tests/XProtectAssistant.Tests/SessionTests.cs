@@ -231,7 +231,7 @@ public sealed class SessionReportTests : IDisposable
         Environment.SetEnvironmentVariable("PSModulePath", _dir + Path.PathSeparator + _modulePath);
     }
 
-    private static readonly Regex Clock = new(@"\d{1,2}:\d{2}(:\d{2})?");
+    private static readonly Regex Clock = new(@"\d{1,2}:\d{2}(:\d{2})?|(?<=\d_)\d{2}-\d{2}");   // times, and the time in a file name
 
     [Fact]
     public async Task ReportsGiveTheSameInAnOpenPowerShell()
@@ -243,6 +243,7 @@ public sealed class SessionReportTests : IDisposable
         {
             var code = "Import-Module MilestonePSTools; Connect-Vms -Name 'one' -AcceptEula | Out-Null;\n$P = @{}\n" + Catalog.CommonPs.Trim() + "\n" + script.Trim();
             var alone = ps.RunAsync(code);
+            if (id == "backup") await alone;   // both save to the same file in Documents, so not at the same time
             var open = ps.RunReusedAsync(code);
             var (a, b) = (await alone, await open);
             // The pretend XProtect lacks some commands, so a few reports fail: they must then fail in both
