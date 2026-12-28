@@ -35,6 +35,20 @@ function Test-IsLocal([string]$hostName) {
     return [bool]($names | Where-Object { $_ -and ($_ -ieq $hostName -or $_ -ieq $short) })
 }
 
+# Why Windows on another computer could not be read, in a short sentence. The numbers are WinRM's own error codes,
+# because its messages are long and in the language of Windows.
+function Get-RemoteReadProblem($problem, [string]$hostName) {
+    switch -Regex ("$($problem.FullyQualifiedErrorId) $($problem.Exception.Message)") {
+        '0x803380e4|TrustedHosts' { return "this PC does not trust $hostName for WinRM (TrustedHosts)" }
+        '0x80070005|access is denied' { return "your Windows login is not an administrator on $hostName" }
+        '0x80338012|0x80338126|0x80338125' { return "$hostName does not answer on WinRM (port 5985)" }
+        '0x80090311|0x8009030e|0x80090322' { return "Windows could not sign in to $hostName" }
+    }
+    $text = "$($problem.Exception.Message)" -replace '\s+', ' '
+    if ($text.Length -gt 120) { $text = $text.Substring(0, 120).Trim() + '...' }
+    return $text
+}
+
 # Inputs picked in the page arrive in $P (the app defines it before this block)
 if (-not (Get-Variable -Name P -Scope Script -ErrorAction SilentlyContinue)) { $P = @{} }
 

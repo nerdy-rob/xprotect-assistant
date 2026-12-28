@@ -21,7 +21,7 @@ const result = (over = {}) => ({ stdout: 'Camera 1\nCamera 2', stderr: '', exit_
 /** One status check, with one camera and one disk that need attention. */
 const statusCheck = (over = {}) => ({
   cameras: 20, cameras_enabled: 20, cameras_ok: 19, recording: 12, recording_off: 0, recorders: 2, recorders_up: 2, errors: [],
-  disk_pct: 92, disk_name: 'REC01 D:', disks: [{ recorder: 'REC01', name: 'D:', pct: 92 }, { recorder: 'REC02', name: 'D:', pct: 40 }], disks_unread: [],
+  disk_pct: 92, disk_name: 'REC01 D:', disks: [{ recorder: 'REC01', name: 'D:', pct: 92 }, { recorder: 'REC02', name: 'D:', pct: 40 }], disks_unread: [], disk_errors: [], storages: [],
   servers: [{ name: 'REC01', up: true, ok: 9, total: 10, recording: 5 }, { name: 'REC02', up: true, ok: 10, total: 10, recording: 7 }],
   problems: [{ id: 'cam-1', name: 'Loading dock', issue: 'Not responding', recorder: 'REC01' }], unchecked: [],
   alarms: [{ label: 'High', value: 2 }, { label: 'Low', value: 5 }], ...over,

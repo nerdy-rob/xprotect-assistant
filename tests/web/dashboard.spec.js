@@ -23,25 +23,44 @@ test('shows the figures and what needs attention', async ({ page }) => {
   await expect(tile(page, 'Open alarms')).toContainText('2 high priority');
   await expect(tile(page, 'Cameras OK')).toContainText('−1 since yesterday');
   await expect(tile(page, 'Open alarms')).toContainText('Same as yesterday');
-  await expect(page.locator('.d-summary')).toHaveText('● 2 problems▲ 1 warning');
+  await expect(page.locator('.d-summary')).toHaveText('● 3 problems▲ 1 warning');
   await expect(page.locator('.d-ring')).toContainText('95%');
   const rows = page.locator('.d-attention li');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   await expect(rows.nth(0)).toContainText('Loading dock');
   await expect(rows.nth(0)).toContainText('3 hours ago');
-  await expect(rows.nth(1)).toContainText('92% full');
-  await expect(rows.nth(2)).toContainText('3 cameras');
+  await expect(rows.nth(1)).toContainText('2 open alarms');
+  await expect(rows.nth(2)).toContainText('92% full');
+  await expect(rows.nth(3)).toContainText('3 cameras');
   await expect(page.locator('#dashAge')).toHaveText('Updated 4 minutes ago');
 });
 
 test('says so when nothing needs attention', async ({ page, api }) => {
-  const data = statusCheck({ cameras_ok: 20, problems: [], disks: [], disk_pct: null, alarms: null });
+  const data = statusCheck({ cameras_ok: 20, problems: [], disks: [], alarms: [] });
   api.answers['GET /api/dashboard'] = dashboard(168, { data, retention: { enabled: false } });
   await page.goto('/#dashboard');
   await expect(page.getByText('Nothing right now.')).toBeVisible();
   await expect(page.locator('.d-head .d-pill')).toHaveText('✓ All good');
+});
+
+test('does not say all good when disks or alarms could not be read', async ({ page, api }) => {
+  const over = { cameras_ok: 20, problems: [], disks: [], disk_pct: null, disks_unread: ['REC01'], disk_errors: [{ recorder: 'REC01', why: 'REC01 does not answer' }], alarms: null };
+  api.answers['GET /api/dashboard'] = dashboard(168, { data: statusCheck(over), retention: { enabled: false } });
+  await page.goto('/#dashboard');
+  await expect(page.locator('.d-head .d-pill')).toHaveText('No problems found, not everything checked');
+  await expect(page.locator('.d-attention')).toContainText('Not checked: the disks of REC01 (REC01 does not answer); open alarms.');
   await expect(tile(page, 'Fullest disk')).toContainText('Disks could not be read');
   await expect(tile(page, 'Open alarms')).toContainText('Alarms could not be read');
+});
+
+test('shows storage from XProtect when the disks could not be read', async ({ page, api }) => {
+  const storages = [{ recorder: 'REC01', name: 'Local', available: true, pct: 97 }, { recorder: 'REC02', name: 'Archive', available: false, pct: null }];
+  api.answers['GET /api/dashboard'] = dashboard(168, { data: statusCheck({ disks: [], disk_pct: null, disks_unread: ['REC01'], storages }) });
+  await page.goto('/#dashboard');
+  await expect(tile(page, 'Fullest storage')).toContainText('97% of its limit');
+  await expect(tile(page, 'Fullest storage')).not.toHaveClass(/warn|bad/);   // nearly full is normal
+  await expect(page.locator('.d-server').filter({ hasText: 'REC01' })).toContainText('Storage Local');
+  await expect(page.locator('.d-attention')).toContainText('Storage Archive on REC02');
 });
 
 test('each recording server has a card, the ones with problems first', async ({ page, api }) => {
@@ -60,7 +79,7 @@ test('each recording server has a card, the ones with problems first', async ({ 
 
 test('a long list of problems is cut short until asked for', async ({ page, api }) => {
   const problems = Array.from({ length: 9 }, (_, i) => ({ id: `c${i}`, name: `Camera ${i}`, issue: 'No connection', recorder: 'REC01' }));
-  api.answers['GET /api/dashboard'] = dashboard(168, { data: statusCheck({ problems, cameras_ok: 11, disks: [] }) });
+  api.answers['GET /api/dashboard'] = dashboard(168, { data: statusCheck({ problems, cameras_ok: 11, disks: [], alarms: [] }) });
   await page.goto('/#dashboard');
   await expect(page.locator('.d-attention li')).toHaveCount(6);
   await page.getByRole('button', { name: 'Show all 10' }).click();

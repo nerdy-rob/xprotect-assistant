@@ -78,7 +78,7 @@ function drawDash(d, age) {
   refresh.disabled = d.running;
   const g = d.data, todo = g ? attentionList(d, g) : [];
   head.append(el('h2', null, 'Right now'));
-  if (g) head.append(dashSummary(todo));
+  if (g) head.append(dashSummary(todo, dashGaps(g)));
   head.append(ageEl, refresh);
   now.append(head);
   if (d.error) now.append(level('bad', 'The last check did not work: ' + d.error));
@@ -115,9 +115,17 @@ const cameraTotal = g => Math.max(g.cameras, g.cameras_enabled || 0);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const pill = (kind, text) => el('span', 'd-pill ' + kind, (kind === 'bad' ? '● ' : kind === 'warn' ? '▲ ' : '✓ ') + text);
 
-function dashSummary(todo) {
+/** What this check could not read, so that nothing found is not taken for nothing wrong. */
+function dashGaps(g) {
+  const why = Object.fromEntries((g.disk_errors || []).map(x => [x.recorder, x.why])), gaps = [];
+  (g.disks_unread || []).forEach(r => gaps.push(`the disks of ${r}` + (why[r] ? ` (${why[r]})` : '')));
+  if (!g.alarms) gaps.push('open alarms');
+  return gaps;
+}
+
+function dashSummary(todo, gaps) {
   const bad = todo.filter(t => t.kind === 'bad').length, warn = todo.length - bad;
-  if (!todo.length) return pill('good', 'All good');
+  if (!todo.length) return gaps.length ? el('span', 'd-pill', 'No problems found, not everything checked') : pill('good', 'All good');
   const s = el('span', 'd-summary');
   if (bad) s.append(pill('bad', plural(bad, 'problem')));
   if (warn) s.append(pill('warn', plural(warn, 'warning')));
@@ -146,13 +154,19 @@ function dashTiles(d, g) {
   tile('record', 'Recording now', g.recording, '', g.recording_off ? level('warn', `${g.recording_off} with recording switched off`) : level('', 'Varies with motion'), 'recording', g.recording_off ? 'warn' : '');
   tile('server', 'Recording servers up', g.recorders_up, `of ${g.recorders}`, down > 0 ? level('bad', `${down} not answering`) : level('', 'All answering'), 'recorders', down > 0 ? 'bad' : 'good');
   if (g.disk_pct !== null) tile('disk', 'Fullest disk', `${g.disk_pct}%`, '', level(diskKind(g.disk_pct), g.disk_name), 'storage', diskKind(g.disk_pct) || 'good', change(g.disk_pct, y.disk, '%'));
-  else tile('disk', 'Fullest disk', '–', '', level('', 'Disks could not be read (WinRM)'), 'storage');
+  else {
+    const s = (g.storages || []).filter(x => x.pct !== null).sort((a, b) => b.pct - a.pct)[0];
+    if (s) tile('disk', 'Fullest storage', `${s.pct}%`, 'of its limit', level('', `${s.name} on ${s.recorder}`), 'storage');
+    else tile('disk', 'Fullest disk', '–', '', level('', 'Disks could not be read'), 'storage');
+  }
   if (g.alarms) {
-    const high = g.alarms.filter(a => a.label === 'High').reduce((n, a) => n + a.value, 0), all = g.alarms.reduce((n, a) => n + a.value, 0);
+    const high = highAlarms(g), all = g.alarms.reduce((n, a) => n + a.value, 0);
     tile('alarm', 'Open alarms', all, '', high ? level('bad', `${high} high priority`) : level('', 'None high priority'), 'open_alarms', high ? 'bad' : '', change(all, y.alarms));
   } else tile('alarm', 'Open alarms', '–', '', level('', 'Alarms could not be read'), 'open_alarms');
   return row;
 }
+
+const highAlarms = g => (g.alarms || []).filter(a => a.label === 'High').reduce((n, a) => n + a.value, 0);
 
 /** What needs attention, problems before warnings: { kind, what, detail, when, report }. */
 function attentionList(d, g) {
@@ -161,6 +175,8 @@ function attentionList(d, g) {
   const add = (kind, what, detail, when, report) => list.push({ kind, what, detail, when, report });
   (g.unchecked || []).forEach(r => add('bad', r, 'Recording server not reachable', since('recorder|' + r), 'recorders'));
   (g.problems || []).forEach(p => add('bad', p.name, `${p.issue} · ${p.recorder}`, since('camera|' + p.id), 'health'));
+  (g.storages || []).filter(x => !x.available).forEach(x => add('bad', `Storage ${x.name} on ${x.recorder}`, 'Not available to XProtect', '', 'storage'));
+  if (highAlarms(g)) add('bad', plural(highAlarms(g), 'open alarm'), 'High priority', '', 'open_alarms');
   (g.disks || []).filter(x => x.pct >= DISK_WARN).forEach(x =>
     add(diskKind(x.pct), `Disk ${x.name} on ${x.recorder}`, `${x.pct}% full`, since(`disk|${x.recorder}|${x.name}`), 'storage'));
   const last = d.retention && d.retention.last;
@@ -173,7 +189,8 @@ const ATTENTION_FIRST = 6;
 function dashAttention(todo, g) {
   const box = el('div', 'd-panel wide d-attention'), ul = el('ul', 'd-list');
   box.append(el('h3', null, 'Needs attention'));
-  if (!todo.length) { box.append(el('p', null, 'Nothing right now.')); return box; }
+  const gaps = dashGaps(g), unread = gaps.length ? el('p', 'd-gaps', `Not checked: ${gaps.slice(0, 3).join('; ')}${gaps.length > 3 ? `; and ${gaps.length - 3} more` : ''}.`) : '';
+  if (!todo.length) { box.append(el('p', null, gaps.length ? 'Nothing found.' : 'Nothing right now.'), unread); return box; }
   (dashAll ? todo : todo.slice(0, ATTENTION_FIRST)).forEach(i => {
     const li = el('li'), b = el('button'), text = el('span', 'd-what');
     b.type = 'button'; b.title = 'Open the report'; b.onclick = () => dashReport(i.report);
@@ -185,6 +202,7 @@ function dashAttention(todo, g) {
   const more = g.cameras - g.cameras_ok - (g.problems || []).length;
   if (more > 0 && (dashAll || todo.length <= ATTENTION_FIRST)) box.append(el('p', null, `And ${plural(more, 'more camera')} with problems. The camera health check lists them all.`));
   if (todo.length > ATTENTION_FIRST) box.append(dashLink(dashAll ? 'Show fewer' : `Show all ${todo.length}`, () => { dashAll = !dashAll; loadDash(); }));
+  box.append(unread);
   return box;
 }
 
@@ -222,10 +240,10 @@ function dashMeter(label, value, pct, kind) {
 
 const SERVERS_FIRST = 8;
 function dashServers(g) {
-  const sec = el('section'), grid = el('div', 'd-servers'), all = g.servers, unread = new Set(g.disks_unread || []);
+  const sec = el('section'), grid = el('div', 'd-servers'), all = g.servers, unread = new Set(g.disks_unread || []), lost = new Set((g.storages || []).filter(x => !x.available).map(x => x.recorder));
   const kindOf = s => {
     const fullest = Math.max(0, ...(g.disks || []).filter(x => x.recorder === s.name).map(x => x.pct));
-    return !s.up || s.ok < s.total ? 'bad' : diskKind(fullest) || 'good';
+    return !s.up || s.ok < s.total || lost.has(s.name) ? 'bad' : diskKind(fullest) || 'good';
   };
   const rank = { bad: 0, warn: 1, good: 2 };
   const list = all.map(s => ({ ...s, kind: kindOf(s) })).sort((a, b) => rank[a.kind] - rank[b.kind]);
@@ -237,7 +255,11 @@ function dashServers(g) {
     if (s.up) c.append(dashMeter('Cameras OK', `${s.ok} of ${s.total}`, s.total ? s.ok / s.total * 100 : 0, s.ok < s.total ? 'bad' : 'good'));
     else c.append(el('p', null, 'Its cameras could not be checked.'));
     disks.slice(0, 3).forEach(x => c.append(dashMeter('Disk ' + x.name, x.pct + '%', x.pct, diskKind(x.pct))));
-    if (unread.has(s.name)) c.append(el('p', null, 'Disks could not be read (WinRM).'));
+    if (unread.has(s.name)) {
+      const stores = (g.storages || []).filter(x => x.recorder === s.name && x.pct !== null).slice(0, 3);
+      stores.forEach(x => c.append(dashMeter('Storage ' + x.name, x.pct + '% of its limit', x.pct, '')));
+      c.append(el('p', null, stores.length ? 'Disks could not be read. A storage near its limit is normal: XProtect then deletes or archives the oldest recordings.' : 'Disks could not be read.'));
+    }
     if (s.up) c.append(el('p', null, `${s.recording} recording now`));
     grid.append(c);
   });

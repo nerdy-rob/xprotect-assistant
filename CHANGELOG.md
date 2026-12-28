@@ -19,7 +19,8 @@
 
 - **Dashboard**: a new tab with the state of the system now, a list of what needs attention and since when, a card
   for each recording server, charts of cameras OK, the fullest disk and open alarms over 24 hours, 7 days or 30 days,
-  and the change since yesterday.
+  and the change since yesterday. Without WinRM access to a recording server it says why its disks could not be read, and
+  shows how full its XProtect storages are instead.
 - **History**: the app now keeps its status checks on this PC for 90 days (`HISTORY_DAYS`) to draw those charts. They
   start empty and fill while the app is running and connected.
 - The status check also reads open alarms, and a retention check runs in the background once a day

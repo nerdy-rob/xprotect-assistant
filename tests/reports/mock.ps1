@@ -111,9 +111,19 @@ function Set-VmsRoleOverallSecurity {
     [CmdletBinding(SupportsShouldProcess)] param($Role, [guid]$SecurityNamespace, [hashtable]$Permissions)
     $global:RoleSec["$SecurityNamespace"] = $Permissions
 }
+function Get-VmsToken { param([Parameter(ValueFromPipeline)]$Site) process { 'TOKEN' } }
+function Get-RecorderStatusService2 {
+    [CmdletBinding()] param([Parameter(ValueFromPipeline)]$RecordingServer)
+    process {
+        $s = [pscustomobject]@{ Rec = $RecordingServer.Name }
+        $s | Add-Member ScriptMethod GetRecordingStorageStatus { param($token) [pscustomobject]@{ Name = "Local $($this.Rec)"; Path = 'D:\MediaDatabase'; Available = $true; UsedSpaceInBytes = [uint64]970; FreeSpaceInBytes = [uint64]30 } }
+        $s | Add-Member ScriptMethod GetArchiveStorageStatus { param($token) if ($this.Rec -eq 'Rec B') { [pscustomobject]@{ Name = 'Archive'; Path = 'E:\Archive'; Available = $false; UsedSpaceInBytes = [uint64]0; FreeSpaceInBytes = [uint64]0 } } }
+        $s
+    }
+}
 function Get-CimInstance {
     param($ClassName, $Filter, $ComputerName, $OperationTimeoutSec)
-    if ($ComputerName -eq 'rec-b') { throw 'WinRM cannot connect' }
+    if ($ComputerName -eq 'rec-b') { throw 'The WinRM client cannot process the request (0x803380e4)' }
     [pscustomobject]@{ DeviceID = 'C:'; Size = 100; FreeSpace = 60 }
     [pscustomobject]@{ DeviceID = 'D:'; Size = 100; FreeSpace = 12 }
 }

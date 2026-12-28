@@ -1,6 +1,6 @@
 # The status strip and the dashboard, in one pass: counts, each camera with a problem, each recording server, disks and open alarms.
 $out = [ordered]@{ cameras = 0; cameras_ok = 0; cameras_enabled = $null; recording = 0; recorders = 0; recorders_up = 0; disk_pct = $null; disk_name = ''
-    recording_off = $null; errors = @(); problems = @(); disks = @(); servers = @(); unchecked = @(); disks_unread = @(); alarms = $null }
+    recording_off = $null; errors = @(); problems = @(); disks = @(); servers = @(); unchecked = @(); disks_unread = @(); disk_errors = @(); storages = @(); alarms = $null }
 $names = @{}
 try {
     $enabled = @(Get-VmsCamera -EnableFilter Enabled | Where-Object { $_ })
@@ -39,11 +39,29 @@ foreach ($r in @(Get-VmsRecordingServer)) {
                 if ($null -eq $out.disk_pct -or $pct -gt $out.disk_pct) { $out.disk_pct = $pct; $out.disk_name = "$($d.DeviceID) on $(($h -split '\.')[0])" }
             }
         }
-    } catch { $out.disks_unread += [string]$r.Name }
+    } catch {
+        $out.disks_unread += [string]$r.Name
+        $out.disk_errors += [ordered]@{ recorder = [string]$r.Name; why = (Get-RemoteReadProblem $_ $h) }
+    }
+    # XProtect's own figure needs no access to Windows, but its free space is what is left of the storage's maximum
+    # size, not of the disk. A storage that has run for a while is always nearly full, so this is never a warning.
+    if ($out.unchecked -notcontains [string]$r.Name) {
+        try {
+            $svc = $r | Get-RecorderStatusService2 -ErrorAction Stop
+            $token = $r | Get-VmsToken -ErrorAction Stop
+            foreach ($s in @($svc.GetRecordingStorageStatus($token)) + @($svc.GetArchiveStorageStatus($token)) | Where-Object { $_ }) {
+                $size = [double]$s.UsedSpaceInBytes + [double]$s.FreeSpaceInBytes
+                $out.storages += [ordered]@{ recorder = [string]$r.Name; name = [string]$s.Name; available = "$($s.Available)" -eq 'True'
+                    pct = $(if ($size -gt 0) { [math]::Round(100 * [double]$s.UsedSpaceInBytes / $size) }) }
+            }
+        } catch { }
+    }
 }
 # The app reads at most 20,000 characters of output, so the lists are kept short
 $out.problems = @($out.problems | Select-Object -First 50)
 $out.disks = @($out.disks | Sort-Object -Property @{ Expression = { $_.pct }; Descending = $true } | Select-Object -First 40)
+$out.storages = @($out.storages | Sort-Object -Property @{ Expression = { $_.available } }, @{ Expression = { $_.pct }; Descending = $true } | Select-Object -First 40)
+$out.disk_errors = @($out.disk_errors | Select-Object -First 40)
 # Servers that are down or have cameras with problems come first, so a long list never hides them
 $out.servers = @($out.servers | Sort-Object -Property @{ Expression = { if (-not $_.up) { 0 } elseif ($_.ok -lt $_.total) { 1 } else { 2 } } }, @{ Expression = { $_.name } } | Select-Object -First 40)
 try {

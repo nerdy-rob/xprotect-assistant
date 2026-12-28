@@ -235,7 +235,8 @@ in this browser, up to 20. Actions that change XProtect cannot be saved.
 A line under the header shows cameras OK, cameras recording, recording servers up, the fullest
 recorder disk and cameras whose recording is switched off (if any), refreshed in the background every 5 minutes while connected (`GLANCE_MINUTES` in the settings;
 0 turns it off). Amber and red mark problems. Click a figure to open the matching report, or **Refresh**
-to check now. The disk figure needs WinRM access to the recording servers, like the disk usage report.
+to check now. The disk figure needs WinRM access to the recording servers, like the disk usage report. Without it,
+the dashboard says why and shows how full each XProtect storage is against its own maximum size instead.
 
 ### Dashboard
 
@@ -243,7 +244,7 @@ The **Dashboard** tab at the top (or `http://127.0.0.1:8000/#dashboard`, for a b
 
 - **Right now**: cameras OK, recording, recording servers, the fullest disk and open alarms, with
   the change since yesterday once there is a day of history. Click one for its report.
-- **Needs attention**: recording servers that do not answer, cameras with problems, disks above 75% and cameras short of
+- **Needs attention**: recording servers that do not answer, cameras with problems, lost storages, open high priority alarms, disks above 75% and cameras short of
   their retention target, problems first, with when the app first saw each one.
   Beside it, the share of cameras that are OK.
 - **Recording servers**: a card for each with its cameras, disks and how many cameras are recording, problems first.
