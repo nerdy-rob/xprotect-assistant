@@ -103,6 +103,25 @@ try {
     Check 'glance: storages from XProtect, the lost one first' (@($g.storages).Count -eq 3 -and $g.storages[0].name -eq 'Archive' -and -not $g.storages[0].available -and $null -eq $g.storages[0].pct -and $g.storages[1].pct -eq 97 -and $g.storages[1].used_gb -eq 970 -and $g.storages[1].size_gb -eq 1000)
     Check 'glance: open alarms by priority' (@($g.alarms).Count -eq 2 -and @($g.alarms | Where-Object { $_.label -eq 'High' })[0].value -eq 1)
 
+    # ---- the configuration backup: hardware without passwords, which are never read or written on the way
+    Reset
+    $cam = $global:Cam[0]
+    $cam | Add-Member Channel 0; $cam | Add-Member RecordingStorage 'Storage[Rec A]'; $cam | Add-Member GisPoint 'POINT (12.5 55.6)'
+    $script:done = @()
+    $o = Run 'backup'
+    $kept = if ($o -match '(?m)^Backup saved to: (.+\.zip) \(') { $Matches[1] }
+    Check 'backup: saved' ($kept -and (Test-Path $kept))
+    Check 'backup: no password was read or written' ($global:Calls.Count -eq 0)
+    Check 'backup: every part worked' ($script:done.Count -eq 7 -and -not @($script:done | Where-Object { $_.Result -like 'Failed*' }))
+    $un = Join-Path $env:XPA_OUT_DIR 'unzipped'
+    Expand-Archive -Path (Get-Item (Join-Path $env:XPA_OUT_DIR 'xprotect-config-backup_*.zip')).FullName -DestinationPath $un
+    $rows = @(Import-Csv (Join-Path $un 'hardware.csv'))
+    Check 'backup: the enabled cameras' ((@($rows | ForEach-Object { $_.Name }) -join ',') -ceq 'CAM-001-Gate,Gate 10,Gate 2,gate 2')
+    Check 'backup: the columns of Export-VmsHardware, without the password' ((@($rows[0].PSObject.Properties | ForEach-Object { $_.Name }) -join ',') -eq 'DeviceType,Name,Address,Channel,UserName,DriverNumber,DriverGroup,RecordingServer,Enabled,HardwareName,StorageName,Coordinates,DeviceGroups')
+    Check 'backup: what a row says' ((@($rows[0].PSObject.Properties | ForEach-Object { $_.Value }) -join '|') -eq 'Camera|CAM-001-Gate|http://192.0.2.11/|0|root|806|AXIS|Rec A|True|Axis 1|Local|55.6, 12.5|/All;/Gates')
+    Check 'backup: the working folder is gone' (-not (Test-Path (Join-Path $env:XPA_OUT_DIR 'backup')))
+    if ($kept) { Remove-Item $kept -Force }
+
     # ---- actions: the list first, then only that list
     Reset
     $in = @{ filter = 'gate '; pattern = 'Site {n} ({name})' }

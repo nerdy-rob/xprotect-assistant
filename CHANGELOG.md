@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.2
+
+- **Configuration backup** no longer reads the hardware passwords. Earlier versions wrote them to a temporary file on
+  this PC for a moment, then deleted it. The saved backup never held them, and its contents are unchanged.
+
 ## 2.3.1
 
 - **Camera clocks**: cameras that send a full picture only every 10 seconds or so were listed as having a wrong clock.

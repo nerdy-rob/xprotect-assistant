@@ -39,14 +39,21 @@ function Get-VmsHardware {
     process { Select-On @($global:Hw | Where-Object { -not $RecordingServer -or $_.Rec -eq $RecordingServer.Id }) $EnableFilter }
 }
 # Like the real module, these ignore the filter when they are called with &.
-function Get-VmsCamera { param([guid]$Id, [string]$EnableFilter) if ($MyInvocation.InvocationName -eq '&') { $EnableFilter = 'All' } if ($Id) { $global:Cam | Where-Object { $_.Id -eq $Id } } else { Select-On $global:Cam $EnableFilter | ForEach-Object { $_.PSObject.Copy() } } }
+function Get-VmsCamera {
+    param([Parameter(ValueFromPipeline)]$Hardware, [guid]$Id, [string]$EnableFilter)
+    process {
+        if ($MyInvocation.InvocationName -eq '&') { $EnableFilter = 'All' }
+        if ($Id) { $global:Cam | Where-Object { $_.Id -eq $Id } }
+        else { Select-On @($global:Cam | Where-Object { -not $Hardware -or $_.ParentItemPath -eq "Hardware[$($Hardware.Id)]" }) $EnableFilter | ForEach-Object { $_.PSObject.Copy() } }
+    }
+}
 function Get-VmsMicrophone { param([string]$EnableFilter) Select-On @([pscustomobject]@{ Id = New-Id 41; Name = 'Mic 1'; Enabled = $false; ParentItemPath = "Hardware[$(New-Id 11)]" }) $EnableFilter }
 function Get-VmsSpeaker { param([string]$EnableFilter) }
 function Get-VmsMetadata { param([string]$EnableFilter) }
 function Get-VmsInput { param([string]$EnableFilter) throw 'no access' }
 function Get-VmsOutput { param([string]$EnableFilter) Select-On @([pscustomobject]@{ Id = New-Id 42; Name = 'Out 1'; Enabled = $true; ParentItemPath = "Hardware[$(New-Id 12)]" }) $EnableFilter }
 function Get-HardwareSetting { param($Hardware) [pscustomobject]$global:HwSet[[int]"$($Hardware.Id)".Substring(24)] }
-function Get-VmsHardwareDriver { param($Hardware) [pscustomobject]@{ GroupName = ($Hardware.Model -split ' ')[0] } }
+function Get-VmsHardwareDriver { param([Parameter(ValueFromPipeline)]$Hardware) process { [pscustomobject]@{ Number = 806; GroupName = ($Hardware.Model -split ' ')[0] } } }
 function Get-VmsDeviceStatus {
     param([guid[]]$RecordingServerId, [string[]]$DeviceType)
     process {
@@ -122,7 +129,7 @@ function Set-VmsRoleOverallSecurity {
     [CmdletBinding(SupportsShouldProcess)] param($Role, [guid]$SecurityNamespace, [hashtable]$Permissions)
     $global:RoleSec["$SecurityNamespace"] = $Permissions
 }
-function Get-VmsStorage { param($RecordingServer) [pscustomobject]@{ Id = New-Id $(if ($RecordingServer.Name -eq 'Rec A') { 51 } else { 52 }); Name = 'Local'; DiskPath = 'D:\MediaDatabase'; MaxSize = 1000 * 1024; RetainMinutes = 1440; IsDefault = $true } }
+function Get-VmsStorage { param($RecordingServer) [pscustomobject]@{ Id = New-Id $(if ($RecordingServer.Name -eq 'Rec A') { 51 } else { 52 }); Name = 'Local'; Path = "Storage[$($RecordingServer.Name)]"; DiskPath = 'D:\MediaDatabase'; MaxSize = 1000 * 1024; RetainMinutes = 1440; IsDefault = $true } }
 function Get-VmsArchiveStorage { param([Parameter(ValueFromPipeline)]$Storage) process { } }
 function Get-VmsToken { param([Parameter(ValueFromPipeline)]$Site) process { 'TOKEN' } }
 function Get-RecorderStatusService2 {
@@ -145,3 +152,20 @@ function Get-VmsLicenseInfo { [pscustomobject]@{ DisplayName = 'XProtect Test'; 
 function Get-VmsSystemLicense { [pscustomobject]@{ Expire = [datetime]'0001-01-01'; ExpirationDateTimes = [ordered]@{ Base = [datetime]'9999-12-31'; Care = [datetime]'0001-01-01' } } }
 function Get-VmsLicenseOverview { [pscustomobject]@{ LicenseType = 'Device licence'; Activated = '0 out of 8' } }
 function Get-VmsLicenseDetails { [pscustomobject]@{ LicenseType = 'Device licence'; Activated = '0'; ChangesWithoutActivation = '0 out of 10'; InGrace = 4; GraceExpired = 0; NotLicensed = 0; FirstGraceExpirationDate = '2027-01-27T09:47:56.3703312Z' } }
+
+# ---- the configuration backup. Export-VmsHardware writes the passwords to its file, as the real one does.
+function Get-VmsHardwarePassword { param([Parameter(ValueFromPipeline)]$Hardware) process { $null = $global:Calls.Add('password read'); 'S3cret-Pw' } }
+function Export-VmsHardware { param([string]$Path) $null = $global:Calls.Add('passwords written'); [pscustomobject]@{ Name = 'x'; Password = 'S3cret-Pw' } | Export-Csv -Path $Path -NoTypeInformation }
+function Get-VmsRule { [pscustomobject]@{ DisplayName = 'Rule 1' } }
+function Export-VmsRule { param($Rule, [string]$Path, [switch]$Force) Set-Content -Path $Path -Value '[]' }
+function Export-VmsRole { param($Role, [string]$Path) Set-Content -Path $Path -Value '[]' }
+function Get-VmsViewGroup { [pscustomobject]@{ DisplayName = 'Main: views' } }
+function Export-VmsViewGroup { param($ViewGroup, [string]$Path, [switch]$Force) Set-Content -Path $Path -Value '[]' }
+function Get-VmsBasicUser { [pscustomobject]@{ Name = 'user1'; Status = 'Enabled'; IsExternal = $false; CreatedDate = $utc; LastModified = $utc } }
+function Get-VmsDeviceGroup { param([string]$Type, [switch]$Recurse) 'All', 'Gates' | ForEach-Object { [pscustomobject]@{ Name = $_ } } }
+function Resolve-VmsDeviceGroupPath { param([Parameter(ValueFromPipeline)]$Group, [switch]$NoTypePrefix) process { "/$($Group.Name)" } }
+function Get-VmsDeviceGroupMember {
+    param([Parameter(ValueFromPipeline)]$Group, [string]$EnableFilter)
+    process { Select-On @($global:Cam | Where-Object { $Group.Name -eq 'All' -or $_.Name -like '*gate*' }) $EnableFilter }
+}
+function ConvertFrom-GisPoint { param([Parameter(ValueFromPipeline)][string]$GisPoint) process { $long, $lat = $GisPoint.Substring(7, $GisPoint.Length - 8) -split ' '; "$lat, $long" } }

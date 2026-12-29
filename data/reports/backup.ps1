@@ -14,11 +14,29 @@ Step 'View groups' 'view-groups\*.json' {
     foreach ($vg in $vgs) { $safe = ($vg.DisplayName -replace '[^A-Za-z0-9 ._-]', '_').Trim(); Export-VmsViewGroup -ViewGroup $vg -Path (Join-Path $vd "$safe.json") -Force | Out-Null }
     "$($vgs.Count) view groups"
 }
+# The same columns as Export-VmsHardware, one row per enabled camera, but without the password. That command can only
+# write a file with the passwords in it, so the rows are made here and the passwords are never read.
 Step 'Hardware' 'hardware.csv' {
-    $tmp = Join-Path $dir 'hardware-full.csv'
-    Export-VmsHardware -Path $tmp | Out-Null
-    $rows = @(Import-Csv $tmp); Remove-Item $tmp -Force
-    $rows | Select-Object -Property * -ExcludeProperty Password | Export-Csv -Path (Join-Path $dir 'hardware.csv') -NoTypeInformation -Encoding UTF8
+    $groups = @{}
+    foreach ($g in @(Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object { $_ })) {
+        $groupPath = $g | Resolve-VmsDeviceGroupPath -NoTypePrefix
+        foreach ($c in @($g | Get-VmsDeviceGroupMember -EnableFilter Enabled | Where-Object { $_ })) { $groups["$($c.Id)"] = @($groups["$($c.Id)"] | Where-Object { $_ }) + $groupPath }
+    }
+    $rows = @(foreach ($r in @(Get-VmsRecordingServer)) {
+        $storages = @{}; foreach ($x in @(Get-VmsStorage -RecordingServer $r | Where-Object { $_ })) { $storages["$($x.Path)"] = $x.Name }
+        foreach ($h in @($r | Get-VmsHardware -EnableFilter Enabled | Where-Object { $_ })) {
+            $driver = $null; try { $driver = $h | Get-VmsHardwareDriver } catch { }
+            foreach ($c in @($h | Get-VmsCamera -EnableFilter Enabled | Where-Object { $_ })) {
+                $place = $null; if ($c.GisPoint -and $c.GisPoint -ne 'POINT EMPTY') { $place = $c.GisPoint | ConvertFrom-GisPoint }
+                [pscustomobject][ordered]@{
+                    DeviceType = 'Camera'; Name = $c.Name; Address = $h.Address; Channel = $c.Channel; UserName = $h.UserName
+                    DriverNumber = $driver.Number; DriverGroup = $driver.GroupName; RecordingServer = $r.Name; Enabled = $c.Enabled
+                    HardwareName = $h.Name; StorageName = $storages["$($c.RecordingStorage)"]; Coordinates = $place; DeviceGroups = $groups["$($c.Id)"] -join ';'
+                }
+            }
+        }
+    })
+    $rows | Export-Csv -Path (Join-Path $dir 'hardware.csv') -NoTypeInformation -Encoding UTF8
     "$($rows.Count) rows (passwords left out)"
 }
 Step 'Storage' 'storage.csv' {
@@ -43,4 +61,4 @@ Remove-Item $dir -Recurse -Force
 Show-Table $done
 "Backup saved to: $(Join-Path $keep $zipName) (also offered as a download below)."
 'This is a record of the configuration and a starting point for rebuilding it with the Import- commands. It is not a full system backup: use the Management Server''s own configuration backup and a SQL backup for that.'
-'Hardware passwords are not included.'
+'Hardware passwords are not included, and were not read.'
