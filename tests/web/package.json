@@ -1,0 +1,7 @@
+{
+  "name": "xprotect-assistant-web-tests",
+  "private": true,
+  "description": "Browser tests of the page in static/. Only used for testing: nothing here ships with the app.",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "1.66.1" }
+}

@@ -119,6 +119,7 @@ public sealed partial class Assistant
                     finally { _undoLock.Release(); }
                     AddDone(await RunUndo(e));
                     ClearOptionCache();
+                    Ps.ResetSessions();
                 }
             }
             catch (OperationCanceledException) { return; }
@@ -159,6 +160,7 @@ public sealed partial class Assistant
         var done = await RunUndo(entry);
         AddDone(done);
         ClearOptionCache();
+        Ps.ResetSessions();
         return (JsonObject)done.DeepClone();
     }
 
@@ -179,11 +181,18 @@ public sealed partial class Assistant
         try
         {
             var code = Preamble() + "\n$P = @{}\n" + Catalog.CommonPs.Trim() + "\n" + Catalog.GlancePs.Trim();
-            var r = await Ps.RunAsync(code, timeout: 240);
+            var r = await Ps.RunReusedAsync(code, 240);
             var m = GlanceRe.Match(r.Stdout);
+            // Before the dashboard says a recording server went away, ask again on a new connection.
+            if (r.Reused && m.Success && NewlyUnreachable(m.Groups[1].Value, profile))
+            {
+                r = await Ps.RunAsync(code, timeout: 240);
+                m = GlanceRe.Match(r.Stdout);
+            }
             if (m.Success && Conn.Profile == profile)
             {
                 _glanceData = JsonNode.Parse(m.Groups[1].Value);
+                if (_glanceData is JsonObject snap && !string.IsNullOrEmpty(profile)) History.Add(profile, Now(), snap);
                 _glanceTs = Now(); _glanceError = ""; _glanceProfile = profile;
             }
             else if (!m.Success)
@@ -191,6 +200,12 @@ public sealed partial class Assistant
         }
         catch (Exception e) { _glanceError = Trunc(e.Message, 200); }
         finally { _glanceRunning = false; }
+    }
+
+    private bool NewlyUnreachable(string json, string? profile)
+    {
+        static IEnumerable<string> Names(JsonNode? data) => (data?["unchecked"] as JsonArray ?? new JsonArray()).Select(ModelReply.Str);
+        return Names(JsonNode.Parse(json)).Except(_glanceProfile == profile ? Names(_glanceData) : Array.Empty<string>()).Any();
     }
 
     public async Task GlanceLoop(CancellationToken ct)
@@ -207,6 +222,79 @@ public sealed partial class Assistant
             catch (Exception) { }
             try { await Task.Delay(TimeSpan.FromSeconds(20), ct); } catch (OperationCanceledException) { return; }
         }
+    }
+
+    // ------------------------------------------------------------------ dashboard
+
+    private volatile bool _retentionRunning;
+    private double _retentionTried;
+    private string? _retentionProfile;
+    private string _retentionError = "";
+
+    /// <summary>Runs the retention report once a day (it can take minutes, so not with every status check).</summary>
+    public async Task RetentionLoop(CancellationToken ct)
+    {
+        var hours = Settings.RetentionHours;
+        if (hours <= 0 || Settings.GlanceMinutes <= 0) return;
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(60), ct); } catch (OperationCanceledException) { return; }
+            try
+            {
+                if (!Conn.Connected || string.IsNullOrEmpty(Conn.Profile)) continue;
+                var last = (double?)History.Retention(Conn.Profile)?["ts"] ?? 0;
+                // After a failure, try again in an hour rather than every minute
+                var tried = _retentionProfile == Conn.Profile ? _retentionTried : 0;
+                if (Now() - last >= hours * 3600 && Now() - tried >= 3600) await RefreshRetention();
+            }
+            catch (Exception) { }
+        }
+    }
+
+    public async Task RefreshRetention()
+    {
+        var profile = Conn.Profile;
+        if (_retentionRunning || !Conn.Connected || string.IsNullOrEmpty(profile)) return;
+        _retentionRunning = true;
+        _retentionTried = Now(); _retentionProfile = profile; _retentionError = "";
+        try
+        {
+            var rep = Catalog.Reports["retention"];
+            var r = await Ps.RunReusedAsync(Preamble() + "\n$P = @{}\n" + Catalog.CommonPs.Trim() + "\n" + rep.Script.Trim(), rep.Timeout);
+            var chart = r.Charts.OfType<JsonObject>().FirstOrDefault(c => ModelReply.Str(c["title"]) == "Retention status");
+            if (r.ExitCode == 0 && !r.TimedOut && chart?["items"] is JsonArray items)
+                History.SetRetention(profile, Now(), new JsonArray(items.OfType<JsonObject>()
+                    .Select(i => (JsonNode)new JsonObject { ["label"] = i["label"]?.DeepClone(), ["value"] = i["value"]?.DeepClone() }).ToArray()));
+            else _retentionError = r.Stderr.Trim() is { Length: > 0 } e ? FirstLine(e, 200) : "The retention check returned nothing.";
+        }
+        catch (Exception e) { _retentionError = Trunc(e.Message, 200); }
+        finally { _retentionRunning = false; }
+    }
+
+    public JsonObject StartRetentionRefresh()
+    {
+        if (!Conn.Connected) throw new ApiException(409, "Not connected to an XProtect server.");
+        _ = Task.Run(RefreshRetention);
+        return new JsonObject { ["started"] = true };
+    }
+
+    /// <summary>Everything the Dashboard tab draws: the latest check, since when each problem is known, and the history.</summary>
+    public JsonObject Dashboard(int hours)
+    {
+        if (hours is not (24 or 168 or 720)) throw new ApiException(400, "Choose 24 hours, 7 days or 30 days.");
+        var o = Glance();
+        var profile = Conn.Connected ? Conn.Profile : null;
+        o["server"] = Conn.Name ?? Conn.Server;
+        if (string.IsNullOrEmpty(profile)) return o;
+        o["first_seen"] = History.FirstSeen(profile);
+        o["history"] = History.Series(profile, hours, Now(), Settings.GlanceMinutes);
+        o["yesterday"] = History.Yesterday(profile, Now());
+        o["retention"] = new JsonObject
+        {
+            ["enabled"] = Settings.RetentionHours > 0, ["running"] = _retentionRunning,
+            ["error"] = _retentionProfile == profile ? _retentionError : "", ["last"] = History.Retention(profile),
+        };
+        return o;
     }
 
     public JsonObject Glance()

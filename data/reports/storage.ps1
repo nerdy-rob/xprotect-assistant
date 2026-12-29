@@ -9,10 +9,14 @@ function Get-Num($o, [string[]]$names) {
     return $null
 }
 
-# Used space in MB plus where it came from. Tries, in order: a used-space property on the storage, the
+$storageUse = @{}   # {storage id: used bytes}, from the recording servers
+
+# Used space in MB plus where it came from. Tries, in order: the recording server's own figure, a used-space property on the storage, the
 # storage information the Configuration API exposes (Read*/Get*StorageInformation, or a StorageInformation
 # property), then the size of the storage folder measured on the recording server.
 function Get-UsedMB($item, [double]$capMB, [string]$rsHost) {
+    $id = "$($item.Id)".ToLower()
+    if ($id -and $storageUse.ContainsKey($id)) { return @{ mb = $storageUse[$id] / 1MB; source = 'the recording server' } }
     $sources = @(@{ obj = $item; via = '' })
     foreach ($m in @($item.PSObject.Methods | Where-Object { $_.Name -match '^(Read|Get)\w*StorageInformation$' })) {
         if (-not ($m.OverloadDefinitions -match '\(\)')) { continue }
@@ -88,6 +92,7 @@ function Add-Row($rows, $item, [string]$rsName, [string]$rsHost, [string]$kind) 
 
 $rows = New-Object System.Collections.ArrayList
 foreach ($rs in @(Get-VmsRecordingServer)) {
+    try { foreach ($s in Get-RecorderStorages $rs) { $storageUse["$($s.StorageId)".ToLower()] = [double]$s.UsedSpaceInBytes } } catch { }
     $storages = @()
     try { $storages = @($rs.StorageFolder.Storages) } catch { }
     if (-not $storages) { try { $storages = @(Get-VmsStorage -RecordingServer $rs) } catch { } }
@@ -107,7 +112,7 @@ foreach ($rs in @(Get-VmsRecordingServer)) {
 
 $notes = @('Maximum size is the storage limit set in XProtect (MaxSize, read as MB), not the size of the disk.')
 $sources = @($rows | ForEach-Object { $_.source } | Where-Object { $_ -ne 'not available' } | Sort-Object -Unique)
-if ($sources) { $notes += "Used space from: $($sources -join '; '). Check one value against the Management Client the first time." }
+if ($sources) { $notes += "Used space from: $($sources -join '; ')." + $(if (@($sources) -ne 'the recording server') { ' Check one value against the Management Client the first time.' }) }
 if ($script:Diag) { $notes += $script:Diag }
 Save-Chart ([ordered]@{ kind = 'capacity'; title = 'Storage used vs maximum size'; unit = 'GB'; items = @($rows); notes = $notes }) '1-storage'
 
@@ -130,7 +135,7 @@ foreach ($h in $diskMap.Keys) {
                 source = 'Win32_LogicalDisk'
             }) | Out-Null
         }
-    } catch { $diskNotes += "Could not read the disks on ${h}: $($_.Exception.Message)" }
+    } catch { $diskNotes += "Could not read the disks on ${h}: $(Get-RemoteReadProblem $_ $h)." }
 }
 if ($diskRows.Count) {
     Save-Chart ([ordered]@{ kind = 'capacity'; title = 'Recording server disks: used vs size'; unit = 'GB'; items = @($diskRows); notes = $diskNotes }) '2-disks'

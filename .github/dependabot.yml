@@ -1,4 +1,4 @@
-# Weekly checks for outdated or vulnerable packages (NuGet) and GitHub Actions.
+# Weekly checks for outdated or vulnerable packages (NuGet, and npm for the browser tests) and GitHub Actions.
 version: 2
 updates:
   - package-ecosystem: nuget
@@ -8,6 +8,10 @@ updates:
     groups:
       nuget:
         patterns: ['*']
+  - package-ecosystem: npm
+    directory: /tests/web
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -35,6 +35,29 @@ function Test-IsLocal([string]$hostName) {
     return [bool]($names | Where-Object { $_ -and ($_ -ieq $hostName -or $_ -ieq $short) })
 }
 
+# Why Windows on another computer could not be read, in a short sentence. The numbers are WinRM's own error codes,
+# because its messages are long and in the language of Windows.
+function Get-RemoteReadProblem($problem, [string]$hostName) {
+    switch -Regex ("$($problem.FullyQualifiedErrorId) $($problem.Exception.Message)") {
+        '0x803380e4|TrustedHosts' { return "this PC does not trust $hostName for WinRM (TrustedHosts)" }
+        '0x80070005|access is denied' { return "your Windows login is not an administrator on $hostName" }
+        '0x80338012|0x80338126|0x80338125' { return "$hostName does not answer on WinRM (port 5985)" }
+        '0x80090311|0x8009030e|0x80090322' { return "Windows could not sign in to $hostName" }
+    }
+    $text = "$($problem.Exception.Message)" -replace '\s+', ' '
+    if ($text.Length -gt 120) { $text = $text.Substring(0, 120).Trim() + '...' }
+    return $text
+}
+
+# The recording and archive storages of a recording server with their used space, asked from the recording server itself.
+# Works without access to Windows. Free space is what is left of the storage's maximum size, not of the disk (measured
+# on a real system: used + free = MaxSize).
+function Get-RecorderStorages($recorder) {
+    $svc = $recorder | Get-RecorderStatusService2 -ErrorAction Stop
+    $token = $recorder | Get-VmsToken -ErrorAction Stop
+    return @(@($svc.GetRecordingStorageStatus($token)) + @($svc.GetArchiveStorageStatus($token)) | Where-Object { $_ })
+}
+
 # Inputs picked in the page arrive in $P (the app defines it before this block)
 if (-not (Get-Variable -Name P -Scope Script -ErrorAction SilentlyContinue)) { $P = @{} }
 
@@ -110,4 +133,36 @@ function Get-ActionCameras {
     $cams = @(Get-VmsCamera -EnableFilter Enabled | Where-Object { $_ -and (Get-HardwareOf $_ $map) })
     if ($P.filter) { $cams = @($cams | Where-Object { $_.Name.IndexOf($P.filter, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) }
     return @($cams | Sort-Object -Property @{ Expression = { Get-NaturalKey $_.Name } })
+}
+
+# Alarms that are not closed (the newest 1000), and how they were found
+function Get-OpenAlarms {
+    $order = New-AlarmOrder -Order Descending -Target Timestamp
+
+    # Ask the Event Server for alarms that are not closed (state 11). The condition's target name differs
+    # between versions, so try the likely ones, then fall back to the latest 1000 alarms filtered here.
+    $open = $null
+    $how = ''
+    foreach ($target in 'StateLevel', 'State') {
+        foreach ($op in 'NotEquals', 'LessThan') {
+            try {
+                $cond = New-AlarmCondition -Operator $op -Target $target -Value 11
+                $open = @(Get-AlarmLine -Conditions $cond -SortOrders $order -PageSize 1000 -SinglePage)
+                $how = 'filtered on the Event Server'
+                break
+            } catch { }
+        }
+        if ($null -ne $open) { break }
+    }
+    if ($null -eq $open) {
+        $open = @(Get-AlarmLine -SortOrders $order -PageSize 1000 -SinglePage)
+        $how = 'from the latest 1000 alarms'
+    }
+    # Filter again here, in case the server-side condition meant something else
+    $open = @($open | Where-Object {
+        $lvl = Pick $_ @('StateLevel', 'State')
+        $name = Pick $_ @('StateName')
+        -not (("$lvl" -eq '11') -or ("$name" -eq 'Closed'))
+    })
+    return [pscustomobject]@{ Alarms = $open; How = $how }
 }

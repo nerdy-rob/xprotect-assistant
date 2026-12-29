@@ -45,9 +45,8 @@ other objects are best guesses where the docs don't list them.
    pre-release. (Pre-releases never replace the latest app release.)
 2. Open `training/train_colab.ipynb` in Google Colab (File > Open notebook > GitHub, `nerdy-rob/xprotect-assistant`),
    choose a T4 GPU and run the cells in order. Steps 1 and 3 print the score before and after training.
-3. If the score improved, the last cells upload the model to Hugging Face. Then set `MODEL_ID` in
-   `.github/workflows/build.yml` to the uploaded model and change `MODEL_CACHE_KEY`; the next build converts it and
-   ships it in the installer.
+3. If the score improved, the last cells upload the model to Hugging Face. Then run **Actions > Model** with
+   a new id and commit the `data/model.json` it prints (see [DEVELOPMENT.md](../docs/DEVELOPMENT.md#the-ai-model-file)).
 
 Scores from `score.py` run without the app's JSON guidance, so they are a little lower than the app would get; use
 them to compare models, not as absolute numbers.

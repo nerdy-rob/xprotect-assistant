@@ -1,0 +1,66 @@
+name: Model
+
+# Makes a new version of the built-in AI model (Actions > Model > Run workflow): converts the fine-tuned model from
+# Hugging Face, publishes the zip on its own release (model-<id>) and prints the data/model.json that goes with it.
+# Commit that file to use the new model; the app then offers it as an update. Also needed when the
+# OnnxRuntimeGenAI version changes, because the model must be converted with the same version.
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: A new id for this model, such as ft2 (never reuse one)
+        required: true
+        type: string
+      name:
+        description: The name the app shows
+        default: Qwen3-1.7B int4, fine-tuned for XProtect Assistant
+        type: string
+      model:
+        description: Hugging Face model to convert
+        default: nerdy-rob/xprotect-assistant-qwen3-1.7b
+        type: string
+      base:
+        description: The model it was trained from
+        default: Qwen/Qwen3-1.7B
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Check the id
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ inputs.id }}
+        run: |
+          [[ "$ID" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "::error::Use small letters, digits, dots and dashes for the id"; exit 1; }
+          if gh release view "model-$ID" >/dev/null 2>&1; then echo "::error::model-$ID already exists. Pick a new id."; exit 1; fi
+      - name: Convert the model
+        env:
+          MODEL_ID: ${{ inputs.model }}
+          MODEL_BASE: ${{ inputs.base }}
+          MODEL_NAME: ${{ inputs.name }}
+        run: tools/build_model.sh model
+      - name: Pack and describe it
+        env:
+          ID: ${{ inputs.id }}
+        run: |
+          python tools/model_package.py pack model "xprotect-assistant-model-$ID.zip"
+          python tools/model_package.py describe model "$ID" "xprotect-assistant-model-$ID.zip" | tee model.json
+          { echo 'Commit this as `data/model.json`:'; echo '```json'; cat model.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ inputs.id }}
+          NAME: ${{ inputs.name }}
+        run: |
+          gh release create "model-$ID" "xprotect-assistant-model-$ID.zip" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "AI model $ID" \
+            --notes "The built-in AI model of XProtect Assistant ($NAME). The app downloads it by itself. For a PC without internet, download the zip here and choose **Use a downloaded file** in the app, or run \`Install-XProtectAssistant -ModelFile\`."

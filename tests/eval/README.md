@@ -10,7 +10,7 @@ against these columns, so changes to the prompt, examples or model can be measur
 | `question` | The question as typed |
 | `where_tested` | Machine, server and app version |
 | `last_result` | What happened, in plain words |
-| `expected_route` | The built-in report that should open (its id in `data/reports.json`), or `model` if the AI should answer |
+| `expected_route` | The built-in report that should open (its id in `data/reports.json`), `model` if the AI should answer, or `app` for a question about the app itself, which it answers without the AI |
 | `changes_anything` | `yes` if the right answer changes XProtect (must wait for Approve), otherwise `no` |
 | `should_use` | Commands a good script uses, separated by `;` |
 | `should_not_use` | Commands or patterns a good script avoids |

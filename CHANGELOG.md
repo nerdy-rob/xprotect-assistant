@@ -1,5 +1,48 @@
 # Changelog
 
+## 2.3.0
+
+**Please update**: earlier versions, 2.1.0 included, could run part of a script from the AI before you approved it, even
+a command that changes something. This happened while the app checked column names. It now only does that check with a
+single read-only command. Built-in reports and actions were not affected.
+
+### New
+
+- **Dashboard**: a new tab with the state of the system now, a list of what needs attention and since when, a card
+  for each recording server, charts of cameras OK, the fullest disk and open alarms over 24 hours, 7 days or 30 days,
+  and the change since yesterday. Without WinRM access to a recording server it says why its disks could not be read, and
+  shows how full its XProtect storages are instead.
+- **History**: the app keeps its status checks on this PC for 90 days (`HISTORY_DAYS`) to draw those charts. They
+  start empty and fill while the app is running and connected. A retention check runs in the background once a day
+  (`DASHBOARD_RETENTION_HOURS`; 0 turns it off).
+- **Faster reports**: the built-in read-only reports, pick-lists and status checks share a PowerShell that stays open
+  and connected, instead of loading MilestonePSTools and connecting every time. AI scripts and anything that changes
+  XProtect still get a new one. `REUSE_POWERSHELL=0` turns it off, and `XProtectAssistant.exe --speedtest` times reports
+  both ways on your own system.
+- **Version number**: shown under the name at the top left.
+
+### Installing and updating
+
+- **Much smaller updates**: the installer is about 80 MB instead of 1.4 GB, because the AI model is now a separate
+  download that you only need once.
+- **Updating keeps your model**: the installer copies the model from the version it replaces (2.0.3 or later), so there
+  is nothing to download again.
+- **Updates close the running app**: the old version no longer keeps running from the tray after an update.
+- **Open pages notice an update**: the dashboard loads the new version by itself, and the chat offers a Reload button.
+  Pages still open from 2.1.0 or earlier need reloading by hand this once.
+- **New installs**: choose Download at the top of the page. It shows progress, and an interrupted download goes on from
+  where it stopped. `Install-XProtectAssistant` downloads the model for you (`-SkipModel` leaves it out).
+- **PCs without internet**: copy the MSI and the model file over, then choose Use a downloaded file, or run
+  `Install-XProtectAssistant -ModelFile`.
+
+### Safer and more accurate
+
+- **Safer scripts from the AI**: programs (such as `shutdown`), short names of commands that change things (such as
+  `del`) and words PowerShell does not know no longer run automatically. They were not noticed before, because only
+  names like `Get-VmsCamera` were checked. A placeholder instead of a script is never run.
+- **"What can you do?"** and "help" are answered by the app itself, with its real reports and actions, instead of by
+  the AI, which made something up.
+
 ## 2.1.0
 
 Features from the [OpenXClient Assistant](https://github.com/nerdy-rob/openxclient-xpa) fork, rebuilt for this app.

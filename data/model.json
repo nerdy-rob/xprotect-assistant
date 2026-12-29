@@ -1,0 +1,49 @@
+{
+  "id": "ft1",
+  "name": "Qwen3-1.7B int4, fine-tuned for XProtect Assistant",
+  "genai": "0.14.1",
+  "url": "https://github.com/nerdy-rob/xprotect-assistant/releases/download/model-ft1/xprotect-assistant-model-ft1.zip",
+  "download_size": 1382860724,
+  "files": [
+    {
+      "name": "LICENSE.txt",
+      "size": 11343,
+      "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+    },
+    {
+      "name": "chat_template.jinja",
+      "size": 4168,
+      "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8"
+    },
+    {
+      "name": "genai_config.json",
+      "size": 1663,
+      "sha256": "e7a9cd5d873ba86bb4b317822ad5ef88a3df3c2639e34fbe2cc325374853ef1d"
+    },
+    {
+      "name": "model.onnx",
+      "size": 344638,
+      "sha256": "d02f2f520c6406712c5794ea7fb067e892bdef57c0abfb828c8ff68a317618ea"
+    },
+    {
+      "name": "model.onnx.data",
+      "size": 1600817152,
+      "sha256": "a08a0d946944b5ce02610b9a33ec437ef12a9de79d7758971d83bc78988bb4c2"
+    },
+    {
+      "name": "model_name.txt",
+      "size": 51,
+      "sha256": "d59f048fb5d84f630c25799405f92e91da9d7349a57ed4ef54a2776647dfe83c"
+    },
+    {
+      "name": "tokenizer.json",
+      "size": 11422650,
+      "sha256": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"
+    },
+    {
+      "name": "tokenizer_config.json",
+      "size": 692,
+      "sha256": "92b2e6c7c829903e91bed89b790930f0aa78a6cc9744c5c71d7a48db015c47ac"
+    }
+  ]
+}

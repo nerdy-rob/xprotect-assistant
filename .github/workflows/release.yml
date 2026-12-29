@@ -1,6 +1,7 @@
 name: Release
 
 # Publishes a GitHub release with the MSI installer, its SHA-256 checksum and the CHANGELOG notes,
+# the AI model file on its own release if that model has not been published yet (model-ft1),
 # then the installer module to the PowerShell Gallery (publish-module.yml).
 #
 # Start it either way:
@@ -84,6 +85,29 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release-notes
+      - uses: actions/download-artifact@v8
+        with:
+          name: model
+          path: model
+      - uses: actions/checkout@v7
+        with:
+          path: source
+      - name: Publish the AI model, once per model
+        # Before the app, so its download link works from the first minute. A pre-release never becomes "latest".
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="model-$(jq -r .id source/data/model.json)"
+          file="$(basename "$(jq -r .url source/data/model.json)")"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$file"; then
+            echo "$tag is already published"; exit 0
+          fi
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "AI model $(jq -r .id source/data/model.json)" \
+              --notes "The built-in AI model of XProtect Assistant ($(jq -r .name source/data/model.json)). The app downloads it by itself. For a PC without internet, download the zip here and choose **Use a downloaded file** in the app, or run \`Install-XProtectAssistant -ModelFile\`."
+          gh release upload "$tag" "model/$file" --repo "$GITHUB_REPOSITORY"
       - name: Checksums
         working-directory: dist
         run: |
@@ -100,6 +124,8 @@ jobs:
             echo
             echo "### Install"
             echo "Download **$(cd dist && ls *.msi)** and run it, or in PowerShell: \`Install-Module XProtectAssistant\` then \`Install-XProtectAssistant\`. See the [README](https://github.com/$GITHUB_REPOSITORY/blob/v$V/README.md#install)."
+            echo
+            echo "The AI model is a separate one-time download that the app offers when it starts; updating from an earlier version keeps the model you have. For a PC without internet, also download [the model file]($(jq -r .url source/data/model.json))."
             echo
             echo "SHA-256: \`$(cut -d' ' -f1 dist/SHA256SUMS.txt)\`"
           } > body.md

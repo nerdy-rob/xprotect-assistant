@@ -1,5 +1,6 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
   <Package Name="XProtect Assistant"
            Manufacturer="nerdy-rob"
@@ -24,7 +25,7 @@
     </StandardDirectory>
 
     <Feature Id="Main" Title="XProtect Assistant" Level="1">
-      <!-- The published app, its page and data, and the model in model\ -->
+      <!-- The published app, its page and data. The AI model is not in here: the app keeps it per user (ModelStore.cs). -->
       <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)**" />
       <ComponentRef Id="StartMenu" />
     </Feature>
@@ -44,6 +45,32 @@
     <Property Id="INSTALLFOLDER">
       <RegistrySearch Id="SavedInstallFolder" Root="HKLM" Key="Software\XProtectAssistant" Name="InstallDir" Type="raw" Bitness="always64" />
     </Property>
+    <!-- Versions up to 2.2 had the 1.6 GB model inside, and replacing them deletes it. Copy it to the user's own folder
+         first; the app checks the copy when it starts and uses it, so an update does not download it again. Runs as the
+         user who started the installer. If it fails, the app offers the download. -->
+    <Property Id="OLDINSTALLDIR" Secure="yes">
+      <RegistrySearch Id="OldInstallFolder" Root="HKLM" Key="Software\XProtectAssistant" Name="InstallDir" Type="raw" Bitness="always64" />
+    </Property>
+    <CustomAction Id="KeepModel" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" Execute="immediate" Return="ignore" />
+    <!-- The app lives in the tray, so it is usually running during an update. Left running, the old version stays in
+         memory without its files (and its model), and starting the app only opens that old one. -->
+    <CustomAction Id="CloseApp" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" Execute="immediate" Return="ignore" />
+    <CustomAction Id="CloseAppCommand" Property="WixQuietExecCmdLine"
+                  Value="&quot;[System64Folder]taskkill.exe&quot; /F /IM XProtectAssistant.exe" />
+    <CustomAction Id="RemoveModels" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" Execute="immediate" Return="ignore" />
+    <CustomAction Id="KeepModelCommand" Property="WixQuietExecCmdLine"
+                  Value="&quot;[System64Folder]robocopy.exe&quot; &quot;[OLDINSTALLDIR]model&quot; &quot;[LocalAppDataFolder]XProtectAssistant\models\from-installer&quot; /R:1 /W:1 /NP" />
+    <CustomAction Id="RemoveModelsCommand" Property="WixQuietExecCmdLine"
+                  Value="&quot;[System64Folder]cmd.exe&quot; /c rd /s /q &quot;[LocalAppDataFolder]XProtectAssistant\models&quot;" />
+    <InstallExecuteSequence>
+      <Custom Action="CloseAppCommand" Before="CloseApp" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="CloseApp" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="KeepModelCommand" Before="KeepModel" Condition="WIX_UPGRADE_DETECTED AND OLDINSTALLDIR" />
+      <Custom Action="KeepModel" Before="RemoveExistingProducts" Condition="WIX_UPGRADE_DETECTED AND OLDINSTALLDIR" />
+      <!-- Uninstalling (not updating) also removes the model of the user who uninstalls; settings and schedules stay. -->
+      <Custom Action="RemoveModelsCommand" Before="RemoveModels" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveModels" After="InstallFinalize" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
 
     <!-- Wizard: welcome, licence, folder, install, then an option to start the app. -->

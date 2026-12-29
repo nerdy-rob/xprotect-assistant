@@ -36,6 +36,7 @@ public sealed partial class Assistant
     public PowerShellRunner Ps { get; }
     public ILlm Llm { get; }
     public Connection Conn { get; } = new();
+    public StatusHistory History { get; }
 
     private sealed record Pending(string Code, double Ts, int? Timeout, string? Report, string? Profile);
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
@@ -46,6 +47,7 @@ public sealed partial class Assistant
     public Assistant(Settings settings, CommandIndex index, ReportCatalog catalog, PowerShellRunner ps, ILlm llm)
     {
         Settings = settings; Index = index; Catalog = catalog; Ps = ps; Llm = llm;
+        History = new StatusHistory(Path.Combine(settings.UserDir, "history"), settings.HistoryDays);
         UndoFile = Path.Combine(settings.UserDir, "scheduled_undo.json");
         ConnFile = Path.Combine(settings.UserDir, "connection.json");
     }
@@ -189,7 +191,7 @@ public sealed partial class Assistant
             bas["result"] = null;
             return bas;
         }
-        var result = await Ps.RunAsync(code, timeout: Math.Max(Settings.ScriptTimeout, rep.Timeout));
+        var result = await Ps.RunReusedAsync(code, Math.Max(Settings.ScriptTimeout, rep.Timeout));
         result.Stdout = StripModuleWarnings(result.Stdout);
         var ok = result.ExitCode == 0 && !result.TimedOut;
         bas["explanation"] = ok ? rep.Explanation : $"The {rep.Label.ToLowerInvariant()} did not finish. The output below says why.";
@@ -215,7 +217,7 @@ public sealed partial class Assistant
         if (!refresh && _optionCache.TryGetValue(key, out var hit) && Now() - hit.Ts < OptionTtl)
             return new JsonObject { ["options"] = hit.Options.DeepClone() };
         var code = Preamble() + "\n$P = @{}\n" + Catalog.CommonPs.Trim() + "\n" + script.Trim();
-        var r = await Ps.RunAsync(code, timeout: 180);
+        var r = await Ps.RunReusedAsync(code, 180);
         if (r.ExitCode != 0 && !OptionRe.IsMatch(r.Stdout))
             throw new ApiException(502, "Could not read the list from XProtect: " + Trunc(r.Stderr.Trim(), 300));
         var opts = OptionRe.Matches(r.Stdout)
@@ -242,7 +244,7 @@ public sealed partial class Assistant
         var err = "";
         foreach (var script in new[] { StorageRules.DiscoverPs, StorageRules.DiscoverPsFallback })
         {
-            var r = await Ps.RunAsync(Preamble() + "\n" + script);
+            var r = await Ps.RunReusedAsync(Preamble() + "\n" + script);
             var m = Regex.Match(r.Stdout, @"XPA_JSON\|(.*)");
             if (r.ExitCode == 0 && m.Success)
             {
@@ -324,6 +326,8 @@ public sealed partial class Assistant
         if (targetToken is null && !noReport)
         {
             var text = msgs[^1].Content;
+            // "What can you do?": the app knows this better than the model, which makes something up.
+            if (AsksAboutTheApp(text)) return TextReply(AboutText());
             // "Every Monday at 7 save the camera report to D:\Reports": fills in the schedule wizard.
             if (ScheduleRequest.Parse(text, Catalog) is { } wanted) return ScheduleReply(wanted);
             var reportId = ReportCatalog.MatchReport(text);
@@ -355,7 +359,7 @@ public sealed partial class Assistant
         }
         if (!Llm.Configured)
             throw new ApiException(500, Llm.Name == "local"
-                ? "The built-in model is missing. Reinstall XProtect Assistant, or set AI_PROVIDER in the settings file."
+                ? ModelStore.MissingHelp
                 : $"No API key for {Llm.Name} found. Add it to the settings file ({Settings.UserEnvPath}) and restart.");
 
         StorageTarget? target = null;
@@ -411,10 +415,10 @@ public sealed partial class Assistant
         JsonObject data;
         string code;
         List<string> unknown;
+        ScriptCheck check;
         var badProps = new List<string>();
         var realProps = new List<string>();
         Dictionary<string, (List<string> Bad, List<string> Real)> badParams;
-        List<string> syntax;
 
         async Task<JsonObject> Retry(JsonObject previous, string feedback) =>
             await Llm.AskAsync(msgs.Concat(new[]
@@ -422,32 +426,37 @@ public sealed partial class Assistant
                 new ChatMessage("assistant", previous.ToJsonString()), new ChatMessage("user", feedback),
             }).ToList(), system, ct);
 
+        async Task<(string, ScriptCheck, List<string>)> Inspect(JsonObject reply)
+        {
+            var script = EnsurePreamble(ModelReply.Script(reply));
+            var found = await CheckScript(script);
+            return (script, found, Safety.FindUnknownCommands(script, Index).Concat(found.Missing).ToList());
+        }
+
         try
         {
             data = await Llm.AskAsync(msgs, system, ct);
-            code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
+            (code, check, unknown) = await Inspect(data);
 
-            // Hallucination guard: Vms cmdlets that are not in the official index get one chance to be fixed.
-            unknown = Safety.FindUnknownCommands(code, Index);
+            // Hallucination guard: Vms cmdlets that are not in the official index, and words PowerShell does not know as
+            // a command, get one chance to be fixed.
             if (unknown.Count > 0)
             {
-                data = await Retry(data, "These cmdlets do not exist in MilestonePSTools: " + string.Join(", ", unknown) +
+                data = await Retry(data, "These commands do not exist: " + string.Join(", ", unknown) +
                     ". Rewrite the script using only commands from the COMMAND INDEX (or their aliases), " +
-                    "or use a read-only discovery script if you are unsure.");
-                code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
-                unknown = Safety.FindUnknownCommands(code, Index);
+                    "or use a read-only discovery script if you are unsure. If the question needs no script, answer it in explanation.");
+                (code, check, unknown) = await Inspect(data);
             }
 
             // Property guard: check the column names against the real object before running anything.
-            (badProps, realProps) = await FindBadProperties(code);
+            if (check is { Checked: true, Bare.Count: 0 }) (badProps, realProps) = await FindBadProperties(code);
             if (badProps.Count > 0)
             {
                 data = await Retry(data, "These properties do not exist on the objects that command returns: " + string.Join(", ", badProps) +
                     ". The real properties are: " + string.Join(", ", realProps) +
                     ". Rewrite the script using only the real properties. Do not invent any.");
-                code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
-                unknown = Safety.FindUnknownCommands(code, Index);
-                (badProps, realProps) = await FindBadProperties(code);
+                (code, check, unknown) = await Inspect(data);
+                (badProps, realProps) = check is { Checked: true, Bare.Count: 0 } ? await FindBadProperties(code) : (new(), new());
             }
 
             // Parameter guard: check every MilestonePSTools parameter against Get-Command before anything runs.
@@ -460,21 +469,17 @@ public sealed partial class Assistant
                 data = await Retry(data, "Your script uses parameters that do not exist. " + detail +
                     ". Rewrite it using only real parameters. If no parameter does what is needed, get the object, " +
                     "change its properties and call .Save(), after checking the properties exist.");
-                code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
-                unknown = Safety.FindUnknownCommands(code, Index);
+                (code, check, unknown) = await Inspect(data);
                 badParams = await FindBadParameters(code);
             }
 
             // Syntax guard: the script must be complete, valid PowerShell (a reply cut off mid-script parses badly).
-            syntax = await FindSyntaxErrors(code);
-            if (syntax.Count > 0)
+            if (check.Syntax.Count > 0)
             {
-                data = await Retry(data, "Your script is not valid PowerShell: " + string.Join("; ", syntax) +
+                data = await Retry(data, "Your script is not valid PowerShell: " + string.Join("; ", check.Syntax) +
                     ". It may have been cut off. Send the complete script again, shorter if you can.");
-                code = EnsurePreamble(ModelReply.Str(data["powershell_code"]));
-                unknown = Safety.FindUnknownCommands(code, Index);
+                (code, check, unknown) = await Inspect(data);
                 badParams = await FindBadParameters(code);
-                syntax = await FindSyntaxErrors(code);
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -485,8 +490,13 @@ public sealed partial class Assistant
 
         var explanation = ModelReply.Str(data["explanation"]).Trim();
         var modelFlag = ModelReply.RequiresApproval(data);
-        var forced = code.Length > 0 ? Safety.ClassifyScript(code, Index) : new List<string>();
-        var warnings = unknown.Select(n => $"{n} is not in the MilestonePSTools command index and may not exist.").ToList();
+        // A script was expected (the field was filled in) but it was only a placeholder: say that nothing ran.
+        if (code.Length == 0 && ModelReply.Str(data["powershell_code"]).Trim().Length > 0)
+            explanation = (explanation + "\n\nThe AI wrote no script for this, so nothing was run.").Trim();
+        var forced = code.Length > 0 ? Safety.ClassifyScript(code, Index).Concat(check.Reasons).ToList() : new List<string>();
+        var warnings = unknown.Select(n => check.Missing.Contains(n)
+            ? $"PowerShell does not know the command {n}. The script will fail if run."
+            : $"{n} is not in the MilestonePSTools command index and may not exist.").ToList();
         if (Safety.AddsAdministrator(code))
             warnings.Add("This script may make someone an administrator, with full control of XProtect. Check exactly who before approving.");
         if (badParams.Count > 0)
@@ -506,11 +516,11 @@ public sealed partial class Assistant
 
         PsResult? result = null;
         string? approvalId = null;
-        if (code.Length > 0 && syntax.Count > 0)
+        if (code.Length > 0 && check.Syntax.Count > 0)
         {
             // Never run or offer a script PowerShell cannot even parse.
             requiresApproval = false;
-            result = PsResult.NotRun("Not run: the script is not valid PowerShell (" + string.Join("; ", syntax) +
+            result = PsResult.NotRun("Not run: the script is not valid PowerShell (" + string.Join("; ", check.Syntax) +
                                      "). Try asking again, perhaps in smaller steps.");
         }
         else if (code.Length > 0 && requiresApproval)
@@ -570,10 +580,10 @@ public sealed partial class Assistant
                     "with Get-Member. Keep it read-only."),
             }).ToList();
             var data2 = await Llm.AskAsync(retry, system, ct);
-            var code2 = EnsurePreamble(ModelReply.Str(data2["powershell_code"]));
+            var code2 = EnsurePreamble(ModelReply.Script(data2));
             if (code2.Length == 0 || code2 == code || ModelReply.RequiresApproval(data2)) return null;
             if (Safety.FindUnknownCommands(code2, Index).Count > 0 || Safety.ClassifyScript(code2, Index).Count > 0) return null;
-            if ((await FindSyntaxErrors(code2)).Count > 0) return null;
+            if (await CheckScript(code2) is not { Checked: true, Syntax.Count: 0, Bare.Count: 0 }) return null;
             if ((await FindBadParameters(code2)).Count > 0) return null;
             return (data2, code2, await Ps.RunAsync(code2, ct: ct));
         }
@@ -585,6 +595,7 @@ public sealed partial class Assistant
         if (!_pending.TryRemove(approvalId, out var item))
             throw new ApiException(404, "This approval expired or was already used. Ask again to get a fresh script.");
         var result = await Ps.RunAsync(item.Code, timeout: item.Timeout);
+        Ps.ResetSessions();   // reports start with a new connection after a change
         ClearOptionCache();   // an approved change can rename, enable or remove items in the pick-lists
         if (item.Report == "enable_camera")
             result.Stdout = TakeUndoMarkers(result.Stdout, item.Profile ?? Conn.Profile ?? "");

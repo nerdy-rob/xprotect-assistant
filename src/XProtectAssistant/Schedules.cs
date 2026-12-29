@@ -300,7 +300,8 @@ public sealed class ScheduleStore(Assistant assistant)
             var (line, shown) = assistant.Catalog.ReportInputs(s.Report, s.Params, assistant.Settings.AppUrl());
             var preamble = $"Import-Module MilestonePSTools; Connect-Vms -Name '{s.Profile}' -AcceptEula | Out-Null;";
             var code = preamble + "\n" + line + "\n" + assistant.Catalog.CommonPs.Trim() + "\n" + rep.Script.Trim();
-            var result = await assistant.Ps.RunAsync(code, timeout: Math.Max(assistant.Settings.ScriptTimeout, rep.Timeout));
+            var timeout = Math.Max(assistant.Settings.ScriptTimeout, rep.Timeout);
+            var result = rep.Changes ? await assistant.Ps.RunAsync(code, timeout: timeout) : await assistant.Ps.RunReusedAsync(code, timeout);
             result.Stdout = Assistant.StripModuleWarnings(result.Stdout);
             var ok = result.ExitCode == 0 && !result.TimedOut;
             var dir = WriteRun(s, rep, shown, result, started, ok);

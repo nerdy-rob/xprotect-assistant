@@ -1,31 +1,6 @@
 $stateNames = @{ 1 = 'New'; 4 = 'In progress'; 9 = 'On hold'; 11 = 'Closed' }
-$order = New-AlarmOrder -Order Descending -Target Timestamp
-
-# Ask the Event Server for alarms that are not closed (state 11). The condition's target name differs
-# between versions, so try the likely ones, then fall back to the latest 1000 alarms filtered here.
-$open = $null
-$how = ''
-foreach ($target in 'StateLevel', 'State') {
-    foreach ($op in 'NotEquals', 'LessThan') {
-        try {
-            $cond = New-AlarmCondition -Operator $op -Target $target -Value 11
-            $open = @(Get-AlarmLine -Conditions $cond -SortOrders $order -PageSize 1000 -SinglePage)
-            $how = 'filtered on the Event Server'
-            break
-        } catch { }
-    }
-    if ($null -ne $open) { break }
-}
-if ($null -eq $open) {
-    $open = @(Get-AlarmLine -SortOrders $order -PageSize 1000 -SinglePage)
-    $how = 'from the latest 1000 alarms'
-}
-# Filter again here, in case the server-side condition meant something else
-$open = @($open | Where-Object {
-    $lvl = Pick $_ @('StateLevel', 'State')
-    $name = Pick $_ @('StateName')
-    -not (("$lvl" -eq '11') -or ("$name" -eq 'Closed'))
-})
+$found = Get-OpenAlarms
+$open = $found.Alarms; $how = $found.How
 
 "Open alarms: $($open.Count) ($how)"
 if ($open) {

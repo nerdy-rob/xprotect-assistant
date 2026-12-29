@@ -4,7 +4,7 @@ A local app that turns plain-English Milestone XProtect admin tasks into
 [MilestonePSTools](https://www.milestonepstools.com) PowerShell. Read-only scripts run
 immediately. Anything that changes or deletes waits for your **Approve & Execute** click.
 
-**Version 2.** One installer, no Python and no Ollama: the app is built on .NET 10 and includes a small AI
+**Version 2.** One installer, no Python and no Ollama: the app is built on .NET 10 and comes with a small AI
 model that runs on your PC. Tested against XProtect 2026 R2 with MilestonePSTools 25.2. See
 [CHANGELOG.md](CHANGELOG.md) for what is included, and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for how it
 is built and released.
@@ -32,9 +32,11 @@ be wrong, and the small built-in model in particular needs checking.
    running in the system tray (next to the clock). Right-click the tray icon for **Open**, **Settings**,
    **Open log**, **Start with Windows** and **Quit**. There is no console window; what it used to show is in
    `%LOCALAPPDATA%\XProtectAssistant\logs\XProtectAssistant.log`.
+4. Choose **Download** at the top of the page to fetch the built-in AI model (1.4 GB, once). Quick reports work
+   without it. An update from an earlier version keeps the model you already have.
 
 Or from PowerShell, with the module on the PowerShell Gallery (it downloads the latest release, checks its
-SHA-256 and installs it). An administrator PowerShell window works best: there are no prompts during the
+SHA-256, installs it, and fetches the AI model if this PC does not have it; `-SkipModel` leaves the model out). An administrator PowerShell window works best: there are no prompts during the
 install, and the app is still started without administrator rights. From a normal window, Windows asks for
 administrator permission when it installs:
 
@@ -47,7 +49,15 @@ To install somewhere other than `C:\Program Files`, add `-InstallFolder 'D:\XPro
 the folder you chose, whether you installed with the module or the installer wizard.
 
 `Get-XProtectAssistant` shows the installed and latest versions, and `Uninstall-XProtectAssistant` removes the
-app (your settings and schedules are kept).
+app and its AI model (your settings and schedules are kept).
+
+### On a PC without internet
+
+Download two files on another PC and copy them over: the MSI from the
+[latest release](https://github.com/nerdy-rob/xprotect-assistant/releases/latest), and the
+[AI model file](https://github.com/nerdy-rob/xprotect-assistant/releases/tag/model-ft1). Install the MSI, start the app
+and choose **Use a downloaded file** at the top of the page. For later updates you only need the MSI, unless its
+release notes mention a new model.
 
 The PC also needs Windows PowerShell 5.1 (part of Windows) and the
 [MilestonePSTools](https://www.milestonepstools.com) module, because every script runs through it.
@@ -57,11 +67,14 @@ out). With the MSI installer, install it yourself from an administrator PowerShe
 
 ## The built-in AI model
 
-The installer includes a small model that runs inside the app through
+A small model runs inside the app through
 [ONNX Runtime GenAI](https://github.com/microsoft/onnxruntime-genai): Qwen3-1.7B, fine-tuned on a worked example for
 every MilestonePSTools command ([nerdy-rob/xprotect-assistant-qwen3-1.7b](https://huggingface.co/nerdy-rob/xprotect-assistant-qwen3-1.7b),
-see [training/](training/README.md)), int4, about 1 GB:
+see [training/](training/README.md)), int4. It is
+a separate 1.4 GB download (1.6 GB on disk), so app updates stay small:
 
+- It is kept in `%LOCALAPPDATA%\XProtectAssistant\models`, per Windows user, and every file is checked against the
+  SHA-256 in the app before it is used. An interrupted download goes on from where it stopped.
 - On a PC with a DirectX 12 graphics card it runs on the card (DirectML).
 - Otherwise it runs on the processor. On a typical desktop processor a question takes about one to
   three minutes; a graphics card is much faster. If the card runs out of memory the app switches to the
@@ -83,14 +96,25 @@ password) and `scheduled_undo.json`.
 |---|---|---|
 | `AI_PROVIDER` | `local` | `local`, `anthropic` or `openai` |
 | `LOCAL_DEVICE` | `auto` | `auto` (graphics card, else processor), `dml` or `cpu` |
-| `LOCAL_MODEL_PATH` | the installed `model` folder | another ONNX Runtime GenAI model folder |
+| `LOCAL_MODEL_PATH` | empty (the downloaded model) | another ONNX Runtime GenAI model folder |
+| `LOCAL_MODEL_URL` | the GitHub release | another address for the model file, such as a server on your own network |
 | `LOCAL_PROMPT` | `compact` | `full` sends the small model the whole prompt |
 | `SCRIPT_TIMEOUT`, `CONNECT_TIMEOUT` | 120, 45 | seconds |
-| `GLANCE_MINUTES` | 5 | status strip refresh; 0 turns it off |
+| `REUSE_POWERSHELL` | 1 | keep a connected PowerShell open for the built-in read-only reports; 0 starts a new one each time |
+| `GLANCE_MINUTES` | 5 | minutes between checks for the status strip and dashboard; 0 turns both off |
+| `HISTORY_DAYS` | 90 | days of checks kept for the dashboard's charts |
+| `DASHBOARD_RETENTION_HOURS` | 24 | hours between the dashboard's retention checks; 0 turns them off |
 | `HOST`, `PORT` | 127.0.0.1, 8000 | where the page is served |
 
 `XProtectAssistant.exe --selftest "list all cameras"` asks the configured AI one question without
 connecting to XProtect and prints the reply, which is a quick way to check the model works on a PC.
+
+The built-in read-only reports, pick-lists and background checks run in a PowerShell that stays open and connected to
+XProtect (two at most), so MilestonePSTools is not loaded again each time. Its cache is cleared before every report. It is
+closed after 15 minutes without use, after an hour, when you connect again and after any change you approve. Scripts from the AI and
+everything that changes XProtect always get a new PowerShell. `XProtectAssistant.exe --speedtest` times a few reports both
+ways on the last connection, changes nothing in XProtect, and also saves the result to `speedtest.txt` in the settings folder;
+add report names from `data/reports.json` to time others.
 
 The installer is not code-signed yet, so Chrome and Windows SmartScreen may warn about it.
 
@@ -211,7 +235,28 @@ in this browser, up to 20. Actions that change XProtect cannot be saved.
 A line under the header shows cameras OK, cameras recording, recording servers up, the fullest
 recorder disk and cameras whose recording is switched off (if any), refreshed in the background every 5 minutes while connected (`GLANCE_MINUTES` in the settings;
 0 turns it off). Amber and red mark problems. Click a figure to open the matching report, or **Refresh**
-to check now. The disk figure needs WinRM access to the recording servers, like the disk usage report.
+to check now. The disk figure needs WinRM access to the recording servers, like the disk usage report. Without it,
+the dashboard says why and shows how full each XProtect storage is against its own maximum size instead.
+
+### Dashboard
+
+The **Dashboard** tab at the top (or `http://127.0.0.1:8000/#dashboard`, for a bookmark) shows the system at a glance:
+
+- **Right now**: cameras OK, recording, recording servers, the fullest disk and open alarms, with
+  the change since yesterday once there is a day of history. Click one for its report.
+- **Needs attention**: recording servers that do not answer, cameras with problems, lost storages, open high priority alarms, disks above 75% and cameras short of
+  their retention target, problems first, with when the app first saw each one.
+  Beside it, the share of cameras that are OK.
+- **Recording servers**: a card for each with its cameras, disks and how many cameras are recording, problems first.
+- **Over time**: cameras OK, the fullest disk and open alarms over 24 hours, 7 days or 30 days. Each step shows its worst value, so a
+  short outage stays visible. **Show the numbers** lists the values.
+- **Alarms and retention**: bars for the open alarms by priority and the retention check.
+
+The figures come from the same check as the status strip. The history starts when you first run this version and
+grows while the app is running and connected; a gap in a chart means it was not. It stays on this PC, in
+`%LOCALAPPDATA%\XProtectAssistant\history` (camera ids and recording server names, no camera names), for 90 days
+(`HISTORY_DAYS`). The retention check can take minutes on a large system, so it runs once a day
+(`DASHBOARD_RETENTION_HOURS`), or when you click **Check retention now**.
 
 ### Scheduled reports
 
@@ -258,7 +303,8 @@ in the report folder). If Brevo blocks the PC's IP address the first time, appro
 
 Typed requests to change anything (set, change, acknowledge, close ...) never trigger a report; they go to
 the model and wait for Approve as usual, and quick actions only run from their buttons. The disk part of
-the storage report reads each recording server's drives remotely, which needs WinRM access to that server.
+the storage report reads each recording server's drives remotely, which needs WinRM access to that server
+(see [Troubleshooting](#troubleshooting)).
 
 ## Command reference
 
@@ -312,8 +358,9 @@ The choice is held on the server and the page only holds an opaque token.
 1. The model returns JSON: `explanation`, `powershell_code`, `requires_approval`.
 2. The server does not trust that flag on its own. It also scans the script, and if it finds
    anything that is not clearly read-only (non-`Get-` cmdlets, property assignments, `.Save()`
-   calls, redirection, `Invoke-Expression`, and so on) it forces approval. The card says when
-   this happened.
+   calls, redirection, `Invoke-Expression`, and so on) it forces approval. PowerShell's own parser
+   lists every command in the script, so programs (`shutdown`), short names (`del`) and words
+   PowerShell does not know wait for approval too. The card says when this happened.
 3. Scripts waiting for approval are held on the server. The Approve button sends only an id, so
    nothing else can post arbitrary code to the execute endpoint.
 4. The server only answers requests addressed to `localhost` / `127.0.0.1`. Keep `HOST=127.0.0.1`
@@ -327,7 +374,7 @@ under an account with only the XProtect rights you want it to have.
 The page uses the Milestone Systems colour palette in dark mode: Midnight Blue backgrounds, Cobalt Blue
 for the main button, Milestone Blue for read-only items, links and chart bars, Sunny Yellow for anything
 waiting for approval, and Danger Red for errors. Chart images and the PDF view use the same colours on
-white. The colours are CSS variables at the top of `static/index.html`. The app icon (a camera lens in a chat
+white. The colours are CSS variables at the top of `static/css/base.css`. The app icon (a camera lens in a chat
 bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe, the tray and the Start menu.
 
 ## Troubleshooting
@@ -342,6 +389,12 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
 - **"Unable to load DLL 'onnxruntime-genai'" (0x8007045A)** in version 2.0.0: quit the app from the tray and
   start it from the Start menu (newer Windows builds have their own older copy of the AI engine, which 2.0.0
   could pick up when started from a PowerShell window in System32). Fixed in 2.0.1.
+- **No free disk space on the dashboard or in the disk usage report**: Windows remote management (WinRM) has to be on
+  for that recording server. Run `Enable-PSRemoting` there in PowerShell as administrator, and let this PC reach it on
+  port 5985. The Windows account that runs XProtect Assistant must be an administrator on the recording server. If the
+  two are not in the same domain, this PC must also trust the server: with the WinRM service running, run
+  `Set-Item WSMan:\localhost\Client\TrustedHosts -Value 'SERVER-NAME' -Concatenate` here as administrator. To test it, run
+  `Get-CimInstance Win32_LogicalDisk -ComputerName SERVER-NAME`. Not needed when the app runs on the recording server.
 - **AI answers are slow**: without a graphics card the built-in model runs on the processor. Quick reports
   never need the model, or set `AI_PROVIDER` to anthropic or openai.
 - **PowerShell not found**: set `POWERSHELL_EXE` in the settings to the full path.
@@ -354,4 +407,4 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
 
 MIT, see [LICENSE](LICENSE). Free to use, change and share; it comes with no warranty, so test in a lab
 before using it on a production system. The built-in model, a fine-tuned Qwen3-1.7B, is licensed under Apache 2.0
-(`model\LICENSE.txt` in the install folder).
+(`LICENSE.txt` in the model's folder).

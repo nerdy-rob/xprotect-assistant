@@ -53,6 +53,8 @@ public sealed partial class Assistant
     {
         foreach (var (src, names) in GuessPropertyChecks(code))
         {
+            // The check runs this part of the script before anyone approves it, so it must be one plain read.
+            if (src.IndexOfAny(new[] { '\n', ';' }) >= 0 || Safety.ClassifyScript(src, Index).Count > 0) continue;
             List<string> real;
             try { real = await RealProperties(src); } catch (Exception) { continue; }
             if (real.Count == 0) continue;
@@ -122,29 +124,59 @@ public sealed partial class Assistant
         return o;
     }
 
-    // ------------------------------------------------------------------ syntax guard
+    // ------------------------------------------------------------------ syntax and command guard
 
-    private const string SyntaxProbe =
+    // Names that are not Verb-Noun are looked up, to tell a program or alias from a word PowerShell does not know.
+    private const string ScriptProbe =
         "$code = [Console]::In.ReadToEnd()\n" +
         "$tokens = $null; $errors = $null\n" +
-        "[void][System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$tokens, [ref]$errors)\n" +
+        "$ast = [System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$tokens, [ref]$errors)\n" +
         "foreach ($e in $errors) { 'XPA_SYN|' + $e.Extent.StartLineNumber + '|' + $e.Message }\n" +
+        "foreach ($f in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { 'XPA_FUN|' + $f.Name }\n" +
+        // Dot-sourcing something worked out while it runs ('. $x') has no name to check; '&' is caught by Safety.
+        "if ($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] -and $args[0].InvocationOperator -eq 'Dot' -and -not $args[0].GetCommandName() }, $true)) { 'XPA_CMD|1|code chosen while the script runs' }\n" +
+        "$names = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Sort-Object -Unique)\n" +
+        "foreach ($n in $names) {\n" +
+        "  $known = ($n -match '^[A-Za-z]+-\\w+$') -or [bool](Get-Command -Name ([WildcardPattern]::Escape($n)) -ErrorAction SilentlyContinue)\n" +
+        "  'XPA_CMD|' + [int]$known + '|' + ($n -replace '\\s+', ' ')\n" +
+        "}\n" +
         "'XPA_SYN_DONE'";
 
-    /// <summary>PowerShell's own parser on the script (nothing runs). Empty when it parses, or when the check itself
-    /// could not run.</summary>
-    public async Task<List<string>> FindSyntaxErrors(string code)
+    /// <summary>What PowerShell's own parser says about a script. Bare: commands not written as Verb-Noun that need
+    /// approval. Missing: those of them that do not exist on this PC. Checked: false when the check could not run.</summary>
+    public sealed record ScriptCheck(List<string> Syntax, List<string> Bare, List<string> Missing, bool Checked)
     {
-        if (code.Trim().Length == 0) return new();
-        var r = await Ps.RunAsync(SyntaxProbe, stdin: code, timeout: 30);
-        if (!r.Stdout.Contains("XPA_SYN_DONE")) return new();
+        /// <summary>Reasons to ask for approval, on top of Safety.ClassifyScript.</summary>
+        public IEnumerable<string> Reasons =>
+            Checked ? Bare.Except(Missing).Select(b => $"runs {b}") : new[] { "its commands could not be checked" };
+    }
+
+    /// <summary>Parses the script without running it: syntax errors, and the commands it calls.</summary>
+    public async Task<ScriptCheck> CheckScript(string code)
+    {
+        if (code.Trim().Length == 0) return new(new(), new(), new(), true);
+        var r = await Ps.RunAsync(ScriptProbe, stdin: code, timeout: 60);
+        return ReadCheck(r.Stdout);
+    }
+
+    internal static ScriptCheck ReadCheck(string output)
+    {
         var errs = new List<string>();
-        foreach (var line in r.Stdout.Split('\n'))
+        var functions = new List<string>();
+        var commands = new List<(string Name, bool Known)>();
+        var done = false;
+        foreach (var line in output.Split('\n').Select(l => l.TrimEnd('\r')))
         {
-            if (!line.StartsWith("XPA_SYN|", StringComparison.Ordinal)) continue;
             var parts = line.Split('|', 3);
-            if (parts.Length == 3) errs.Add($"line {parts[1]}: {parts[2].Trim()}");
+            if (line == "XPA_SYN_DONE") done = true;
+            else if (parts[0] == "XPA_SYN" && parts.Length == 3) errs.Add($"line {parts[1]}: {parts[2].Trim()}");
+            else if (parts[0] == "XPA_FUN" && parts.Length == 2) functions.Add(parts[1]);
+            else if (parts[0] == "XPA_CMD" && parts.Length == 3) commands.Add((parts[2], parts[1] == "1"));
         }
-        return errs.Take(8).ToList();
+        if (!done) return new(new(), new(), new(), false);
+        var bare = Safety.BareCommands(commands.Select(c => c.Name), functions);
+        // In a script that does not parse, stray words look like commands.
+        var missing = errs.Count > 0 ? new List<string>() : bare.Where(b => commands.Any(c => c.Name == b && !c.Known)).ToList();
+        return new(errs.Take(8).ToList(), bare, missing, true);
     }
 }

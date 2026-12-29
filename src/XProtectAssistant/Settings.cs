@@ -20,9 +20,9 @@ public sealed class Settings
         return s;
     }
 
-    public static Settings FromValues(IDictionary<string, string> values, string? appDir = null)
+    public static Settings FromValues(IDictionary<string, string> values, string? appDir = null, string? userDir = null)
     {
-        var s = new Settings { AppDir = appDir ?? AppContext.BaseDirectory, UserDir = Path.GetTempPath() };
+        var s = new Settings { AppDir = appDir ?? AppContext.BaseDirectory, UserDir = userDir ?? Path.GetTempPath() };
         foreach (var kv in values) s._values[kv.Key] = kv.Value;
         return s;
     }
@@ -70,14 +70,19 @@ public sealed class Settings
     public string OpenAiKey => Get("OPENAI_API_KEY");
     public string OpenAiModel => Get("OPENAI_MODEL", "gpt-4o");
     public string OpenAiBaseUrl => Get("OPENAI_BASE_URL", "https://api.openai.com/v1").TrimEnd('/');
-    public string LocalModelPath => Get("LOCAL_MODEL_PATH", Path.Combine(AppDir, "model"));
     /// <summary>auto (graphics card through DirectML, else the processor), dml or cpu.</summary>
     public string LocalDevice => Get("LOCAL_DEVICE", "auto").ToLowerInvariant();
     public bool CompactPrompt => Provider == "local" && Get("LOCAL_PROMPT", "compact").ToLowerInvariant() == "compact";
     public int LocalMaxTokens => Math.Clamp(GetInt("LOCAL_MAX_TOKENS", 2048), 256, 16384);
     public int ConnectTimeout => GetInt("CONNECT_TIMEOUT", 45);
     public int ScriptTimeout => GetInt("SCRIPT_TIMEOUT", 120);
+    /// <summary>Keep a connected PowerShell open for the built-in read-only reports and checks.</summary>
+    public bool ReusePowerShell => Get("REUSE_POWERSHELL", "1") is not ("0" or "false" or "no" or "off");
     public double GlanceMinutes => GetDouble("GLANCE_MINUTES", 5);
+    /// <summary>Days of status checks kept on this PC for the dashboard's charts.</summary>
+    public int HistoryDays => Math.Clamp(GetInt("HISTORY_DAYS", 90), 1, 730);
+    /// <summary>Hours between the dashboard's retention checks; 0 turns them off.</summary>
+    public double RetentionHours => GetDouble("DASHBOARD_RETENTION_HOURS", 24);
     public string Host => Get("HOST", "127.0.0.1");
     public int Port => GetInt("PORT", 8000);
     public string PowerShellExe => Get("POWERSHELL_EXE").Trim('"');
@@ -105,7 +110,7 @@ public sealed class Settings
     public const string DefaultEnv = """
         # XProtect Assistant settings. Restart the app after changing this file.
 
-        # Which AI to use: local (the model that comes with the app, nothing to set up), anthropic or openai
+        # Which AI to use: local (the built-in model, which the app downloads once), anthropic or openai
         AI_PROVIDER=local
 
         # Claude (AI_PROVIDER=anthropic)
@@ -128,10 +133,16 @@ public sealed class Settings
         # Seconds to wait for the connection step, and for a script
         CONNECT_TIMEOUT=45
         SCRIPT_TIMEOUT=120
+        # 1 keeps PowerShell open and connected between the built-in reports, which is faster; 0 starts a new one each time
+        REUSE_POWERSHELL=1
         # Full path to powershell.exe or pwsh.exe if auto-detection fails
         POWERSHELL_EXE=
-        # Minutes between status strip refreshes (0 turns the strip off)
+        # Minutes between status checks for the status strip and the dashboard (0 turns both off)
         GLANCE_MINUTES=5
+        # Days of status checks to keep on this PC for the dashboard's charts
+        HISTORY_DAYS=90
+        # Hours between the dashboard's retention checks (0 turns them off)
+        DASHBOARD_RETENTION_HOURS=24
 
         HOST=127.0.0.1
         PORT=8000
