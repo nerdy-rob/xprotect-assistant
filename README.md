@@ -159,7 +159,7 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 |---|---|---|
 | Health | Camera health check | Cameras not started or with errors, as each recording server reports them (the Management Client's view), with a note when the Event Server disagrees (optionally one recording server) |
 | Health | Recording servers and failover | Whether each recorder answers, cameras responding and recording, failover servers and their assignment |
-| Health | Camera clocks | Cameras whose live picture carries a time more than 5 seconds off this computer's clock. Takes a few seconds per camera |
+| Health | Camera clocks | Cameras whose live picture carries a time more than 5 seconds off this computer's clock. If a picture is only old, it waits for the next one before judging. The recording server corrects large errors in a camera's own clock, so those may not show |
 | Health | Open alarms | Alarms that are not closed, by priority and state, optionally only one state or a search |
 | Health | Recent log entries | System, audit or rule log for a chosen period, errors first, counts by category, user and source |
 | Storage and recording | Recorder disk usage | Storage used against each storage's maximum, then the recorder disks |

@@ -53,7 +53,9 @@ public sealed class ReportCatalog
     private const RegexOptions I = RegexOptions.IgnoreCase;
     private static readonly Regex Edit = new(@"\b(set|change|update|modify|increase|decrease|reduce|extend|shorten|delete|remove|rename|move|" +
         @"enable|disable|create|new|add|send|trigger|acknowledge|close|assign|restart|replace|lock|unlock|" +
-        @"import|restore|reset|turn\s+(?:on|off)|switch\s+(?:on|off))\b", I);
+        @"import|restore|reset|upgrade|(?:turn|switch)\s+(?:[\w'-]+\s+){0,3}(?:on|off)|take\s.+\sout\s+of)\b", I);
+    // Asks what a word means, not for the figures.
+    private static readonly Regex Meaning = new(@"\bwhat\s+(?:does|do|is\s+meant\s+by)\b.*\bmean\b|\bwhat\s+is\s+meant\s+by\b", I);
     private static readonly Regex Breakdown = new(@"\b(breakdown|break\s+down|summary|summari[sz]e|count|counts|how\s+many|group|grouped|" +
         @"distribution|split|chart|graph|per|by|each|list|show|report)\b", I);
     private static readonly Regex Chart = new(@"\b(chart|charts|graph|graphs|plot|visuali[sz]e|visuali[sz]ation|dashboard|how\s+full|" +
@@ -68,7 +70,7 @@ public sealed class ReportCatalog
     public static string? MatchReport(string? text)
     {
         var t = text ?? "";
-        return Edit.IsMatch(t) ? null : ReportFor(t);
+        return Edit.IsMatch(t) || Meaning.IsMatch(t) ? null : ReportFor(t);
     }
 
     /// <summary>The read-only report some words are about, without the check for requests to change something.</summary>
@@ -97,8 +99,10 @@ public sealed class ReportCatalog
                  @"\bpassword\s+(check|audit|review)\b")) return "passwords";
         if (M(t, @"\bsecurity\s+(?:check|audit|review)\b|\bhttps?\b(?!:).*\b(?:cameras?|devices?|hardware)\b|\b(?:cameras?|devices?|hardware)\b.*\bhttps?\b(?!:)|" +
                  @"\bold\s+(?:hardware\s+|camera\s+|device\s+)?passwords?\b|\bpasswords?\b.*\b(?:not|never)\s+(?:been\s+)?changed\b")) return "security";
-        if (M(t, @"\bfirmware\b") && M(t, @"\b(by|models?|mixed|different|more\s+than\s+one)\b")) return "firmware";
+        if (M(t, @"\bfirmware\b") && M(t, @"\b(by|models?|mixed|different|more\s+than\s+one|(?:one|single|same)\s+(?:firmware|version))\b")) return "firmware";
         if (M(t, @"\bnaming\s+(?:check|convention|pattern|scheme|standard|rules?)\b|\b(?:duplicate|same)\s+(?:camera\s+)?names?\b")) return "naming";
+        if (M(t, @"\b(?:export|download|excel|csv|spreadsheet)\b") && M(t, @"\bcamera\s+list\b|\blist\s+of\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?cameras\b"))
+            return "camera_report";
         if (M(t, @"\b(hardware|device|camera)\s+(inventory|list)\b|\bfirmware\b|\bmac\s+address(es)?\b|" +
                  @"\bserial\s+numbers?\b")) return "inventory";
         if (M(t, @"\b(back\s*up|backup)\b.*\b(config|configuration|settings)\b|\bexport\b.*\b(config|configuration)\b"))
@@ -108,7 +112,7 @@ public sealed class ReportCatalog
             return "camera_streams";
         if (M(t, @"\b(brands?|makes?|manufacturers?|vendors?|models?)\b") && M(t, @"\b(cameras?|hardware|devices?)\b") && Breakdown.IsMatch(t))
             return "camera_models";
-        if (M(t, @"\bmotion\b") && M(t, @"\b(detection|detect|enabled|on|off|which|all|every|each|cameras?|settings?|status|sensitivity)\b"))
+        if (M(t, @"\bmotion\b(?!\s+(?:sequences?|events?)\b)") && M(t, @"\b(detection|detect|enabled|on|off|which|all|every|each|cameras?|settings?|status|sensitivity)\b"))
             return "motion";
         if (M(t, @"\b(?:disabled|switched\s+off|turned\s+off)\b") && M(t, @"\b(cameras?|devices?|hardware|microphones?|speakers?)\b") && !M(t, @"\bmotion\b"))
             return "disabled";

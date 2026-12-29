@@ -43,7 +43,7 @@
    "pinned": false,
    "changes": false,
    "timeout": 1800,
-   "explanation": "Takes a live picture from each camera and lists those whose picture time is more than 5 seconds off this computer's clock. A few seconds per camera.",
+   "explanation": "Takes a live picture from each camera and lists those whose picture time is more than 5 seconds off this computer's clock. Usually a second per camera, plus up to 20 seconds for each 8 cameras that send few full pictures.",
    "params": [
     {
      "name": "recorder",

@@ -69,7 +69,17 @@ function Get-VmsCameraReport {
 function Get-Snapshot {
     param($Camera, [switch]$Live, [int]$LiveTimeoutMS)
     if ($Camera.Name -ceq 'gate 2') { Write-Error 'No picture in time' -ErrorAction $ErrorActionPreference; return }
-    [pscustomobject]@{ BeginTime = [datetime]::SpecifyKind((Get-Date).ToUniversalTime().AddSeconds($(if ($Camera.Name -eq 'Gate 10') { -61 } else { 0 })), 'Unspecified'); Content = 1 }
+    # Gate 10: its clock is a minute behind, with a new picture every second. CAM-001-Gate: right, but 8 seconds between
+    # pictures and first asked for 7 seconds after one. A camera in $global:Stuck keeps sending the same old picture.
+    $now = (Get-Date).ToUniversalTime()
+    if (-not $global:Shots) { $global:Shots = $now }
+    $time = switch ($Camera.Name) {
+        'Gate 10' { $now.AddSeconds(-61) }
+        'CAM-001-Gate' { $global:Shots.AddSeconds(-7 + 8 * [math]::Floor((($now - $global:Shots).TotalSeconds + 7) / 8)) }
+        default { $now }
+    }
+    if ($global:Stuck -contains $Camera.Name) { $time = $global:Shots.AddMinutes(-5) }
+    [pscustomobject]@{ BeginTime = [datetime]::SpecifyKind($time, 'Unspecified'); Content = 1 }
 }
 function New-AlarmOrder { param($Order, $Target) }
 function New-AlarmCondition { param($Operator, $Target, $Value) 1 }

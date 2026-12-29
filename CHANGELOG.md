@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.1
+
+- **Camera clocks**: cameras that send a full picture only every 10 seconds or so were listed as having a wrong clock.
+  The report now waits for the next picture before it decides, and says "Not checked" when none comes.
+- **Questions that opened the wrong report** no longer do: for example "Switch recording off on all cameras", "Upgrade the
+  firmware on Dock 2" and "What does Care Plus mean?" now go to the AI, and "Export the camera list to Excel" and "Are the
+  Axis cameras all on one firmware version?" open the camera report and the firmware report.
+
 ## 2.3.0
 
 **Please update**: earlier versions, 2.1.0 included, could run part of a script from the AI before you approved it, even

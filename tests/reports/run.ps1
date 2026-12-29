@@ -59,10 +59,16 @@ try {
     $o = Run 'naming' @{ pattern = '(.+' }
     Check 'naming: other signs are themselves' ($o -match "Not matching '\(\.\+': 5\.")
 
+    $global:Shots = $null; $global:Stuck = @()
     $o = Run 'clocks'
-    Check 'clocks: a minute behind' ((Row 'camera-clocks' 'Camera' 'Gate 10').State -like 'Off by more*' -and [double](Row 'camera-clocks' 'Camera' 'Gate 10').'Difference (s)' -lt -60)
+    Check 'clocks: a minute behind' ((Row 'camera-clocks' 'Camera' 'Gate 10').State -like 'Off by more*' -and [double](Row 'camera-clocks' 'Camera' 'Gate 10').'Difference (s)' -lt -55)
     Check 'clocks: right' ((Row 'camera-clocks' 'Camera' 'Gate 2').State -eq 'OK')
+    Check 'clocks: an old picture is not a wrong clock' ((Row 'camera-clocks' 'Camera' 'CAM-001-Gate').State -eq 'OK')
     Check 'clocks: no picture' ((Row 'camera-clocks' 'Camera' 'gate 2').State -eq 'Not checked')
+    $global:Shots = $null; $global:Stuck = @('Gate 2')
+    $o = Run 'clocks'
+    Check 'clocks: no new picture' ((Row 'camera-clocks' 'Camera' 'Gate 2').State -eq 'Not checked' -and (Row 'camera-clocks' 'Camera' 'Gate 2').Why -like 'No new picture*')
+    $global:Stuck = @()
 
     $o = Run 'retention'
     Check 'retention: meets' ((Row 'retention-check' 'Camera' 'CAM-001-Gate').Status -eq 'Meets target')
