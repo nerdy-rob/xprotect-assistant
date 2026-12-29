@@ -14,6 +14,7 @@
 [CmdletBinding()]
 param([switch]$Back, [string]$Folder = (Join-Path $env:LOCALAPPDATA 'XProtectAssistant-test-model\round2'))
 $ErrorActionPreference = 'Stop'
+$OutputEncoding = [Text.Encoding]::ASCII   # a byte-order mark would hide the token from curl
 $base = 'https://huggingface.co/nerdy-rob/xpa-training-backup/resolve/main/round2/model-tuned'
 $files = @(
     @('chat_template.jinja', 4256, ''), @('genai_config.json', 1719, ''), @('tokenizer_config.json', 722, ''),
