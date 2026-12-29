@@ -33,7 +33,8 @@ def written():
     for n, e in enumerate(ex.load()):
         if ex.check(e):
             raise SystemExit(f"{e['where']}: fix the problems reported by training/examples.py first")
-        rows.append({"id": f"cmd-{e['command']}", "split": "eval" if n % 10 == 9 else "train", "source": "written",
+        rows.append({"id": f"extra-{n}-{e['command']}" if e["extra"] else f"cmd-{e['command']}",
+                     "split": "eval" if n % 10 == 9 and not e["extra"] else "train", "source": "written",
                      "question": e["question"], "answer": answer(e["explanation"], e["script"], e["changes"] == "yes")})
     return rows
 

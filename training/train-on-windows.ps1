@@ -39,7 +39,14 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
-if ($Retrain) { Remove-Item (Join-Path $Folder 'done-train'), (Join-Path $Folder 'done-score-tuned'), (Join-Path $Folder 'done-convert'), (Join-Path $Folder 'done-score-reports') -ErrorAction SilentlyContinue; Remove-Item (Join-Path $Folder 'checkpoints') -Recurse -Force -ErrorAction SilentlyContinue }
+if ($Retrain) {
+    # Keep what the last round made: its app model and replies get the date in their name.
+    foreach ($f in 'model-tuned', 'tuned_replies.jsonl', 'report_replies.jsonl', 'misses_replies.jsonl', 'misses_report_replies.jsonl') {
+        $old = Join-Path $Folder $f
+        if (Test-Path $old) { Rename-Item $old ('{0}-{1:yyyyMMdd-HHmm}{2}' -f [IO.Path]::GetFileNameWithoutExtension($f), (Get-Item $old).LastWriteTime, [IO.Path]::GetExtension($f)) }
+    }
+}
+if ($Retrain) { Remove-Item (Join-Path $Folder 'done-score-misses'), (Join-Path $Folder 'done-train'), (Join-Path $Folder 'done-score-tuned'), (Join-Path $Folder 'done-convert'), (Join-Path $Folder 'done-score-reports') -ErrorAction SilentlyContinue; Remove-Item (Join-Path $Folder 'checkpoints') -Recurse -Force -ErrorAction SilentlyContinue }
 Start-Transcript -Path (Join-Path $Folder 'train.log') -Append | Out-Null
 $env:HF_HOME = Join-Path $Folder 'hf'
 $env:PYTHONUTF8 = '1'
@@ -145,10 +152,20 @@ try {
             Run $venvPy @((Join-Path $repo 'training\score_reports.py'), '--model', 'merged', '--data', (Join-Path $data 'reports-test.jsonl'), '--out', 'report_replies.jsonl')
             Mark 'score-reports'
         }
+        if (-not (Done 'score-misses')) {
+            Step '8d. Questions that went wrong before (tests/eval/misses*.jsonl)'
+            Run $venvPy @((Join-Path $repo 'training\score.py'), '--model', 'merged', '--data', (Join-Path $repo 'tests\eval\misses.jsonl'), '--out', 'misses_replies.jsonl')
+            Run $venvPy @((Join-Path $repo 'training\score_reports.py'), '--model', 'merged', '--data', (Join-Path $repo 'tests\eval\misses-reports.jsonl'), '--out', 'misses_report_replies.jsonl')
+            Mark 'score-misses'
+        }
         if ($Compare -and -not (Done 'score-compare')) {
             Step "8c. Score the earlier model ($Compare)"
             Run $venvPy @((Join-Path $repo 'training\score.py'), '--model', $Compare, '--data', (Join-Path $data 'eval.jsonl'), '--out', 'compare_replies.jsonl')
             Mark 'score-compare'
+        }
+        # Earlier replies are checked again, so every total uses the same checks.
+        foreach ($f in 'base_replies.jsonl', 'compare_replies.jsonl') {
+            if (Test-Path $f) { Step "Checks again: $f"; Run $venvPy @((Join-Path $repo 'training\score.py'), '--rescore', $f, '--data', (Join-Path $data 'eval.jsonl')) }
         }
         if (-not (Done 'convert')) {
             Step '9. Convert for the app (ONNX int4, DirectML)'
@@ -168,7 +185,7 @@ try {
         $path = Join-Path $Folder $f
         if (Test-Path $path) {
             $rows = @(Get-Content $path -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
-            $pass = @($rows | Where-Object { $c = $_.checks; $c.json -and $c.real_commands -and $c.uses_command -and $c.approval }).Count
+            $pass = @($rows | Where-Object { $c = $_.checks; $c.json -and $c.real_commands -and $c.real_properties -and $c.uses_command -and $c.approval }).Count
             Write-Host ("{0}: {1} of {2} questions pass every check" -f $f, $pass, $rows.Count)
         }
     }

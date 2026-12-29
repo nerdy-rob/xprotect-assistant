@@ -1,0 +1,128 @@
+### Get-VmsDeviceGroup | no | How many cameras does every camera group have?
+### EXPLAIN Lists every camera group, including subgroups, as a path with the number of cameras directly in it. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix); Cameras = @($_ | Get-VmsDeviceGroupMember).Count }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Give me a list of the camera groups.
+### EXPLAIN Lists every camera group, including subgroups, as a path. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix); Description = $_.Description }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | what camera groups do we have and how big are they
+### EXPLAIN Lists every camera group, including subgroups, as a path with the number of cameras directly in it, biggest first. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix); Cameras = @($_ | Get-VmsDeviceGroupMember).Count }
+} | Sort-Object Cameras -Descending | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Count the cameras per camera group.
+### EXPLAIN Lists every camera group, including subgroups, as a path with the number of cameras directly in it. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix); Cameras = @($_ | Get-VmsDeviceGroupMember).Count }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Which subgroups does each camera group have, and how many cameras are in them?
+### EXPLAIN Lists every camera group and subgroup as a path, with its number of direct subgroups and the number of cameras directly in it. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    $group = $_
+    [pscustomobject]@{
+        Group = ($group | Resolve-VmsDeviceGroupPath -NoTypePrefix)
+        Subgroups = @(Get-VmsDeviceGroup -Type Camera -ParentGroup $group).Count
+        Cameras = @($group | Get-VmsDeviceGroupMember).Count
+    }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Camera groups with the number of subgroups and cameras in each please.
+### EXPLAIN Lists every camera group and subgroup as a path, with its number of direct subgroups and the number of cameras directly in it. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    $group = $_
+    [pscustomobject]@{
+        Group = ($group | Resolve-VmsDeviceGroupPath -NoTypePrefix)
+        Subgroups = @(Get-VmsDeviceGroup -Type Camera -ParentGroup $group).Count
+        Cameras = @($group | Get-VmsDeviceGroupMember).Count
+    }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | How many cameras are in each top-level camera group, subgroups included?
+### EXPLAIN Counts the different cameras in every top-level camera group and all of its subgroups; a camera that is in several of them counts once. Read-only.
+Get-VmsDeviceGroup -Type Camera | ForEach-Object {
+    $group = $_
+    $cams = @($group | Get-VmsDeviceGroupMember) + @(Get-VmsDeviceGroup -Type Camera -ParentGroup $group -Recurse | Get-VmsDeviceGroupMember)
+    [pscustomobject]@{ Group = $group.Name; Cameras = @($cams | Where-Object { $_ } | Sort-Object Id -Unique).Count }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Which camera groups are empty?
+### EXPLAIN Lists the camera groups that have no cameras directly in them; a group on the list can still have subgroups with cameras. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object { @($_ | Get-VmsDeviceGroupMember).Count -eq 0 } | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix) }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Which camera group is the largest?
+### EXPLAIN Counts the cameras directly in every camera group, including subgroups, and shows the largest group. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix); Cameras = @($_ | Get-VmsDeviceGroupMember).Count }
+} | Sort-Object Cameras -Descending | Select-Object -First 1 | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | How many camera groups are there?
+### EXPLAIN Counts the camera groups, with top-level groups and subgroups shown separately. Read-only.
+$all = @(Get-VmsDeviceGroup -Type Camera -Recurse)
+$top = @(Get-VmsDeviceGroup -Type Camera)
+[pscustomobject]@{ TopLevel = $top.Count; Subgroups = $all.Count - $top.Count; Total = $all.Count } | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Which groups are directly under the Melbourne camera group?
+### EXPLAIN Lists the subgroups directly under the Melbourne camera group with the number of cameras in each. Read-only.
+$parent = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Melbourne'
+if (@($parent).Count -ne 1) { throw "Expected one camera group named 'Melbourne', found $(@($parent).Count)." }
+Get-VmsDeviceGroup -Type Camera -ParentGroup $parent | ForEach-Object {
+    [pscustomobject]@{ Group = $_.Name; Cameras = @($_ | Get-VmsDeviceGroupMember).Count }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | How many microphones are in each microphone group?
+### EXPLAIN Lists every microphone group, including subgroups, as a path with the number of microphones directly in it. Read-only.
+Get-VmsDeviceGroup -Type Microphone -Recurse | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix); Microphones = @($_ | Get-VmsDeviceGroupMember).Count }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroup | no | Save the camera groups and their camera counts as a CSV.
+### EXPLAIN Counts the cameras directly in every camera group, including subgroups, saves the list as camera_groups.csv and shows it. Read-only.
+$rows = Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix); Cameras = @($_ | Get-VmsDeviceGroupMember).Count }
+} | Sort-Object Group
+$rows | Export-Csv -Path (Join-Path $env:XPA_OUT_DIR 'camera_groups.csv') -NoTypeInformation -Encoding UTF8
+$rows | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroupMember | no | List the cameras in each camera group.
+### EXPLAIN Lists every camera group, including subgroups, as a path with the cameras directly in it and whether each is enabled. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    $path = $_ | Resolve-VmsDeviceGroupPath -NoTypePrefix
+    $_ | Get-VmsDeviceGroupMember | ForEach-Object { [pscustomobject]@{ Group = $path; Camera = $_.Name; Enabled = $_.Enabled } }
+} | Sort-Object Group, Camera | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroupMember | no | Which cameras belong to the Level 2 group?
+### EXPLAIN Lists the cameras directly in the camera group 'Level 2' and whether each is enabled. Read-only.
+$group = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Level 2'
+if (-not $group) { throw "No camera group named 'Level 2'." }
+$group | Get-VmsDeviceGroupMember | Select-Object Name, Enabled | Sort-Object Name | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroupMember | no | How many cameras are in the Warehouse group?
+### EXPLAIN Counts the cameras directly in the camera group 'Warehouse'. Read-only.
+$group = Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object Name -eq 'Warehouse'
+if (-not $group) { throw "No camera group named 'Warehouse'." }
+"Cameras in Warehouse: $(@($group | Get-VmsDeviceGroupMember).Count)"
+### Get-VmsDeviceGroupMember | no | Which cameras are in more than one camera group?
+### EXPLAIN Collects the groups of every camera and lists the cameras that are in more than one, with those groups. Read-only.
+$rows = Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    $path = $_ | Resolve-VmsDeviceGroupPath -NoTypePrefix
+    $_ | Get-VmsDeviceGroupMember | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Camera = $_.Name; Group = $path } }
+}
+$rows | Group-Object Id | Where-Object Count -gt 1 | ForEach-Object {
+    [pscustomobject]@{ Camera = $_.Group[0].Camera; Groups = ($_.Group.Group -join ', ') }
+} | Sort-Object Camera | Format-Table -AutoSize -Wrap | Out-String -Width 200
+### Get-VmsDeviceGroupMember | no | Which camera groups is the Lobby camera in?
+### EXPLAIN Looks through every camera group, including subgroups, and lists the ones that have the Lobby camera in them. Read-only.
+$cam = Get-VmsCamera -Name 'Lobby'
+if (@($cam).Count -ne 1) { throw "Expected one camera named 'Lobby', found $(@($cam).Count)." }
+Get-VmsDeviceGroup -Type Camera -Recurse | Where-Object { @($_ | Get-VmsDeviceGroupMember).Id -contains $cam.Id } | ForEach-Object {
+    [pscustomobject]@{ Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix) }
+} | Format-Table -AutoSize | Out-String -Width 200
+### Get-VmsDeviceGroupMember | no | How many disabled cameras does each camera group have?
+### EXPLAIN Lists every camera group, including subgroups, with how many of the cameras directly in it are enabled and disabled. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    $cams = @($_ | Get-VmsDeviceGroupMember -EnableFilter All)
+    [pscustomobject]@{
+        Group = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix)
+        Enabled = @($cams | Where-Object Enabled).Count
+        Disabled = @($cams | Where-Object { -not $_.Enabled }).Count
+    }
+} | Sort-Object Group | Format-Table -AutoSize | Out-String -Width 200
+### Resolve-VmsDeviceGroupPath | no | Show the full path of every camera group.
+### EXPLAIN Lists the full path of every camera group, including subgroups. Read-only.
+Get-VmsDeviceGroup -Type Camera -Recurse | ForEach-Object {
+    [pscustomobject]@{ Path = ($_ | Resolve-VmsDeviceGroupPath -NoTypePrefix) }
+} | Sort-Object Path | Format-Table -AutoSize | Out-String -Width 200

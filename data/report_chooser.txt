@@ -17,7 +17,7 @@ Reports (they only read):
 - naming: camera names that break a naming pattern, and duplicate names
 - motion: motion detection settings of the cameras
 - inventory: hardware with address, MAC, serial number, firmware and driver
-- device_counts: how many cameras and other devices each recording server has
+- device_counts: how many cameras and other devices each recording server has (not per camera group)
 - disabled: cameras, hardware and other devices that are switched off
 - licences: product, care level, licence expiry and unlicensed devices
 - access: roles and their members, and who is an administrator

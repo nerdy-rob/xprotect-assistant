@@ -115,7 +115,7 @@ Get-VmsLog -LogType Audit -StartTime (Get-Date).AddHours(-2) -EndTime (Get-Date)
 ### EXPLAIN Shows each external login provider with its authority, client ID and whether it is enabled. Never shows the client secret. Read-only.
 $lp = Get-VmsLoginProvider
 if (-not $lp) { 'No external login provider is configured.'; return }
-$lp | Select-Object Name, Enabled, Authority, ClientId, UserNameClaim | Format-List | Out-String -Width 200
+$lp | Select-Object Name, Enabled, Authority, ClientId, UserNameClaimType | Format-List | Out-String -Width 200
 ### Get-VmsLoginProviderClaim | no | Which claims are registered on the login provider and which roles use each one?
 ### EXPLAIN Lists every registered claim on the login provider and the roles that map users with it. Read-only.
 $lp = Get-VmsLoginProvider | Select-Object -First 1

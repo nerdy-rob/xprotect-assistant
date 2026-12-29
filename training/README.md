@@ -9,7 +9,9 @@ live lookups, and the approval step and safety checks stay.
 | File | Purpose |
 |---|---|
 | `examples/*.ps1x` | One written example for each of the 291 MilestonePSTools commands: a question, the explanation and the script a good answer gives, and whether it changes anything. They go beyond the official examples (pipelines across commands, checks before changes, reading values back, CSV, charts and images). |
+| `examples/extra-*.ps1x` | More examples for commands that need them (camera groups). Only trained on, so the held-out questions stay the same. |
 | `examples.py` | Checks every example against the real syntax in `data/` (commands and parameters exist). Run it after editing. |
+| `properties.py`, `properties.json` | Finds made-up properties (`$_.DeviceGroup`): PowerShell gives an empty value for those, so the script runs and shows a wrong answer. Used on the examples and on a model's replies. `test_properties.py` tests it. |
 | `parse_examples.ps1` | Checks that every example script is valid PowerShell. |
 | `build_dataset.py` | Builds the question list: the written examples plus the official examples that suit a non-interactive script. Every 10th written example is kept out of training to measure the result. |
 | `reports.py` | Questions that teach the model to choose a built-in report or action before it writes a script (`data/report_chooser.txt` is what it is told). Checked by the build. The fixed test set, `tests/eval/reports.csv`, is never trained on. |
@@ -32,9 +34,9 @@ labelled as a change is also caught by the app's safety check).
 <script, without the Import-Module/Connect-Vms line; leave empty when the right answer is a question back>
 ```
 
-Examples are checked against the command syntax but have not been run against a VMS. Property names in them (for
-example `RecordingEnabled`) are best guesses where the docs don't list them; running the read-only ones in the lab
-is the next check.
+Examples are checked against the command syntax, and against Milestone's own library for the properties of the most
+common objects (cameras, groups, hardware, roles and so on), but have not been run against a VMS. Property names of
+other objects are best guesses where the docs don't list them.
 
 ## Running a training round
 

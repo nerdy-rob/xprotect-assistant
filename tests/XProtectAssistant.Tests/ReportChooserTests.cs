@@ -75,4 +75,11 @@ public class ReportChooserTests(ITestOutputHelper output)
         foreach (var w in wrong) output.WriteLine(w);
         Assert.True(wrong.Count <= 6, string.Join("\n", wrong));
     }
+
+    [Theory]
+    [InlineData("list my camera groups and how many cameras are in each")]
+    [InlineData("How many cameras are in each camera group?")]
+    [InlineData("Show my camera groups with their subgroups and camera counts.")]
+    [InlineData("How many cameras are in the Car Parks group?")]
+    public void CameraGroupQuestionsAreNotAReport(string question) => Assert.Null(ReportCatalog.MatchReport(question));
 }

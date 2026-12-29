@@ -5,8 +5,8 @@ prompt and checks the reply. Run it before and after fine-tuning to see whether 
     python training/score.py --model merged --data eval.jsonl
     python training/score.py --rescore tuned_replies.jsonl --data eval.jsonl   (check saved replies again)
 
-Checks per question: the reply is valid JSON; the script uses only real commands and parameters; it uses the
-command the question is about; requires_approval matches the expected answer;
+Checks per question: the reply is valid JSON; the script uses only real commands and parameters; it reads no made-up
+properties (properties.py); it uses the command the question is about; requires_approval matches the expected answer;
 the explanation doesn't call a change read-only. A clean run in the lab is not tested.
 """
 import argparse, json, re, sys
@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import examples as ex
+from properties import problems as made_up
 
 def script_problems(code):
     body = re.sub(r"^Import-Module MilestonePSTools;[^\n]*\n?", "", code)
@@ -21,7 +22,7 @@ def script_problems(code):
     # Only the command and parameter checks apply to a model's script (not the example-writing rules).
     return [p for p in ex.check(fake) if p.startswith("unknown command") or " has no parameter " in p]
 
-CHECKS = ("json", "real_commands", "uses_command", "approval", "wording")
+CHECKS = ("json", "real_commands", "real_properties", "uses_command", "approval", "wording")
 
 def check_reply(r, text):
     """Checks one reply (raw model text, or an already parsed reply) against the expected answer in row r."""
@@ -34,6 +35,7 @@ def check_reply(r, text):
     code = str(reply.get("powershell_code") or "")
     want = r["answer"]
     checks["real_commands"] = not script_problems(code)
+    checks["real_properties"] = not made_up(code)
     command = r["id"].split("-", 1)[1] if r["id"].startswith("cmd-") else ""
     checks["uses_command"] = (not want["powershell_code"]) or command.lower() in code.lower() or command in reply.get("explanation", "")
     checks["approval"] = bool(reply.get("requires_approval")) == bool(want["requires_approval"])
@@ -76,7 +78,8 @@ def main():
         for k, v in checks.items():
             totals[k] += v
         print(f"{'PASS' if all(checks.values()) else 'FAIL'} {r['id']}: {', '.join(k for k, v in checks.items() if not v) or 'ok'}")
-        results.append({"id": r["id"], "question": r["question"], "reply": reply or text, "checks": checks})
+        results.append({"id": r["id"], "question": r["question"], "reply": reply or text, "checks": checks,
+                        "made_up": made_up(str((reply or {}).get("powershell_code") or ""))})
     out = args.out or args.rescore
     if out:
         with open(out, "w", encoding="utf-8") as f:

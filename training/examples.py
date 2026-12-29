@@ -5,10 +5,16 @@ File format, one example per block:
     ### EXPLAIN <explanation for the user>
     <script lines, without the Import-Module/Connect-Vms preamble; may be empty when the answer is a question>
 
+Files named extra-*.ps1x hold more examples for commands that need them; those are only trained on, so the held-out
+questions stay the same from round to round.
+
 Run: python training/examples.py   (exits non-zero on problems)
 """
 import json, re, sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from properties import problems as made_up
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = json.loads((ROOT / "data" / "commands_docs.json").read_text(encoding="utf-8"))
@@ -48,7 +54,7 @@ def load():
             elif line.startswith("### "):
                 parts = [p.strip() for p in line[4:].split("|", 2)]
                 cur = {"command": parts[0], "changes": parts[1], "question": parts[2], "explanation": "",
-                       "script": [], "where": f"{f.name}:{n}"}
+                       "script": [], "where": f"{f.name}:{n}", "extra": f.name.startswith("extra-")}
                 examples.append(cur)
             elif cur is not None:
                 cur["script"].append(line)
@@ -112,7 +118,7 @@ def check(e):
     if e["script"] and e["command"].lower() not in code.lower() and e["command"] not in e["explanation"] \
             and not DOCS.get(e["command"], {}).get("synopsis", "").startswith("Deprecated"):
         problems.append(f"script does not use {e['command']}")
-    return problems
+    return problems + made_up(e["script"])
 
 if __name__ == "__main__":
     ex = load()

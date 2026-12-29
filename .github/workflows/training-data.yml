@@ -42,6 +42,8 @@ jobs:
         run: |
           python training/examples.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          python training/test_properties.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           ./training/parse_examples.ps1
       - name: Build the question list
         run: python training/build_dataset.py

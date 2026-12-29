@@ -22,7 +22,7 @@ Get-VmsCamera -EnableFilter Enabled | ForEach-Object {
 $p = Get-VmsClientProfile -Name 'Night Shift'
 if (-not $p) { throw "No profile named 'Night Shift'." }
 $p | Set-VmsClientProfile -Priority 1 -Confirm:$false
-Get-VmsClientProfile | Sort-Object Priority | Select-Object Priority, Name | Format-Table -AutoSize | Out-String -Width 200
+Get-VmsClientProfile | Select-Object Name, IsDefaultProfile | Format-Table -AutoSize | Out-String -Width 200
 ### Set-VmsClientProfileAttributes | yes | Turn off auto-login in the 'Kiosk' Smart Client profile and lock the setting.
 ### EXPLAIN Sets ApplicationAutoLogin to Unavailable and locks it in the 'Kiosk' profile, so users can't change it, then shows the saved value. Nothing changes until you approve it.
 $p = Get-VmsClientProfile -Name 'Kiosk'

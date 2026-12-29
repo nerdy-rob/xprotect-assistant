@@ -92,7 +92,7 @@ Get-VmsRole -Name 'Operators' | Get-VmsRoleClaim | Select-Object ClaimName, Clai
 $role = Get-VmsRole -Name 'Operators'
 if (-not $role) { throw "No role named 'Operators'." }
 $role | Add-VmsRoleMember -AccountName 'LAB\SecurityDesk'
-Get-VmsRole -Name 'Operators' | Get-VmsRoleMember | Select-Object AccountName, Domain, MemberType | Format-Table -AutoSize | Out-String -Width 200
+Get-VmsRole -Name 'Operators' | Get-VmsRoleMember | Select-Object AccountName, Domain, IdentityType | Format-Table -AutoSize | Out-String -Width 200
 ### Add-VmsStorage | no | Add a new storage to REC1.
 ### EXPLAIN I need a few details before adding a storage to REC1: 1. Name? Suggest 'Local 30 days'. 2. Folder path? Suggest D:\MediaDatabase. 3. Retention time? Suggest 30 days. 4. Maximum size? Suggest 1000 GB. 5. Make it the default storage for new cameras? Suggest no.
 ### Assert-VmsLicensedFeature | no | Before I build Smart Wall views, check that Smart Wall is licensed and tell me clearly if not.
@@ -200,7 +200,7 @@ Get-EvidenceLock -SearchText 'Case 1001' | Select-Object Header, FootageFrom, Fo
 ### EXPLAIN Creates a new Smart Client profile named 'Night Shift' as a copy of the default profile. Nothing changes until you approve it.
 $default = Get-VmsClientProfile -DefaultProfile
 $default | Copy-VmsClientProfile -NewName 'Night Shift' | Out-Null
-Get-VmsClientProfile -Name 'Night Shift' | Select-Object Name, Description, Priority | Format-Table -AutoSize | Out-String -Width 200
+Get-VmsClientProfile -Name 'Night Shift' | Select-Object Name, Description, IsDefaultProfile | Format-Table -AutoSize | Out-String -Width 200
 ### Copy-VmsRole | yes | Create a role called 'Operators - Read Only' as a copy of Operators, then list both.
 ### EXPLAIN Creates a new role 'Operators - Read Only' with the same settings and permissions as Operators. Nothing changes until you approve it.
 $role = Get-VmsRole -Name 'Operators'

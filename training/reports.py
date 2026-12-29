@@ -200,7 +200,9 @@ Now only the ones on REC2.|Sort that by name.|Do the same for Reception.|Run it 
 Write a script that lists all inputs.|Give me the PowerShell for changing a camera name.|Show me the properties of a camera object.|Use Get-VmsCamera to list the names only.
 List all cameras with their name and whether they are enabled.|Show the names of the first ten cameras.|Rename the recording server to REC-SYD.|Email this to my boss.
 Set the live stream of all cameras to stream 2.|Turn the infrared off on all cameras.|Which cameras have a fisheye lens?|Set the time zone of the cameras.
-Clear the alarm list.|Remove all disabled cameras.|Enable all disabled microphones.|Rename the role Guards to Security.|Copy the role Operators.|Mute all the speakers.""".strip()
+Clear the alarm list.|Remove all disabled cameras.|Enable all disabled microphones.|Rename the role Guards to Security.|Copy the role Operators.|Mute all the speakers.
+Number of cameras in every group?|Give me the camera count of each group.|How many cams per camera group?|Total cameras per group and subgroup.
+Camera count by group, not by server.|How many cameras are in the Car Parks group?|Show the group tree.|Which group has the fewest cameras?""".strip()
 
 # Written examples (training/examples/) that a report answers.
 EXAMPLES = {
@@ -235,7 +237,7 @@ def written():
     """(question, report, split) for the written script examples; every 10th is held out, as in build_dataset.py."""
     for n, e in enumerate(ex.load()):
         if e["command"] not in UNCLEAR:
-            yield e["question"], EXAMPLES.get(e["command"], "none"), "eval" if n % 10 == 9 else "train"
+            yield e["question"], EXAMPLES.get(e["command"], "none"), "eval" if n % 10 == 9 and not e["extra"] else "train"
 
 def rows():
     """Rows for train_lora.py and score_reports.py, prompt included."""

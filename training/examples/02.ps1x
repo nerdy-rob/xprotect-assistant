@@ -205,7 +205,7 @@ try {
 } finally { $src.Close() }
 ### Get-VmsAlarmDefinition | no | Which alarm definitions have no related cameras?
 ### EXPLAIN Lists the alarm definitions that have no related cameras set, so operators would get no video with those alarms. Read-only.
-Get-VmsAlarmDefinition | Where-Object { [string]::IsNullOrWhiteSpace($_.RelatedCameras) } | Select-Object Name, Priority, EventType |
+Get-VmsAlarmDefinition | Where-Object { [string]::IsNullOrWhiteSpace($_.RelatedCameraList) } | Select-Object Name, Priority, EventType |
     Format-Table -AutoSize | Out-String -Width 200
 ### Get-VmsArchiveStorage | no | Show every archive on every recording server with its retention in days and max size in GB.
 ### EXPLAIN Lists every storage and its archives on all recording servers, with retention in days and maximum size in GB. Read-only.
@@ -255,7 +255,7 @@ Get-VmsCamera -EnableFilter Enabled | ForEach-Object {
 } | Format-Table -AutoSize | Out-String -Width 200
 ### Get-VmsClientProfile | no | List Smart Client profiles in priority order and show which is the default.
 ### EXPLAIN Lists every Smart Client profile in priority order with its description, and marks the default. Read-only.
-Get-VmsClientProfile | Sort-Object Priority | Select-Object Priority, Name, IsDefaultProfile, Description | Format-Table -AutoSize | Out-String -Width 200
+Get-VmsClientProfile | Select-Object Name, IsDefaultProfile, Description | Format-Table -AutoSize | Out-String -Width 200
 ### Get-VmsClientProfileAttributes | no | Which Smart Client profiles allow auto-login?
 ### EXPLAIN Reads the General settings of each Smart Client profile and shows whether auto-login is allowed. Read-only.
 Get-VmsClientProfile | ForEach-Object {
