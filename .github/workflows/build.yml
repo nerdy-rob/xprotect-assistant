@@ -167,7 +167,12 @@ jobs:
           # A download, from a small web server on this machine.
           $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', 'model-zip' -PassThru
           try {
-            Start-Sleep -Seconds 3
+            # Python can take a while to start on a busy build machine.
+            $up = $false
+            foreach ($i in 1..60) {
+              try { $c = [Net.Sockets.TcpClient]::new('127.0.0.1', 8765); $c.Dispose(); $up = $true; break } catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $up) { throw 'The small web server for the model did not start' }
             $env:LOCAL_MODEL_URL = "http://127.0.0.1:8765/$(Split-Path $zip -Leaf)"
             .\publish\XProtectAssistant.exe --install-model | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "Downloading the model failed (exit $LASTEXITCODE)" }
