@@ -4,6 +4,8 @@
 
 - **Camera clocks**: cameras that send a full picture only every 10 seconds or so were listed as having a wrong clock.
   The report now waits for the next picture before it decides, and says "Not checked" when none comes.
+- **Switched off** listed every device, on or off. It now lists only those that are off.
+- **Licences** showed a date in the year 1 when XProtect gives no expiry date. It now says that no date is given.
 - Reports with live pictures no longer show the harmless "ReadThread: Failed to retrieve IMAGE data" line as an error.
 - **Questions that opened the wrong report** no longer do: for example "Switch recording off on all cameras", "Upgrade the
   firmware on Dock 2" and "What does Care Plus mean?" now go to the AI, and "Export the camera list to Excel" and "Are the

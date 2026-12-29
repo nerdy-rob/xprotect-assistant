@@ -1,3 +1,8 @@
+# XProtect gives year 1 for a date it does not have, and year 9999 for never.
+function Format-Expiry($d) {
+    if ("$d" -and $d -isnot [datetime]) { try { $d = [datetime]::Parse("$d", [Globalization.CultureInfo]::InvariantCulture) } catch { return "$d" } }
+    if ($d -isnot [datetime] -or $d.Year -lt 2000) { 'Not given' } elseif ($d.Year -ge 9000) { 'Never' } else { $d.ToString('yyyy-MM-dd') }
+}
 $info = $null; try { $info = Get-VmsLicenseInfo } catch { }
 $sys = $null; try { $sys = Get-VmsSystemLicense } catch { }
 if ($info) {
@@ -7,7 +12,8 @@ if ($info) {
 if ($sys) {
     $exp = Pick $sys @('Expire')
     if ($exp -is [datetime]) {
-        if ($exp.Year -ge 9000) { 'Licence expiry: none (perpetual)' }
+        if ($exp.Year -lt 2000) { 'Licence expiry: not given by XProtect' }
+        elseif ($exp.Year -ge 9000) { 'Licence expiry: none (perpetual)' }
         else { "Licence expiry: $($exp.ToString('yyyy-MM-dd')) ($([int]($exp - (Get-Date)).TotalDays) days from now)" }
     }
     try {
@@ -17,8 +23,8 @@ if ($sys) {
             'Expiry dates'
             Show-Table ($dates.GetEnumerator() | ForEach-Object {
                 $d = $_.Value
-                [pscustomobject][ordered]@{ Item = "$($_.Key)"; Expires = $(if ($d -is [datetime]) { $d.ToString('yyyy-MM-dd') } else { "$d" })
-                    'Days left' = $(if ($d -is [datetime] -and $d.Year -lt 9000) { [int]($d - (Get-Date)).TotalDays } else { '' }) }
+                [pscustomobject][ordered]@{ Item = "$($_.Key)"; Expires = Format-Expiry $d
+                    'Days left' = $(if ($d -is [datetime] -and $d.Year -ge 2000 -and $d.Year -lt 9000) { [int]($d - (Get-Date)).TotalDays } else { '' }) }
             })
         }
     } catch { }
@@ -47,7 +53,7 @@ if ($det) {
             'In grace'                  = Pick $d @('InGrace')
             'Grace expired'             = Pick $d @('GraceExpired')
             'Not licensed'              = Pick $d @('NotLicensed')
-            'First grace expiry'        = Pick $d @('FirstGraceExpirationDate')
+            'First grace expiry'        = $(if ("$(Pick $d @('FirstGraceExpirationDate'))") { Format-Expiry (Pick $d @('FirstGraceExpirationDate')) } else { '' })
         }
     }
     ''

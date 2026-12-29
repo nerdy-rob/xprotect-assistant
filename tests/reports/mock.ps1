@@ -38,7 +38,8 @@ function Get-VmsHardware {
     param([Parameter(ValueFromPipeline)]$RecordingServer, [string]$EnableFilter)
     process { Select-On @($global:Hw | Where-Object { -not $RecordingServer -or $_.Rec -eq $RecordingServer.Id }) $EnableFilter }
 }
-function Get-VmsCamera { param([guid]$Id, [string]$EnableFilter) if ($Id) { $global:Cam | Where-Object { $_.Id -eq $Id } } else { Select-On $global:Cam $EnableFilter | ForEach-Object { $_.PSObject.Copy() } } }
+# Like the real module, these ignore the filter when they are called with &.
+function Get-VmsCamera { param([guid]$Id, [string]$EnableFilter) if ($MyInvocation.InvocationName -eq '&') { $EnableFilter = 'All' } if ($Id) { $global:Cam | Where-Object { $_.Id -eq $Id } } else { Select-On $global:Cam $EnableFilter | ForEach-Object { $_.PSObject.Copy() } } }
 function Get-VmsMicrophone { param([string]$EnableFilter) Select-On @([pscustomobject]@{ Id = New-Id 41; Name = 'Mic 1'; Enabled = $false; ParentItemPath = "Hardware[$(New-Id 11)]" }) $EnableFilter }
 function Get-VmsSpeaker { param([string]$EnableFilter) }
 function Get-VmsMetadata { param([string]$EnableFilter) }
@@ -139,3 +140,8 @@ function Get-CimInstance {
     [pscustomobject]@{ DeviceID = 'C:'; Size = 100; FreeSpace = 60 }
     [pscustomobject]@{ DeviceID = 'D:'; Size = 100; FreeSpace = 12 }
 }
+
+function Get-VmsLicenseInfo { [pscustomobject]@{ DisplayName = 'XProtect Test'; Slc = 'T01'; CareLevel = 'Basic' } }
+function Get-VmsSystemLicense { [pscustomobject]@{ Expire = [datetime]'0001-01-01'; ExpirationDateTimes = [ordered]@{ Base = [datetime]'9999-12-31'; Care = [datetime]'0001-01-01' } } }
+function Get-VmsLicenseOverview { [pscustomobject]@{ LicenseType = 'Device licence'; Activated = '0 out of 8' } }
+function Get-VmsLicenseDetails { [pscustomobject]@{ LicenseType = 'Device licence'; Activated = '0'; ChangesWithoutActivation = '0 out of 10'; InGrace = 4; GraceExpired = 0; NotLicensed = 0; FirstGraceExpirationDate = '2027-01-27T09:47:56.3703312Z' } }

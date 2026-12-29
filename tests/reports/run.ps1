@@ -34,6 +34,10 @@ try {
     Check 'disabled: hardware, camera and microphone' ((@(Csv 'disabled-devices' | ForEach-Object { $_.Name }) -join ',') -eq 'Old one,Yard,Mic 1')
     Check 'disabled: says what could not be read' ($o -match 'Input devices could not be read')
 
+    $o = Run 'licences'
+    Check 'licences: no expiry date' ($o -match 'Licence expiry: not given' -and $o -notmatch '0001')
+    Check 'licences: never, and a plain date' ($o -match 'Never' -and (Csv 'licence-details')[0].'First grace expiry' -eq '2027-01-27')
+
     $o = Run 'device_counts'
     $a = Row 'device-counts' 'Recording server' 'Rec A'; $all = Row 'device-counts' 'Recording server' 'All'
     Check 'counts: Rec A' ($a.Hardware -eq '2' -and $a.Cameras -eq '3' -and $a.'Recording off' -eq '1' -and $a.Microphones -eq '1' -and $a.Outputs -eq '1')

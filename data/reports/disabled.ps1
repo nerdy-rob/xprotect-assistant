@@ -5,7 +5,8 @@ $rows = @($map.Values | Where-Object { "$($_.Hardware.Enabled)" -eq 'False' } | 
 })
 $failed = @()
 foreach ($kind in 'Camera', 'Microphone', 'Speaker', 'Metadata', 'Input', 'Output') {
-    try { $list = @(& "Get-Vms$kind" -EnableFilter Disabled -ErrorAction Stop | Where-Object { $_ }) }
+    # MilestonePSTools ignores the filter when the command is called by name with &, so look at each device too.
+    try { $list = @(& "Get-Vms$kind" -EnableFilter All -ErrorAction Stop | Where-Object { $_ -and "$($_.Enabled)" -eq 'False' }) }
     catch { $failed += "$kind devices could not be read: $($_.Exception.Message)"; continue }
     foreach ($d in $list) {
         $hw = Get-HardwareOf $d $map
