@@ -10,7 +10,11 @@ namespace XProtectAssistant.Tests;
 public sealed class SessionTests : IDisposable
 {
     private const string Module = """
-        function Note([string]$s) { [IO.File]::AppendAllText($env:XPA_TEST_LOG, "$s`n") }
+        function Note([string]$s) {
+            # Scripts that run at the same time write here too, and only one can have the file open.
+            for ($i = 0; $i -lt 100; $i++) { try { [IO.File]::AppendAllText($env:XPA_TEST_LOG, "$s`n"); return } catch { Start-Sleep -Milliseconds 20 } }
+            throw 'The test log stayed in use.'
+        }
         function Connect-Vms { param([string]$Name, [switch]$AcceptEula, [switch]$IncludeChildSites) Note "connect $Name"; 'server' }
         function Test-VmsConnection { return ($env:XPA_FAKE_LOST -ne '1') }
         function Clear-VmsCache { Note 'clear' }
@@ -178,6 +182,14 @@ public sealed class SessionTests : IDisposable
         ps.ResetSessions();   // while a script runs: it finishes, and its PowerShell is not used again
         Assert.Equal("ok", (await running).Stdout);
         Assert.Empty(ps.IdleSessionIds);
+    }
+
+    [Fact]
+    public void ANoteAboutASkippedPictureIsNotAnError()
+    {
+        const string note = "** ReadThread: Failed to retrieve IMAGE data. Response ignored. ";
+        Assert.False(new PsResult { Stderr = $"{note}\r\n{note}" }.Failed);
+        Assert.Equal("before\nit broke\n", new PsResult { Stderr = $"before\n{note}\nit broke\n" }.Stderr);
     }
 
     [Fact]

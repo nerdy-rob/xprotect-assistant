@@ -9,7 +9,10 @@ namespace XProtectAssistant;
 public sealed class PsResult
 {
     public string Stdout { get; set; } = "";
-    public string Stderr { get; set; } = "";
+    /// <summary>The errors, without the notes MilestonePSTools writes there when it skips a live picture and carries on.</summary>
+    public string Stderr { get => _stderr; set => _stderr = PictureNoteRe.Replace(value, ""); }
+    private string _stderr = "";
+    private static readonly Regex PictureNoteRe = new(@"^[ \t]*\*\* ReadThread: Failed to retrieve IMAGE data\. Response ignored\.[ \t\r]*(?:\n|\z)", RegexOptions.Multiline);
     public int ExitCode { get; set; }
     public bool TimedOut { get; set; }
     public double Duration { get; set; }
