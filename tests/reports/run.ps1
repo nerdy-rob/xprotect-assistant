@@ -105,8 +105,8 @@ try {
 
     # ---- the configuration backup: hardware without passwords, which are never read or written on the way
     Reset
-    $cam = $global:Cam[0]
-    $cam | Add-Member Channel 0; $cam | Add-Member RecordingStorage 'Storage[Rec A]'; $cam | Add-Member GisPoint 'POINT (12.5 55.6)'
+    $first = $global:Cam[0]
+    $first | Add-Member Channel 0; $first | Add-Member RecordingStorage 'Storage[Rec A]'; $first | Add-Member GisPoint 'POINT (12.5 55.6)'
     $script:done = @()
     $o = Run 'backup'
     $kept = if ($o -match '(?m)^Backup saved to: (.+\.zip) \(') { $Matches[1] }
