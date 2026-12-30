@@ -150,7 +150,7 @@ run one.
 
 ## Reports and quick actions
 
-36 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
+40 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
 on a machine that cannot run a model. The most used ones are buttons above the message box; the rest are
 under **All reports and actions…**, grouped by job. Most read-only reports also run when a message asks
 for them in plain words ("which cameras are offline", "show the audit log", "licence status").
@@ -158,13 +158,15 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 | Group | Report | What it shows |
 |---|---|---|
 | Health | Camera health check | Cameras not started or with errors, as each recording server reports them (the Management Client's view), whether a rule may be the reason, with a note when the Event Server disagrees (optionally one recording server) |
-| Health | Recording servers and failover | Whether each recorder answers, cameras responding and recording, the installed device pack, failover servers and their assignment |
+| Health | Recording servers and failover | Whether each recorder answers, cameras responding and recording, the installed device pack, failover servers and their assignment, and whether failover would really take over |
+| Health | Server health | Stopped Windows services and IIS application pools, video lost on its way to disk, and storages that are not available or nearly full. Services and lost video on other computers need WinRM there; storages do not |
 | Health | Camera clocks | Cameras whose live picture carries a time more than 5 seconds off this computer's clock. If a picture is only old, it waits for the next one before judging. The recording server corrects large errors in a camera's own clock, so those may not show |
 | Health | Open alarms | Alarms that are not closed, by priority and state, optionally only one state or a search |
 | Health | Recent log entries | System, audit or rule log for a chosen period, errors first, counts by category, user and source. On XProtect 2026 R1 and later, run the app on the management server or turn on WinRM there. Logs sent to another log system are not included |
 | Storage and recording | Recorder disk usage | Storage used against each storage's maximum, then the recorder disks |
 | Storage and recording | Retention check | Each camera's oldest and newest recording against its retention target, cameras that recorded nothing in the last 24 hours, and space used per camera. New cameras are judged by how long they have been there. Footage kept only by an evidence lock is left out (MilestonePSTools 25.2.61 or later) |
 | Storage and recording | Recording status | Cameras whose recording is switched off, and cameras online but not recording now |
+| Storage and recording | Will each camera record? | Puts each camera's settings next to the rules: recording or motion detection off, no rule that covers it, or a rule that asks for more pre-recording than the camera keeps |
 | Storage and recording | Evidence locks and bookmarks | Every evidence lock and its expiry; bookmarks for a chosen period |
 | Cameras and devices | Camera report | `Get-VmsCameraReport` summary; full report as a CSV (the password column is left out) |
 | Cameras and devices | Cameras by resolution and FPS | What each camera is actually sending: resolution, frame rate, codec |
@@ -178,9 +180,11 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 | Cameras and devices | Licences | Product, care level, expiry, licences activated against owned, devices in grace |
 | Security and access | Who has access (roles) | Every role and its members, Administrators first |
 | Security and access | What each role can do | What each role really allows on each camera, worked out by XProtect from overall security and single-camera permissions. Needs XProtect 2025 R3 or later |
+| Security and access | Roles that can see passwords | Roles whose overall permissions show the stored passwords of cameras and the mail server. Reads no passwords |
 | Security and access | Who is logged in now | Users and services connected at this moment, and from which address |
 | Security and access | Basic users | Milestone basic users, status and roles |
 | Security and access | Security check | Hardware reached over plain HTTP, with a password not changed for over a year, or with unknown firmware. Reads no passwords |
+| Security and access | Certificates about to expire | When the certificates of the XProtect servers expire, read over the network the way a client sees them. XProtect does not warn about this itself |
 | Security and access | Hardware password check | Devices sharing a password or using a blank, short or common default one. Passwords are compared inside PowerShell on this computer and never shown |
 | Configuration | Rules | Every rule, enabled or not, what starts it and what it does |
 | Configuration | Configuration backup | Rules, roles, view groups, hardware (no passwords), storage, camera report and basic users in one zip, also kept in Documents\XProtect Assistant\Backups |

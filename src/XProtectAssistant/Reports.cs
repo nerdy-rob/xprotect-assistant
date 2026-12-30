@@ -76,6 +76,12 @@ public sealed class ReportCatalog
     /// <summary>The read-only report some words are about, without the check for requests to change something.</summary>
     internal static string? ReportFor(string t)
     {
+        if (M(t, @"\bcertificates?\b") && M(t, @"\b(expir\w*|valid|check|status|run\s+out|renew\w*|old|when)\b")) return "certificates";
+        if (M(t, @"\b(?:who|which\s+(?:roles?|users?)|what\s+roles?|roles?\s+that|anyone)\b.*\b(?:see|view|read|show)\b.*\bpasswords?\b")) return "password_roles";
+        if (M(t, @"\bserver\s+health\b|\bhealth\s+of\s+(?:the\s+|my\s+|our\s+)?servers?\b|\b(?:stopped|running)\s+services?\b|" +
+                 @"\bservices?\b.*\b(?:running|stopped|down)\b|\b(?:los(?:e|es|ing|t)|dropp(?:ed|ing))\s+(?:any\s+)?(?:video|frames|media)\b")) return "server_health";
+        if (M(t, @"\bwill\b.*\bcameras?\b.*\brecord\b|\bcameras?\b.*\b(?:won'?t|will\s+(?:not|never)|really|actually)\s+record\b|" +
+                 @"\bcameras?\b.*\b(?:no|without\s+an?)\s+(?:recording\s+)?rules?\b")) return "will_record";
         if (M(t, @"\bcameras?\s+report\b|\breport\s+(?:on|of|for)\s+(?:all\s+)?(?:the\s+|my\s+)?cameras\b")) return "camera_report";
         if (M(t, @"\b(?:not|aren'?t|isn'?t)\s+recording\b|\brecording\s+(?:is\s+|are\s+)?(?:(?:switched|turned)\s+)?(?:off|disabled)\b|\brecording\s+status\b"))
             return "recording";

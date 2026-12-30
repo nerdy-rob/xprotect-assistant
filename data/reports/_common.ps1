@@ -61,6 +61,34 @@ function Get-RecorderStorages($recorder) {
 # Inputs picked in the page arrive in $P (the app defines it before this block)
 if (-not (Get-Variable -Name P -Scope Script -ErrorAction SilentlyContinue)) { $P = @{} }
 
+# The computers XProtect runs on: the management server, the recording servers, and those of the registered services.
+# One computer can be known by several names, so its addresses are compared too.
+function Get-XProtectHosts {
+    $list = @(); $seen = @{}
+    $names = @()
+    $server = ''; try { $server = [string](Get-VmsSite).FQID.ServerId.ServerHostname } catch { }
+    if (-not $server) { try { $server = [string](Get-VmsManagementServer).Name } catch { } }
+    $names += [pscustomobject]@{ Host = $server; Role = 'management server'; IsRecorder = $false }
+    foreach ($r in @(Get-VmsRecordingServer | Where-Object { $_ })) { $names += [pscustomobject]@{ Host = "$($r.HostName)"; Role = "recording server $($r.Name)"; IsRecorder = $true } }
+    try {
+        foreach ($u in @(Get-RegisteredService | Where-Object { $_ } | ForEach-Object { $_.UriArray })) {
+            $uri = "$u" -as [uri]
+            if ($uri -and $uri.IsAbsoluteUri -and $uri.Host) { $names += [pscustomobject]@{ Host = $uri.Host; Role = 'registered service'; IsRecorder = $false } }
+        }
+    } catch { }
+    foreach ($n in $names) {
+        if (-not $n.Host) { continue }
+        $keys = @($n.Host.ToLower())
+        if ($n.Host -notmatch '^[\d.]+$') { $keys += ($n.Host -split '\.')[0].ToLower() }
+        if (Test-IsLocal $n.Host) { $keys += 'this computer' }
+        try { $keys += @([System.Net.Dns]::GetHostAddresses($n.Host) | ForEach-Object { "$_" }) } catch { }
+        $known = @($keys | Where-Object { $seen.ContainsKey($_) } | ForEach-Object { $seen[$_] })[0]
+        if ($known) { if ($n.IsRecorder) { $known.IsRecorder = $true } } else { $known = $n; $list += $n }
+        foreach ($k in $keys) { $seen[$k] = $known }
+    }
+    return $list
+}
+
 # Recording servers to report on: the one picked in the page, or none (= all)
 function Get-ScopeRecorders {
     if ($P.recorder) { return @(Get-VmsRecordingServer -Id $P.recorder) }

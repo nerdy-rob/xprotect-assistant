@@ -126,6 +126,25 @@ public class ParityTests
     public void AccessQuestionsOpenTheRightReport(string text, string? want) =>
         Assert.Equal(want, ReportCatalog.MatchReport(text));
 
+    [Theory]
+    [InlineData("when do the certificates expire?", "certificates")]
+    [InlineData("is any certificate about to expire", "certificates")]
+    [InlineData("renew the certificate and restart the recording server", null)]
+    [InlineData("which roles can see passwords", "password_roles")]
+    [InlineData("who can view the camera passwords?", "password_roles")]
+    [InlineData("which cameras share a default password", "passwords")]
+    [InlineData("show server health", "server_health")]
+    [InlineData("are all the Milestone services running?", "server_health")]
+    [InlineData("is any recording server losing video", "server_health")]
+    [InlineData("are the recording servers running", "recorders")]
+    [InlineData("camera health check", "health")]
+    [InlineData("will every camera really record?", "will_record")]
+    [InlineData("which cameras have no recording rule", "will_record")]
+    [InlineData("which cameras are not recording", "recording")]
+    [InlineData("will failover take over?", "recorders")]
+    public void QuestionsAboutTheNewChecksOpenThem(string text, string? want) =>
+        Assert.Equal(want, ReportCatalog.MatchReport(text));
+
     [Fact]
     public void RelevantCommandsMatchPython()
     {
@@ -225,7 +244,7 @@ public class ParityTests
     [Fact]
     public void EveryReportHasItsScript()
     {
-        Assert.Equal(36, Catalog.Reports.Count);
+        Assert.Equal(40, Catalog.Reports.Count);
         Assert.All(Catalog.Reports.Values, r => Assert.False(string.IsNullOrWhiteSpace(r.Script), r.Id));
         Assert.Contains("sc_view", Catalog.Reports.Keys);
         Assert.Equal(5, Catalog.OptionScripts.Count);

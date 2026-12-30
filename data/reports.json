@@ -37,6 +37,16 @@
    "params": []
   },
   {
+   "id": "server_health",
+   "label": "Server health",
+   "group": "Health",
+   "pinned": false,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "Stopped Windows services, video lost on its way to disk, and storages that are not available or nearly full. Services and lost video on other computers need Windows remote management (WinRM) there.",
+   "params": []
+  },
+  {
    "id": "clocks",
    "label": "Camera clocks",
    "group": "Health",
@@ -192,6 +202,24 @@
    "changes": false,
    "timeout": 600,
    "explanation": "Cameras whose recording is switched off, and cameras that are online but not recording right now.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "will_record",
+   "label": "Will each camera record?",
+   "group": "Storage and recording",
+   "pinned": false,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "Compares each camera's settings with the rules: recording or motion detection off, no rule that covers the camera, or a rule that asks for more pre-recording than the camera keeps.",
    "params": [
     {
      "name": "recorder",
@@ -422,6 +450,16 @@
    ]
   },
   {
+   "id": "password_roles",
+   "label": "Roles that can see passwords",
+   "group": "Security and access",
+   "pinned": false,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "Which roles let their members see the stored passwords of cameras and the mail server. Reads the permissions only, never a password.",
+   "params": []
+  },
+  {
    "id": "online",
    "label": "Who is logged in now",
    "group": "Security and access",
@@ -458,6 +496,16 @@
      "all_label": "All recording servers"
     }
    ]
+  },
+  {
+   "id": "certificates",
+   "label": "Certificates about to expire",
+   "group": "Security and access",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "When the certificates of the XProtect servers expire. XProtect does not warn about this itself. Nothing is needed on the servers.",
+   "params": []
   },
   {
    "id": "passwords",

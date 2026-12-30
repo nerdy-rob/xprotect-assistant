@@ -7,7 +7,7 @@ function Test-Port([string]$h, [int]$port) {
 
 $recs = @(Get-VmsRecordingServer)
 if (-not $recs) { 'No recording servers found.'; return }
-$packs = [ordered]@{}
+$packs = [ordered]@{}; $cover = @()
 $rows = foreach ($r in $recs) {
     $cams = 0
     try { $cams = @($r | Get-VmsHardware | Get-VmsCamera).Count } catch { }
@@ -29,6 +29,7 @@ $rows = foreach ($r in $recs) {
             }
             $fo = $parts -join '; '
         }
+        if ($fo) { $cover += [pscustomobject]@{ Recorder = $r; Targets = @([regex]::Matches($fo, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}') | ForEach-Object { $_.Value.ToLower() }) } }
     } catch { }
     # Every driver says which device pack it came from: "DevicePack: 14.1a, ...". The most common one is the installed
     # pack. A few others can be drivers added by hand; own (plugin) drivers say nothing.
@@ -65,20 +66,45 @@ if (@($packs.Values | Where-Object { $_ } | Sort-Object -Unique).Count -gt 1) {
 $fr = @()
 try {
     foreach ($g in @(Get-VmsFailoverGroup | Where-Object { $_ })) {
-        foreach ($x in @(Get-VmsFailoverRecorder -FailoverGroup $g | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = "Group: $($g.Name)" } }
+        foreach ($x in @(Get-VmsFailoverRecorder -FailoverGroup $g | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = "Group: $($g.Name)"; group = "$($g.Id)".ToLower() } }
     }
-    foreach ($x in @(Get-VmsFailoverRecorder -HotStandby | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = 'Hot standby' } }
-    foreach ($x in @(Get-VmsFailoverRecorder -Unassigned | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = 'Not assigned' } }
-} catch { "Note: failover recorders could not be read: $($_.Exception.Message)" }
+    foreach ($x in @(Get-VmsFailoverRecorder -HotStandby | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = 'Hot standby'; group = '' } }
+    foreach ($x in @(Get-VmsFailoverRecorder -Unassigned | Where-Object { $_ })) { $fr += [pscustomobject]@{ r = $x; role = 'Not assigned'; group = '' } }
+} catch { $foProblem = $true; "Note: failover recorders could not be read: $($_.Exception.Message)" }
+foreach ($x in $fr) { $x | Add-Member open (Test-Port $x.r.HostName ([int](Pick $x.r @('PortNumber')))) }
 if ($fr) {
     ''
     'Failover recording servers'
     Show-Table ($fr | ForEach-Object {
-        $p = Test-Port $_.r.HostName ([int](Pick $_.r @('PortNumber')))
+        $p = $_.open
         [pscustomobject][ordered]@{ 'Failover server' = $_.r.Name; Host = $_.r.HostName; Role = $_.role; Enabled = $_.r.Enabled
             'Port open' = $(if ($null -eq $p) { 'not checked' } elseif ($p) { 'Yes' } else { 'No' }) }
     }) -Csv 'failover-recorders'
-} else { ''; 'No failover recording servers are set up.' }
+} elseif (-not $foProblem) { ''; 'No failover recording servers are set up.' }
+
+# Will it really take over? By default a recording server keeps running when a storage fails, and then nothing takes over.
+if ($cover) {
+    ''
+    'Will failover take over?'
+    Show-Table ($cover | ForEach-Object {
+        $c = $_; $why = @(); $sure = $true
+        $stops = "$(Pick $c.Recorder @('ShutdownOnStorageFailure'))"
+        if ($stops -eq 'False') { $why += 'Not when a storage fails: the recording server keeps running without it' }
+        elseif (-not $stops) { $sure = $false; $why += 'What happens when a storage fails is not known' }
+        if ($foProblem) { $sure = $false; $why += 'The failover servers could not be read' }
+        else {
+            $mine = @($fr | Where-Object { $c.Targets -contains $_.group -or $c.Targets -contains "$($_.r.Id)".ToLower() })
+            $on = @($mine | Where-Object { "$($_.r.Enabled)" -ne 'False' })
+            if (-not $mine) { $why += 'Its failover group has no server' }
+            elseif (-not $on) { $why += 'Its failover servers are all disabled' }
+            elseif (-not @($on | Where-Object { $_.open -ne $false })) { $why += 'None of its failover servers answers from this computer' }
+        }
+        [pscustomobject][ordered]@{ 'Recording server' = $c.Recorder.Name; 'Will take over' = $(if (-not $why) { 'Yes' } elseif (-not $sure) { 'Not known' } elseif ($mine -and $on -and $why.Count -eq 1 -and $stops -eq 'False') { 'Only when the server stops' } else { 'No' }); Why = $why -join '; ' }
+    }) -Csv 'failover-check'
+    if (@($cover | Where-Object { "$(Pick $_.Recorder @('ShutdownOnStorageFailure'))" -eq 'False' })) {
+        "To let failover start when a storage fails too, turn on 'Stop the recording server if a recording storage is unavailable' for that recording server in the Management Client."
+    }
+}
 
 Save-Chart ([ordered]@{ kind = 'bar'; title = 'Cameras responding per recording server'; unit = 'cameras'
     items = @($rows | ForEach-Object { [ordered]@{ label = $_.'Recording server'; value = $_.Responding; detail = "$($_.Cameras) cameras, $($_.'With errors') with errors" } }); notes = @() }) '1-responding'

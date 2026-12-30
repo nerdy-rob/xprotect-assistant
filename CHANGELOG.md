@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.5
+
+- New report **Server health**: stopped services, video lost on its way to disk, and storages that are not available or
+  nearly full. Services and lost video on other computers need WinRM there.
+- New report **Certificates about to expire**: XProtect does not warn about this itself.
+- New report **Will each camera record?**: finds cameras that never record although nothing shows an error, such as a rule
+  that waits for motion while motion detection is off.
+- New report **Roles that can see passwords**: which roles show the stored passwords of cameras and the mail server.
+- **Recording servers and failover** says whether failover would really take over, also when only a storage fails.
+
 ## 2.3.4
 
 - **Recent log entries** also works on XProtect 2026 R1 systems that keep all logs in one place instead of three. When a

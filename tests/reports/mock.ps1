@@ -135,7 +135,8 @@ function New-VmsRole {
     $r = [pscustomobject]@{ Id = New-Id 32; Name = $Name }; $global:Roles += $r; $null = $global:Calls.Add("role $Name login=$AllowSmartClientLogOn"); $r
 }
 function Get-VmsRoleOverallSecurity {
-    param($Role, [guid[]]$SecurityNamespace)
+    [CmdletBinding()] param($Role, [guid[]]$SecurityNamespace)
+    if (-not $SecurityNamespace) { return $global:Overall[$Role.Name] }   # every area, as the real one does
     $h = @{ Role = 'x'; SecurityNamespace = $SecurityNamespace[0] }
     foreach ($k in 'GENERIC_READ', 'VIEW_LIVE', 'LISTEN', 'LIVE', 'OPERATE', 'PLAYBACK', 'READ_SEQUENCES', 'READ_BOOKMARKS', 'EXPORT') { $h[$k] = 'None' }
     $h
@@ -151,7 +152,7 @@ function Get-RecorderStatusService2 {
     [CmdletBinding()] param([Parameter(ValueFromPipeline)]$RecordingServer)
     process {
         $s = [pscustomobject]@{ Rec = $RecordingServer.Name }
-        $s | Add-Member ScriptMethod GetRecordingStorageStatus { param($token) [pscustomobject]@{ StorageId = New-Id $(if ($this.Rec -eq 'Rec A') { 51 } else { 52 }); Name = "Local $($this.Rec)"; Path = 'D:\MediaDatabase'; Available = $true; UsedSpaceInBytes = [uint64]970GB; FreeSpaceInBytes = [uint64]30GB } }
+        $s | Add-Member ScriptMethod GetRecordingStorageStatus { param($token) [pscustomobject]@{ StorageId = New-Id $(if ($this.Rec -eq 'Rec A') { 51 } else { 52 }); Name = "Local $($this.Rec)"; Path = 'D:\MediaDatabase'; Available = $true; UsedSpaceInBytes = [uint64]970GB; FreeSpaceInBytes = [uint64]$(if ($global:Free[$this.Rec]) { $global:Free[$this.Rec] } else { 30GB }) } }
         $s | Add-Member ScriptMethod GetArchiveStorageStatus { param($token) if ($this.Rec -eq 'Rec B') { [pscustomobject]@{ Name = 'Archive'; Path = 'E:\Archive'; Available = $false; UsedSpaceInBytes = [uint64]0; FreeSpaceInBytes = [uint64]0 } } }
         $s
     }
@@ -173,13 +174,13 @@ function Get-VmsHardwarePassword { param([Parameter(ValueFromPipeline)]$Hardware
 function Export-VmsHardware { param([string]$Path) $null = $global:Calls.Add('passwords written'); [pscustomobject]@{ Name = 'x'; Password = 'S3cret-Pw' } | Export-Csv -Path $Path -NoTypeInformation }
 $global:FeedOn = $false; $global:Idle = @()
 function New-FeedRule($name, $on, $devices) { [pscustomobject]@{ DisplayName = $name; EnableProperty = [pscustomobject]@{ Enabled = $on }; Properties = @([pscustomobject]@{ Key = 'StartActions'; Value = 'StartFeed' }, [pscustomobject]@{ Key = 'Start.StartFeed.DeviceIds'; Value = $devices }) } }
-function Get-VmsRule { [CmdletBinding()] param() New-FeedRule 'Start feeds' $global:FeedOn 'CameraGroup[1]'; New-FeedRule 'Start sound' $true 'MicrophoneGroup[1];SpeakerGroup[2]' }
+function Get-VmsRule { [CmdletBinding()] param() if ($null -ne $global:Rules) { return $global:Rules }; New-FeedRule 'Start feeds' $global:FeedOn 'CameraGroup[1]'; New-FeedRule 'Start sound' $true 'MicrophoneGroup[1];SpeakerGroup[2]' }
 function Export-VmsRule { param($Rule, [string]$Path, [switch]$Force) Set-Content -Path $Path -Value '[]' }
 function Export-VmsRole { param($Role, [string]$Path) Set-Content -Path $Path -Value '[]' }
 function Get-VmsViewGroup { [pscustomobject]@{ DisplayName = 'Main: views' } }
 function Export-VmsViewGroup { param($ViewGroup, [string]$Path, [switch]$Force) Set-Content -Path $Path -Value '[]' }
 function Get-VmsBasicUser { [pscustomobject]@{ Name = 'user1'; Status = 'Enabled'; IsExternal = $false; CreatedDate = $utc; LastModified = $utc } }
-function Get-VmsDeviceGroup { param([string]$Type, [switch]$Recurse) 'All', 'Gates' | ForEach-Object { [pscustomobject]@{ Name = $_ } } }
+function Get-VmsDeviceGroup { param([Parameter(ValueFromPipeline)]$ParentGroup, [string]$Type, [switch]$Recurse) process { if ($ParentGroup) { return }; [pscustomobject]@{ Name = 'All'; Id = New-Id 61 }; [pscustomobject]@{ Name = 'Gates'; Id = New-Id 62 } } }
 function Resolve-VmsDeviceGroupPath { param([Parameter(ValueFromPipeline)]$Group, [switch]$NoTypePrefix) process { "/$($Group.Name)" } }
 function Get-VmsDeviceGroupMember {
     param([Parameter(ValueFromPipeline)]$Group, [string]$EnableFilter)
@@ -227,3 +228,28 @@ function Invoke-RestMethod {
 $global:Online = 'LAB\rob  (10.0.0.5)', 'LAB\rob  (10.0.0.5)', 'operator (10.0.0.6)', 'NT AUTHORITY\NETWORK SERVICE  (10.0.0.1)', 'LAB\REC1$ (10.0.0.2)'
 $global:Misses = 0
 function Get-WhoIsOnline { [CmdletBinding()] param([double]$Timeout) if ($global:Misses -gt 0) { $global:Misses--; if ($global:Misses) { throw 'Timeout' } else { return [pscustomobject]@{ IdentityName = '' } } }; if (-not $global:Online) { throw 'Timeout of 15 seconds reached' }; $global:Online | ForEach-Object { [pscustomobject]@{ IdentityName = $_ } } }
+
+# ---- server health, certificates, whether a camera will record, failover and roles that can see passwords
+$global:Overall = @{}; $global:NoMotion = @(); $global:Rules = $null; $global:Services = @{}; $global:Lost = 0; $global:NoCounters = $false; $global:Free = @{}
+function Get-VmsRoleMember { [CmdletBinding()] param($Role) [pscustomobject]@{ AccountName = 'rob' } }
+function Get-VmsCameraMotion { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$Camera) process { [pscustomobject]@{ Enabled = (-not ($global:NoMotion -ccontains $Camera.Name)) } } }
+function New-TestRule([string]$name, [hashtable]$props, $on = $true) { [pscustomobject]@{ DisplayName = $name; EnableProperty = [pscustomobject]@{ Enabled = $on }; Properties = @($props.Keys | ForEach-Object { [pscustomobject]@{ Key = $_; Value = $props[$_] } }) } }
+function Get-Service {
+    foreach ($n in 'Milestone XProtect Management Server', 'Milestone XProtect Event Server', 'Print Spooler') {
+        [pscustomobject]@{ Name = $n; DisplayName = $n; Status = $(if ($global:Services[$n]) { $global:Services[$n] } else { 'Running' }); StartType = 'Automatic' }
+    }
+    [pscustomobject]@{ Name = 'x'; DisplayName = 'Milestone XProtect Failover Server'; Status = 'Stopped'; StartType = 'Manual' }
+}
+function Get-Counter {
+    [CmdletBinding()] param($ListSet, $Counter, $SampleInterval, $MaxSamples)
+    if ($global:NoCounters) { return }
+    if ($ListSet) { return [pscustomobject]@{ Paths = @('\VideoOS Recording Server Pipeline(*)\Medias lost/sec', '\VideoOS Recording Server Storage Archive(*)\ArchiveAvailable', '\VideoOS Recording Server Device(*)\Other') } }
+    if (@($Counter) -match 'Other') { throw 'not asked for' }
+    foreach ($lost in 0, $global:Lost) { [pscustomobject]@{ CounterSamples = @(
+        [pscustomobject]@{ Path = '\\pc\videoos recording server pipeline(gate)\medias lost/sec'; InstanceName = 'gate'; CookedValue = $lost }
+        [pscustomobject]@{ Path = '\\pc\videoos recording server pipeline(_total)\medias lost/sec'; InstanceName = '_total'; CookedValue = $lost }
+        [pscustomobject]@{ Path = '\\pc\videoos recording server storage archive(_total)\archiveavailable'; InstanceName = '_total'; CookedValue = 0 }) } }
+}
+$global:FailGroups = @(); $global:FailServers = @()
+function Get-VmsFailoverGroup { $global:FailGroups }
+function Get-VmsFailoverRecorder { param($FailoverGroup, [switch]$HotStandby, [switch]$Unassigned) if ($FailoverGroup) { $global:FailServers | Where-Object { $_.Group -eq $FailoverGroup.Id } } }

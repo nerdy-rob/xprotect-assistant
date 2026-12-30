@@ -252,6 +252,112 @@ try {
     Check 'role: made with playback, without export' ($global:Calls[0] -eq 'role Guards login=True' -and $cam.PLAYBACK -eq 'Allow' -and $cam.VIEW_LIVE -eq 'Allow' -and -not $cam.ContainsKey('EXPORT'))
     Check 'role: four areas and Search' ($global:RoleSec.Count -eq 5)
     Check 'role: names a permission this version lacks' ($o -match 'left out: SMARTSEARCH')
+
+    # ---- will each camera record
+    Reset
+    $allCams = 'CameraGroup[0e1b0ad3-f67c-4d5f-b792-4bd6c3cf52f8]'; $anyCam = 'Camera[00000000-0000-0000-0000-000000000000]'; $moved = '6eb95dd6-7ccc-4bce-99f8-af0d0b582d77'
+    $feedAll = New-TestRule 'Feed' @{ StartActions = 'StartFeed'; 'Start.StartFeed.DeviceIds' = $allCams }
+    $onMotion = New-TestRule 'Motion' @{ StartRuleType = 'Event'; StartEventType = $moved; StartEventSources = $allCams; StartActions = 'StartRecording'; 'Start.StartRecording.DeviceIds' = $anyCam; 'Start.StartRecording.Delay' = '-3' }
+    $will = { param($c) (Row 'will-record' 'Camera' $c).'Will record' }; $why = { param($c) (Row 'will-record' 'Camera' $c).Why }
+    foreach ($c in $global:Cam) { $c | Add-Member PrebufferEnabled $true; $c | Add-Member PrebufferSeconds 3 }
+    $global:Rules = @($feedAll, $onMotion); $global:NoMotion = @('Gate 2')
+    $global:Cam[3].PrebufferSeconds = 1
+    $o = Run 'will_record'
+    Check 'will record: yes, no, partly' ($o -match 'Enabled cameras: 4\. Set up to record: 1\. Partly: 1\. Will not record: 2\. Not known: 0\.')
+    Check 'will record: switched off' ((& $why 'Gate 10') -match 'switched off in the camera')
+    Check 'will record: motion rule without motion detection' ((& $will 'Gate 2') -eq 'No' -and (& $why 'Gate 2') -match 'motion detection is off')
+    Check 'will record: pre-buffer too short' ((& $will 'gate 2') -eq 'Partly' -and (& $why 'gate 2') -match 'asks for 3 s .* keeps only 1 s')
+    $global:Rules = @($feedAll, $onMotion, (New-TestRule 'Always' @{ StartActions = 'StartRecording'; 'Start.StartRecording.DeviceIds' = "Camera[$(New-Id 23)]"; DaysOfWeek = 'True' }))
+    $o = Run 'will_record'
+    Check 'will record: another rule records without motion' ((& $will 'Gate 2') -eq 'Partly' -and (& $why 'Gate 2') -match 'depends on: Always')
+    $global:Rules = @((New-TestRule 'Feed' @{ StartActions = 'StartFeed'; 'Start.StartFeed.DeviceIds' = "CameraGroup[$(New-Id 62)]" }), (New-TestRule 'Off' @{ StartActions = 'StartRecording'; 'Start.StartRecording.DeviceIds' = $allCams } $false))
+    $o = Run 'will_record'
+    Check 'will record: a rule that is off does not count' ((& $will 'CAM-001-Gate') -eq 'No' -and (& $why 'CAM-001-Gate') -eq 'No rule that is on starts its recording')
+    $global:Rules = @($feedAll, (New-TestRule 'Odd' @{ StartActions = 'StartRecording'; 'Start.StartRecording.DeviceIds' = "CameraGroup[$(New-Id 99)]" }))
+    $o = Run 'will_record'
+    Check 'will record: an unknown group is not a no' ((& $will 'CAM-001-Gate') -eq 'Not known' -and (& $will 'Gate 10') -eq 'No')
+    $global:Rules = @((New-TestRule 'Both' @{ StartActions = 'StartRecording;StartFeed'; 'Start.StartRecording.DeviceIds' = $allCams; 'Start.StartFeed.DeviceIds' = "Camera[$(New-Id 21)]" }))
+    $o = Run 'will_record'
+    Check 'will record: one rule for both, no video for the others' ((& $will 'CAM-001-Gate') -eq 'Yes' -and (& $why 'gate 2') -eq 'No rule that is on starts its video')
+
+    # ---- server health
+    Reset
+    $o = Run 'server_health'
+    Check 'server health: an archive that is not available' ($o -match 'Problems: 1\.' -and (Csv 'server-problems')[0].Problem -eq 'Storage not available')
+    Check 'server health: only XProtect services, a manual one may be stopped' (@(Csv 'services' | Where-Object { $_.Service -eq 'Print Spooler' }).Count -eq 0 -and @(Csv 'services').Count -gt 2)
+    $global:Services = @{ 'Milestone XProtect Event Server' = 'Stopped' }; $global:Lost = 4; $global:Free = @{ 'Rec A' = 3GB }
+    $o = Run 'server_health'; $p = Csv 'server-problems'
+    Check 'server health: stopped service, lost video, little space' (@($p | Where-Object { $_.Problem -eq 'Service not running' }).Count -gt 0 -and @($p | Where-Object { $_.Detail -match '^gate: up to 4 lost' }).Count -gt 0 -and @($p | Where-Object { $_.Problem -eq 'Disk nearly full' -and $_.Detail -match '3 GB' }).Count -eq 1)
+    Check 'server health: totals are not counted twice' (@($p | Where-Object { $_.Detail -match '_total' }).Count -eq 0)
+    $global:Remote = 'refused'
+    $o = Run 'server_health'
+    Check 'server health: says what it could not read' ($o -match 'could not be read on rec-a \(recording server Rec A\): this PC does not trust rec-a' -and $o -match 'WinRM')
+    Reset; $global:NoCounters = $true
+    $o = Run 'server_health'
+    Check 'server health: no counters is not "nothing lost"' ($o -match 'No XProtect performance counters on rec-a')
+
+    # ---- certificates, from a real encrypted connection to a server in this process
+    Reset
+    $serve = {
+        param($state, [int]$days)
+        $rsa = [Security.Cryptography.RSA]::Create(2048)
+        $q = New-Object Security.Cryptography.X509Certificates.CertificateRequest ([Security.Cryptography.X509Certificates.X500DistinguishedName]'CN=xpa-test'), $rsa, ([Security.Cryptography.HashAlgorithmName]::SHA256), ([Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $made = $q.CreateSelfSigned([datetimeoffset]::UtcNow.AddDays(-400), [datetimeoffset]::UtcNow.AddDays($days).AddHours(1))
+        # Windows only serves a certificate whose key is in a store, so it goes through a file format once
+        $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList $made.Export('Pfx', 'x'), 'x', 'Exportable'
+        $l = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Any), 0; $l.Start(); $state.Listener = $l; $state.Port = $l.LocalEndpoint.Port
+        try { while ($true) { $c = $l.AcceptTcpClient(); try { $s = New-Object Net.Security.SslStream $c.GetStream(); $s.AuthenticateAsServer($cert, $false, 'Tls12', $false); $null = $s.ReadByte() } catch { $state.Problem = "$_" } finally { $c.Close() } } } catch { }
+    }
+    $servers = foreach ($days in 20, -3, 300) {
+        $state = [hashtable]::Synchronized(@{ Port = 0 }); $ps = [powershell]::Create(); $null = $ps.AddScript("$serve").AddArgument($state).AddArgument($days); $null = $ps.BeginInvoke()
+        for ($i = 0; $i -lt 100 -and -not $state.Port; $i++) { Start-Sleep -Milliseconds 100 }
+        [pscustomobject]@{ State = $state; Ps = $ps }
+    }
+    $plain = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Any), 0; $plain.Start()
+    $global:Gw = "https://localhost:$($servers[0].State.Port)/api/"
+    $global:Rec[0].HostName = 'localhost'; $global:Rec[0] | Add-Member WebServerUri "https://localhost:$($servers[1].State.Port)/"
+    $global:Rec[1].HostName = 'localhost'; $global:Rec[1] | Add-Member WebServerUri "https://localhost:$($servers[2].State.Port)/"
+    try { $o = Run 'certificates' } finally { foreach ($s in $servers) { if ($s.State.Listener) { $s.State.Listener.Stop() } } ; $plain.Stop() }
+    $at = { param($i) Row 'certificates' 'Port' "$($servers[$i].State.Port)" }
+    Check "certificates: expires soon ($($servers[0].State.Problem))" ((& $at 0).State -eq 'Expires soon' -and (& $at 0).'Days left' -eq '20')
+    Check 'certificates: expired' ((& $at 1).State -eq 'Expired' -and (& $at 1).'Used for' -eq 'Recording server Rec A' -and (Csv 'certificates')[0].State -eq 'Expired')
+    Check 'certificates: fine, its name, and not trusted here' ((& $at 2).State -eq 'OK' -and (& $at 2).Certificate -eq 'xpa-test' -and (& $at 2).'On this computer' -eq 'Not trusted')
+    $global:Gw = "https://localhost:$($servers[0].State.Port)/api/"
+    $o = Run 'certificates'
+    Check 'certificates: no answer' ((& $at 0).State -eq 'No answer' -and $o -match 'Certificates found: 0\.')
+
+    # ---- will failover take over
+    Reset
+    $g71 = [guid]'a0000000-0000-0000-0000-000000000071'; $g72 = [guid]'a0000000-0000-0000-0000-000000000072'
+    $none = '00000000-0000-0000-0000-000000000000'
+    $folder = { param($g) [pscustomobject]@{ RecordingServerFailovers = @([pscustomobject]@{ PrimaryFailoverGroup = "FailoverGroup[$g]"; SecondaryFailoverGroup = "FailoverGroup[$none]" }) } }
+    $global:Rec[0] | Add-Member RecordingServerFailoverFolder (& $folder $g71); $global:Rec[0] | Add-Member ShutdownOnStorageFailure $false
+    $global:Rec[1] | Add-Member RecordingServerFailoverFolder (& $folder $g72); $global:Rec[1] | Add-Member ShutdownOnStorageFailure $true
+    $global:FailGroups = @([pscustomobject]@{ Name = 'G1'; Id = $g71 }, [pscustomobject]@{ Name = 'G2'; Id = $g72 })
+    $global:FailServers = @([pscustomobject]@{ Name = 'F1'; Id = New-Id 81; HostName = ''; Enabled = $true; Group = $g71 })
+    $o = Run 'recorders'
+    Check 'failover: keeps running when a storage fails' ((Row 'failover-check' 'Recording server' 'Rec A').'Will take over' -eq 'Only when the server stops' -and $o -match 'turn on .Stop the recording server')
+    Check 'failover: an empty group' ((Row 'failover-check' 'Recording server' 'Rec B').'Will take over' -eq 'No' -and (Row 'failover-check' 'Recording server' 'Rec B').Why -match 'has no server')
+    $global:FailServers += [pscustomobject]@{ Name = 'F2'; Id = New-Id 82; HostName = ''; Enabled = $true; Group = $g72 }
+    $global:Rec[0].ShutdownOnStorageFailure = $null
+    $o = Run 'recorders'
+    Check 'failover: fine, and not known in an old version' ((Row 'failover-check' 'Recording server' 'Rec B').'Will take over' -eq 'Yes' -and (Row 'failover-check' 'Recording server' 'Rec A').'Will take over' -eq 'Not known')
+    $global:FailServers[1].Enabled = $false
+    $o = Run 'recorders'
+    Check 'failover: all disabled' ((Row 'failover-check' 'Recording server' 'Rec B').'Will take over' -eq 'No')
+    Reset; $o = Run 'recorders'
+    Check 'failover: nothing said without failover' ($o -notmatch 'Will failover')
+
+    # ---- roles that can see passwords
+    $global:Roles = @('Administrators', 'Guards', 'Installers', 'Nobody' | ForEach-Object { [pscustomobject]@{ Name = $_; RoleType = $(if ($_ -eq 'Administrators') { 'Adminstrative' } else { 'UserDefined' }) } })
+    $area = { param($read, $pw) @{ DisplayName = 'Management Server'; GENERIC_READ = $read }, @{ DisplayName = 'Hardware'; GENERIC_READ = 'Allow'; VIEW_PASSWORD = $pw } }
+    $global:Overall = @{ Guards = (& $area 'Allow' 'None'); Installers = (& $area 'None' 'Allow'); Nobody = (& $area 'Deny' 'None') }
+    $o = Run 'password_roles'
+    Check 'password roles: who can and why' ($o -match 'Roles checked: 4\. Roles whose members can see stored passwords: 3\.' -and (Row 'password-roles' 'Role' 'Guards').Why -match '^Read on Management Server' -and (Row 'password-roles' 'Role' 'Installers').Why -eq 'View passwords on Hardware' -and (Row 'password-roles' 'Role' 'Nobody').'Can see passwords' -eq 'No')
+    $global:Overall = @{ Guards = @(@{ DisplayName = 'Hardware'; GENERIC_READ = 'Allow' }); Installers = @(); Nobody = @() }
+    $o = Run 'password_roles'
+    Check 'password roles: says what is not known' ($o -match 'Read on Management Server is not known' -and $o -match 'separate permission for viewing hardware passwords' -and (Row 'password-roles' 'Role' 'Guards').'Can see passwords' -eq 'Not known')
+    Check 'password roles: no password was read' (-not ($global:Calls -match 'password'))
 } finally { Remove-Item -Recurse -Force $env:XPA_OUT_DIR }
 
 "$($script:checks) checks, $($script:failed) failed (PowerShell $($PSVersionTable.PSVersion))"
