@@ -37,7 +37,7 @@
  },
  {
   "title": "Cameras that use the most disk space",
-  "keywords": "camera most space disk biggest largest use using top storage",
+  "keywords": "most space disk biggest largest top",
   "notes": "Read-only. Get-VideoDeviceStatistics gives UsedSpaceInBytes for each device; match DeviceId to the camera's Id for its name.",
   "code": "$names = @{}; Get-VmsCamera -EnableFilter All | ForEach-Object { $names[$_.Id] = $_.Name }\nGet-VmsRecordingServer | Get-VideoDeviceStatistics | Sort-Object UsedSpaceInBytes -Descending | Select-Object -First 10 @{n='Camera';e={$names[[string]$_.DeviceId]}}, @{n='GB';e={[math]::Round($_.UsedSpaceInBytes / 1GB, 1)}} | Format-Table -AutoSize | Out-String -Width 200"
  }
