@@ -10,7 +10,7 @@ $found = foreach ($s in $sessions) {
     if ($text -match '^(.*?)\s*\(([^()]*)\)$') { $text = $Matches[1].Trim(); $from = $Matches[2].Trim() }
     # Windows' own service accounts, and computer accounts (which end with $)
     $service = $text -match '\$$|^(NT AUTHORITY|NT SERVICE)\\|^(SYSTEM|NETWORK SERVICE|LOCAL SERVICE)$'
-    [pscustomobject]@{ User = $(if ($text) { $text } else { '(no name)' }); From = $from; Kind = $(if ($service) { 'Service' } else { 'User' }) }
+    [pscustomobject]@{ User = $(if ($text) { $text } else { '(no name)' }); From = $from; Kind = $(if (-not $text) { 'Unknown' } elseif ($service) { 'Service' } else { 'User' }) }
 }
 $rows = @(@($found) | Where-Object { $_ } | Group-Object -Property User, From | ForEach-Object {
     [pscustomobject][ordered]@{ User = $_.Group[0].User; 'Connected from' = $_.Group[0].From; Kind = $_.Group[0].Kind; Connections = $_.Count }

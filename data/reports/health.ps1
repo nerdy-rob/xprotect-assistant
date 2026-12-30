@@ -60,6 +60,8 @@ if ($idle) {
     "$($idle.Count) of these are not started but report no error. That usually means no rule is starting their video, not that the camera is faulty. Check in the Management Client, under Rules, that a rule such as 'Default Start Feed Rule' is on and covers them."
     try {
         $feed = @(Get-VmsRule -ErrorAction Stop | Where-Object { $_ -and "$(@($_.Properties | Where-Object { $_.Key -eq 'StartActions' })[0].Value)" -match 'StartFeed' })
+        # XProtect has separate rules like this for sound and metadata. The devices are written as CameraGroup[id];Camera[id].
+        $feed = @($feed | Where-Object { $d = "$(@($_.Properties | Where-Object { $_.Key -eq 'Start.StartFeed.DeviceIds' })[0].Value)"; -not $d -or $d -match 'Camera' -or $d -notmatch '(Microphone|Speaker|Metadata)' })
         $on = @($feed | Where-Object { "$($_.EnableProperty.Enabled)" -eq 'True' })
         if ($on) { "Rules that start video and are on: $(@($on | ForEach-Object { $_.DisplayName }) -join ', ')." }
         elseif ($feed) { "Every rule that starts video is off: $(@($feed | ForEach-Object { $_.DisplayName }) -join ', ')." }
