@@ -86,6 +86,9 @@ if ($newLog) {
 }
 $rows = @($rows)
 "$type log, last $hours hours: $($rows.Count) entries.$note"
+# The defaults, so nobody takes a missing entry for proof that nothing happened
+if ($type -eq 'Audit') { 'By default XProtect only writes logins here. What users viewed, played back or exported is there only if user access logging is on (Management Client: Tools > Options > Server Logs).' }
+if ($type -eq 'System') { 'By default XProtect only writes errors here. Warnings and information are there only if that is set (Management Client: Tools > Options > Server Logs).' }
 if (-not $rows) {
     if ($newLog) {
         ''

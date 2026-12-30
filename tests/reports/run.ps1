@@ -137,6 +137,7 @@ try {
     $global:OnePort = $false; $global:LogLines = @()
     $o = Run 'log' @{ logtype = 'Audit'; hours = '24' }
     Check 'log: empty with its own port' ($o -match 'by default 30 days for the audit log' -and $o -notmatch 'does not answer')
+    Check 'log: says what the audit log leaves out by default' ($o -match 'only writes logins' -and $o -notmatch 'only writes errors')
 
     $o = Run 'recorders'
     Check 'recorders: the device pack' ((Row 'recording-servers' 'Recording server' 'Rec A').'Device pack' -eq '14.1a' -and $o -notmatch 'same device pack')
