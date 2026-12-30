@@ -28,5 +28,17 @@
   "keywords": "role permissions audit compare who can export playback security report",
   "notes": "Read-only. Use Get-VmsRole and Get-VmsRoleOverallSecurity. Do not assume property names; for a first look, print the object with Format-List * and then choose columns.",
   "code": "Get-VmsRole | Format-Table Name, Description -AutoSize | Out-String -Width 200"
+ },
+ {
+  "title": "Show when a camera had motion or recordings",
+  "keywords": "motion sequence when recorded time times hour yesterday detected",
+  "notes": "Read-only. MotionSequence is for motion, RecordingSequence for recordings. Give the times in UTC. Each result keeps its times in EventSequence.StartDateTime and EventSequence.EndDateTime; the result's own StartTime is empty.",
+  "code": "$cam = Get-VmsCamera -Name 'CAMERA NAME'\n$cam | Get-SequenceData -SequenceType MotionSequence -StartTime (Get-Date).AddHours(-24).ToUniversalTime() -EndTime (Get-Date).ToUniversalTime() -CropToTimeSpan | ForEach-Object { [pscustomobject]@{ From = $_.EventSequence.StartDateTime.ToLocalTime(); To = $_.EventSequence.EndDateTime.ToLocalTime() } } | Format-Table -AutoSize | Out-String -Width 200"
+ },
+ {
+  "title": "Cameras that use the most disk space",
+  "keywords": "camera most space disk biggest largest use using top storage",
+  "notes": "Read-only. Get-VideoDeviceStatistics gives UsedSpaceInBytes for each device; match DeviceId to the camera's Id for its name.",
+  "code": "$names = @{}; Get-VmsCamera -EnableFilter All | ForEach-Object { $names[$_.Id] = $_.Name }\nGet-VmsRecordingServer | Get-VideoDeviceStatistics | Sort-Object UsedSpaceInBytes -Descending | Select-Object -First 10 @{n='Camera';e={$names[[string]$_.DeviceId]}}, @{n='GB';e={[math]::Round($_.UsedSpaceInBytes / 1GB, 1)}} | Format-Table -AutoSize | Out-String -Width 200"
  }
 ]

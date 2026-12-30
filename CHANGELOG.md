@@ -4,6 +4,8 @@
 
 - New report **What each role can do**: what each role really allows on each camera (XProtect 2025 R3 or later).
 - New report **Who is logged in now**: the users and services connected at this moment, and from which address.
+- The built-in AI is better at two questions: when a camera had motion or recordings, and which cameras use the most disk
+  space.
 - **Recent log entries** works with XProtect 2026 R1 and later, which keep the logs in a new place (VictoriaLogs). When
   the app is not on the management server, it needs WinRM there, and says so when it cannot get in.
 - **Retention check** no longer counts old footage that only an evidence lock keeps, which could make a camera look as if
