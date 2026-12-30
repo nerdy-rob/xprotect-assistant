@@ -1,8 +1,11 @@
 # Who is connected to XProtect now, as the Event Server knows it. A name looks like "DOMAIN\user  (10.0.0.5)".
-# The first question after connecting can go unanswered (seen on XProtect 2026 R2), so ask again before giving up.
+# The question can go unanswered, or a name can come back empty, for a moment after connecting (both seen on XProtect
+# 2026 R2). So ask again before giving up.
 $sessions = $null; $problem = $null
 foreach ($try in 1..3) {
-    try { $sessions = @(Get-WhoIsOnline -Timeout 10 -ErrorAction Stop | Where-Object { $_ }); break } catch { $problem = $_ }
+    try { $sessions = @(Get-WhoIsOnline -Timeout 10 -ErrorAction Stop | Where-Object { $_ }) } catch { $problem = $_; continue }
+    if (-not @($sessions | Where-Object { -not "$($_.IdentityName)".Trim() })) { break }
+    Start-Sleep -Seconds 1
 }
 if ($null -eq $sessions) { "Could not ask who is logged in: $($problem.Exception.Message)"; 'The Event Server answers this question. Check that its service is running.'; return }
 $found = foreach ($s in $sessions) {

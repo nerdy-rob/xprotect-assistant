@@ -112,18 +112,31 @@ try {
     $global:Remote = 'refused'
     $o = Run 'log' @{ logtype = 'Rules'; hours = '1' }
     Check 'log: says why WinRM did not work' ($o -match 'Could not read the Rules log on mgmt.example: this PC does not trust mgmt.example' -and $o -match 'only answers on that computer')
-    $global:LogLines = @('{"_time":"2026-12-29T01:00:00Z","_msg":"x","odd":"y"}'); $global:SiteHost = 'localhost'
+    # As XProtect 2026 R2 writes them
+    $global:SiteHost = 'localhost'
+    $global:LogLines = @(
+        '{"_time":"2026-12-29T01:00:00Z","_msg":"{Description}","Description":"Communication stopped.","Event type":"Communication Stopped","Resource name":"Gate A","Source type":"Device","service.name":"RecorderService","severity":"Information"}'
+        '{"_time":"2026-12-29T02:00:00Z","_msg":"{Description}","Description":"The hardware is not licensed.","Resource name":"REC1","Source type":"Unknown","service.name":"RecorderService","severity":"Error"}')
+    $o = Run 'log' @{ logtype = 'System'; hours = '24' }
+    $l = @(Csv 'log-system-last-24h')
+    Check 'log: the fields of 2026 R2' ($l[1].Source -eq 'Gate A' -and $l[1].Category -eq 'Communication Stopped' -and $l[0].Category -eq 'Unknown')
+    Check 'log: a normal stop is not an error there' ($o -match 'Errors and warnings \(1\)')
+    $global:LogLines = @('{"_time":"2026-12-29T01:00:00Z","_msg":"x","odd":"y"}')
     Check 'log: names the fields when it does not know them' ((Run 'log' @{ logtype = 'System' }) -match 'Their fields: _time, _msg, odd')
 
     $global:Roles = @([pscustomobject]@{ Id = New-Id 30; Name = 'Admins'; RoleType = 'Adminstrative' }) + $global:Roles
     $o = Run 'permissions'
     $r = Row 'role-permissions' 'Role' 'Operators'
-    Check 'permissions: every, some and none' ($r.'On every camera' -eq 'VIEW_LIVE' -and $r.'On some cameras' -eq 'PLAYBACK (1 of 4)' -and $r.'On none' -eq 'EXPORT')
+    Check 'permissions: every, some and none' ($r.'On every camera' -eq 'VIEW_LIVE' -and $r.'On some cameras' -eq 'PLAYBACK (1 of 4)' -and $r.'On none' -eq 'Export')
     Check 'permissions: administrators, and each camera' ($o -match 'Everything \(administrators\)' -and @(Csv 'role-permissions-per-camera' | Where-Object { $_.Camera -ceq 'CAM-001-Gate' })[0].Permissions -eq 'VIEW_LIVE, PLAYBACK')
+    $global:NoRead = $true
+    Check 'permissions: allowed, but no Read' ((Run 'permissions') -match 'no Read permission on any camera - Operators: VIEW_LIVE')
+    $global:NoRead = $false
     $global:Ms.Version = '25.2.1.1'
     Check 'permissions: too old' ((Run 'permissions') -match 'needs XProtect 2025 R3 or later')
     $global:Ms.Version = '26.2.1.1'; $global:Roles = @($global:Roles | Where-Object { $_.Name -ne 'Admins' })
 
+    $global:Misses = 2
     $o = Run 'online'
     $r = @(Csv 'logged-in-now')
     Check 'online: users first, the same one once' ($o -match 'Users connected now: 2, from 2 address' -and $r.Count -eq 4 -and $r[0].User -eq 'LAB\rob' -and $r[0].Connections -eq '2' -and $r[0].'Connected from' -eq '10.0.0.5')
