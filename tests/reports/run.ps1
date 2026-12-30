@@ -80,6 +80,41 @@ try {
     Check 'retention: nothing lately' ((Row 'retention-check' 'Camera' 'gate 2').Status -eq 'Nothing in 24 hours')
     Check 'retention: recording switched off' ((Row 'retention-check' 'Camera' 'Gate 10').Status -eq 'Recording switched off')
 
+    Check 'retention: an older module cannot leave out locked footage' ($o -match 'Version 25\.2\.61 or later')
+    $status = { param($days) $global:Locks = @{ 21 = $days }; $global:out = Run 'retention'; (Row 'retention-check' 'Camera' 'CAM-001-Gate').Status }
+    Check 'retention: footage only a lock keeps does not count' ((& $status 12) -eq 'Short of target' -and (Row 'retention-check' 'Camera' 'CAM-001-Gate').'Days kept' -eq '12')
+    Check 'retention: says how many have a lock' ($global:out -match 'with an evidence lock: 1\.')
+    Check 'retention: a lock, and enough without it' ((& $status 29.2) -eq 'Meets target')
+    Check 'retention: a lock, and the rest not known' ((& $status $null) -eq 'Evidence lock, not checked' -and $global:out -match 'Not checked, .*CAM-001-Gate')
+    Check 'retention: cameras without a lock are as before' ((Row 'retention-check' 'Camera' 'Gate 2').Status -eq 'New camera, on track')
+    $global:Locks = $null
+
+    $o = Run 'health'
+    Check 'health: a camera without connection is not blamed on rules' ($o -match 'With problems: 1\.' -and $o -notmatch 'no rule is starting')
+    $global:Idle = @('Gate 2')
+    $o = Run 'health'
+    Check 'health: not started without an error' ($o -match '1 of these are not started but report no error' -and $o -match 'Every rule that starts video is off: Start feeds')
+    $global:FeedOn = $true
+    Check 'health: the rules that are on' ((Run 'health') -match 'start video and are on: Start feeds')
+    $global:Idle = @()
+
+    $o = Run 'log' @{ logtype = 'System'; hours = '24' }
+    Check 'log: the Log Server before 2026 R1' ($o -match 'System log, last 24 hours: 1 entries' -and $o -match 'Old log' -and $global:Asked.Count -eq 0)
+    $global:Ms.Version = '26.2.1.1'
+    $o = Run 'log' @{ logtype = 'System'; hours = '24' }
+    $l = @(Csv 'log-system-last-24h')
+    Check 'log: VictoriaLogs on this computer' ($global:Asked[0] -eq 'http://127.0.0.1:9428/select/logsql/query * 5000' -and -not $global:Remote -and $l.Count -eq 2 -and $o -match '1 could not be understood')
+    Check 'log: newest first, fields under other names' ($l[0].Message -eq 'Service started' -and $l[0].Level -eq 'Information' -and $l[0].Source -eq 'Rec A')
+    Check 'log: the text for people, in UTF-8 and local time' ($l[1].Message -eq "Device K$([char]0xF8)benhavn lost" -and $l[1].Time -eq ([datetime]'2026-12-29T01:00:00Z').ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss'))
+    $global:SiteHost = 'mgmt.example'
+    $o = Run 'log' @{ logtype = 'Audit'; hours = '1' }
+    Check 'log: another computer is asked through WinRM' ($global:Remote -eq 'mgmt.example' -and $global:Asked[-1] -match ':9429/')
+    $global:Remote = 'refused'
+    $o = Run 'log' @{ logtype = 'Rules'; hours = '1' }
+    Check 'log: says why WinRM did not work' ($o -match 'Could not read the Rules log on mgmt.example: this PC does not trust mgmt.example' -and $o -match 'only answers on that computer')
+    $global:LogLines = @('{"_time":"2026-12-29T01:00:00Z","_msg":"x","odd":"y"}'); $global:SiteHost = 'localhost'
+    Check 'log: names the fields when it does not know them' ((Run 'log' @{ logtype = 'System' }) -match 'Their fields: _time, _msg, odd')
+
     $o = Run 'open_alarms' @{ state = 'open' }
     Check 'alarms: all' (@(Csv 'open-alarms').Count -eq 2 -and $o -notmatch 'Matching the filter')
     $o = Run 'open_alarms' @{ state = '1'; search = 'BACK' }

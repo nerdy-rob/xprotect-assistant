@@ -157,13 +157,13 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 
 | Group | Report | What it shows |
 |---|---|---|
-| Health | Camera health check | Cameras not started or with errors, as each recording server reports them (the Management Client's view), with a note when the Event Server disagrees (optionally one recording server) |
+| Health | Camera health check | Cameras not started or with errors, as each recording server reports them (the Management Client's view), whether a rule may be the reason, with a note when the Event Server disagrees (optionally one recording server) |
 | Health | Recording servers and failover | Whether each recorder answers, cameras responding and recording, failover servers and their assignment |
 | Health | Camera clocks | Cameras whose live picture carries a time more than 5 seconds off this computer's clock. If a picture is only old, it waits for the next one before judging. The recording server corrects large errors in a camera's own clock, so those may not show |
 | Health | Open alarms | Alarms that are not closed, by priority and state, optionally only one state or a search |
-| Health | Recent log entries | System, audit or rule log for a chosen period, errors first, counts by category, user and source |
+| Health | Recent log entries | System, audit or rule log for a chosen period, errors first, counts by category, user and source. On XProtect 2026 R1 and later, run the app on the management server or turn on WinRM there |
 | Storage and recording | Recorder disk usage | Storage used against each storage's maximum, then the recorder disks |
-| Storage and recording | Retention check | Each camera's oldest and newest recording against its retention target, cameras that recorded nothing in the last 24 hours, and space used per camera. New cameras are judged by how long they have been there |
+| Storage and recording | Retention check | Each camera's oldest and newest recording against its retention target, cameras that recorded nothing in the last 24 hours, and space used per camera. New cameras are judged by how long they have been there. Footage kept only by an evidence lock is left out (MilestonePSTools 25.2.61 or later) |
 | Storage and recording | Recording status | Cameras whose recording is switched off, and cameras online but not recording now |
 | Storage and recording | Evidence locks and bookmarks | Every evidence lock and its expiry; bookmarks for a chosen period |
 | Cameras and devices | Camera report | `Get-VmsCameraReport` summary; full report as a CSV (the password column is left out) |
@@ -395,6 +395,9 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
   two are not in the same domain, this PC must also trust the server: with the WinRM service running, run
   `Set-Item WSMan:\localhost\Client\TrustedHosts -Value 'SERVER-NAME' -Concatenate` here as administrator. To test it, run
   `Get-CimInstance Win32_LogicalDisk -ComputerName SERVER-NAME`. Not needed when the app runs on the recording server.
+- **Recent log entries cannot be read on XProtect 2026 R1 or later**: the logs are now in VictoriaLogs on the management
+  server, which only answers on that computer. Run the app there, or turn on WinRM on the management server as described
+  above for recording servers. Do not open the VictoriaLogs ports (9428 to 9430) to other computers.
 - **AI answers are slow**: without a graphics card the built-in model runs on the processor. Quick reports
   never need the model, or set `AI_PROVIDER` to anthropic or openai.
 - **PowerShell not found**: set `POWERSHELL_EXE` in the settings to the full path.

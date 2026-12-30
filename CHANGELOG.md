@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.3
+
+- **Recent log entries** works with XProtect 2026 R1 and later, which keep the logs in a new place (VictoriaLogs). When
+  the app is not on the management server, it needs WinRM there, and says so when it cannot get in.
+- **Retention check** no longer counts old footage that only an evidence lock keeps, which could make a camera look as if
+  it met its target. This needs MilestonePSTools 25.2.61 or later; with an older version the report says so.
+- **Camera health check** explains cameras that are not started but report no error: usually no rule starts their video.
+
 ## 2.3.2
 
 - **Configuration backup** no longer reads the hardware passwords. Earlier versions wrote them to a temporary file on

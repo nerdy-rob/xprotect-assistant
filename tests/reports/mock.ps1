@@ -60,8 +60,8 @@ function Get-VmsDeviceStatus {
         foreach ($c in @($global:Cam | Where-Object { $_.Enabled })) {
             $h = $global:Hw | Where-Object { "Hardware[$($_.Id)]" -eq $c.ParentItemPath }
             if ($h.Rec -ne $RecordingServerId[0]) { continue }
-            $down = $c.Name -ceq 'gate 2'
-            [pscustomobject]@{ DeviceId = $c.Id; DeviceName = $c.Name; Started = $true; Error = $down; ErrorNoConnection = $down; ErrorNotLicensed = $false; Recording = ($c.Name -eq 'CAM-001-Gate') }
+            $down = $c.Name -ceq 'gate 2'; $idle = $global:Idle -contains $c.Name
+            [pscustomobject]@{ DeviceId = $c.Id; DeviceName = $c.Name; Started = (-not $idle); Error = $down; ErrorNoConnection = $down; ErrorNotLicensed = $false; Recording = ($c.Name -eq 'CAM-001-Gate') }
         }
     }
 }
@@ -70,8 +70,15 @@ function Get-VmsCameraReport {
     $kept = @{ 21 = @(-30, 0); 23 = @(-5, 0); 24 = @(-10, -2) }
     foreach ($c in @($global:Cam | Where-Object { $_.Enabled })) {
         $k = $kept[[int]"$($c.Id)".Substring(24)]
-        [pscustomobject]@{ Id = $c.Id; Name = $c.Name; RecorderName = 'Rec'; RecordingStorageName = 'Local'; ExpectedRetentionDays = 30
+        $o = [pscustomobject]@{ Id = $c.Id; Name = $c.Name; RecorderName = 'Rec'; RecordingStorageName = 'Local'; ExpectedRetentionDays = 30
             MediaDatabaseBegin = $(if ($k) { $utc.AddDays($k[0]) }); MediaDatabaseEnd = $(if ($k) { $utc.AddDays($k[1]) }); UsedSpaceInGB = 1 }
+        # $global:Locks: {camera number: days kept without the lock, or $null when not known}
+        if ($global:Locks) {
+            $n = [int]"$($c.Id)".Substring(24); $has = $global:Locks.ContainsKey($n)
+            $o | Add-Member HasEvidenceLock $has
+            $o | Add-Member OldestVideoInRetentionWindow $(if (-not $has) { $o.MediaDatabaseBegin } elseif ($null -ne $global:Locks[$n]) { $utc.AddDays(-$global:Locks[$n]) })
+        }
+        $o
     }
 }
 function Get-Snapshot {
@@ -156,7 +163,8 @@ function Get-VmsLicenseDetails { [pscustomobject]@{ LicenseType = 'Device licenc
 # ---- the configuration backup. Export-VmsHardware writes the passwords to its file, as the real one does.
 function Get-VmsHardwarePassword { param([Parameter(ValueFromPipeline)]$Hardware) process { $null = $global:Calls.Add('password read'); 'S3cret-Pw' } }
 function Export-VmsHardware { param([string]$Path) $null = $global:Calls.Add('passwords written'); [pscustomobject]@{ Name = 'x'; Password = 'S3cret-Pw' } | Export-Csv -Path $Path -NoTypeInformation }
-function Get-VmsRule { [pscustomobject]@{ DisplayName = 'Rule 1' } }
+$global:FeedOn = $false; $global:Idle = @()
+function Get-VmsRule { [CmdletBinding()] param() [pscustomobject]@{ DisplayName = 'Start feeds'; EnableProperty = [pscustomobject]@{ Enabled = $global:FeedOn }; Properties = @([pscustomobject]@{ Key = 'StartActions'; Value = 'StartFeed' }) } }
 function Export-VmsRule { param($Rule, [string]$Path, [switch]$Force) Set-Content -Path $Path -Value '[]' }
 function Export-VmsRole { param($Role, [string]$Path) Set-Content -Path $Path -Value '[]' }
 function Get-VmsViewGroup { [pscustomobject]@{ DisplayName = 'Main: views' } }
@@ -169,3 +177,26 @@ function Get-VmsDeviceGroupMember {
     process { Select-On @($global:Cam | Where-Object { $Group.Name -eq 'All' -or $_.Name -like '*gate*' }) $EnableFilter }
 }
 function ConvertFrom-GisPoint { param([Parameter(ValueFromPipeline)][string]$GisPoint) process { $long, $lat = $GisPoint.Substring(7, $GisPoint.Length - 8) -split ' '; "$lat, $long" } }
+
+# ---- the logs. Before 2026 R1 from the Log Server; from then on from VictoriaLogs, which answers one JSON object a line.
+$global:Ms = [pscustomobject]@{ Name = 'mgmt'; Version = '25.3.1.1' }; $global:SiteHost = 'localhost'; $global:Asked = @(); $global:Remote = ''
+$global:LogLines = @(
+    '{"_time":"2026-12-29T01:00:00.123Z","_msg":"raw text","Log type":"System","Log level":"Error","Description":"Device K\u00f8benhavn lost","Category":"Device","Source name":"Gate 2"}'
+    'not json'
+    '{"_time":"2026-12-29T02:00:00Z","_msg":"Service started","severity_text":"Information","attributes.source_name":"Rec A"}'
+)
+function Get-VmsManagementServer { $global:Ms }
+function Get-VmsSite { [pscustomobject]@{ FQID = [pscustomobject]@{ ServerId = [pscustomobject]@{ ServerHostname = $global:SiteHost } } } }
+function Get-VmsLog { [CmdletBinding()] param($LogType, $StartTime, $EndTime) [pscustomobject]@{ 'Local time' = '2026-12-29 09:00'; 'Log level' = 'Warning'; 'Message text' = 'Old log'; Category = 'Device'; 'Source name' = 'Gate 2' } }
+function Invoke-WebRequest {
+    [CmdletBinding()] param([switch]$UseBasicParsing, $Method, $Uri, $Body, $TimeoutSec)
+    $global:Asked += "$Uri $($Body.query) $($Body.limit)"
+    [pscustomobject]@{ RawContentStream = New-Object IO.MemoryStream (, [Text.Encoding]::UTF8.GetBytes(($global:LogLines -join "`n"))) }
+}
+function Invoke-Command {
+    [CmdletBinding()] param([string]$ComputerName, [scriptblock]$ScriptBlock, $ArgumentList, $SessionOption)
+    if ($global:Remote -eq 'refused') { throw (New-Object Management.Automation.ErrorRecord ((New-Object Exception 'A long text'), 'ServerNotTrusted,PSSessionStateBroken', 'OpenError', $null)) }
+    $global:Remote = $ComputerName; & $ScriptBlock @ArgumentList
+}
+# Only Windows has all options of the real command.
+if ($env:OS -ne 'Windows_NT') { function New-PSSessionOption { param([int]$OpenTimeout) } }

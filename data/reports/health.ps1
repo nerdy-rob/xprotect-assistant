@@ -53,6 +53,19 @@ if ($bad) {
     ''
     'No problems found: every camera is started and without errors on its recording server.'
 }
+# Not started and no error at all: nothing is wrong with the camera, no rule asks for its video
+$idle = @($bad | Where-Object { $_.Status -eq 'Not started' })
+if ($idle) {
+    ''
+    "$($idle.Count) of these are not started but report no error. That usually means no rule is starting their video, not that the camera is faulty. Check in the Management Client, under Rules, that a rule such as 'Default Start Feed Rule' is on and covers them."
+    try {
+        $feed = @(Get-VmsRule -ErrorAction Stop | Where-Object { $_ -and "$(@($_.Properties | Where-Object { $_.Key -eq 'StartActions' })[0].Value)" -match 'StartFeed' })
+        $on = @($feed | Where-Object { "$($_.EnableProperty.Enabled)" -eq 'True' })
+        if ($on) { "Rules that start video and are on: $(@($on | ForEach-Object { $_.DisplayName }) -join ', ')." }
+        elseif ($feed) { "Every rule that starts video is off: $(@($feed | ForEach-Object { $_.DisplayName }) -join ', ')." }
+        else { 'No rule that starts video was found.' }
+    } catch { }
+}
 $disagree = @($rows | Where-Object { $_.Status -eq 'OK' -and $_.'Event Server state' -and $_.'Event Server state' -ne 'Responding' })
 if ($disagree) {
     ''
