@@ -9,6 +9,7 @@
   that waits for motion while motion detection is off.
 - New report **Roles that can see passwords**: which roles show the stored passwords of cameras and the mail server.
 - **Recording servers and failover** says whether failover would really take over, also when only a storage fails.
+- When connecting to XProtect fails, the message says what kind of error it was, also when Milestone gives no text with it.
 
 ## 2.3.4
 

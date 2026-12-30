@@ -15,6 +15,7 @@ public sealed partial class Assistant
 
         $ErrorActionPreference = 'Stop'
         $ProgressPreference = 'SilentlyContinue'
+        try {
         Import-Module MilestonePSTools
         $p = @{ Name = $env:XPA_PROFILE; AcceptEula = $true }
         if ($env:XPA_CHILD -eq '1') { $p.IncludeChildSites = $true }
@@ -30,6 +31,16 @@ public sealed partial class Assistant
         Connect-Vms @p | Out-Null
         $ms = Get-VmsManagementServer
         Write-Output ('CONNECTED|' + $ms.Name)
+        } catch {
+            # Milestone's errors can come without a text, and PowerShell then only shows a place in the module. So give the
+            # kind of error as well, and the errors behind it.
+            $seen = @()
+            for ($e = $_.Exception; $e -and $seen.Count -lt 5; $e = $e.InnerException) {
+                $line = ($e.GetType().Name + ': ' + ("$($e.Message)" -replace '\s+', ' ')).Trim()
+                if ($seen -notcontains $line) { $seen += $line; [Console]::Error.WriteLine('CONNECTFAIL|' + $line) }
+            }
+            exit 1
+        }
         """;
 
     public static string NormalizeServer(string raw)
@@ -43,6 +54,18 @@ public sealed partial class Assistant
         if (!ServerRe.IsMatch(server))
             throw new ApiException(400, "That server address is not valid. Use a name or URL such as http://my-server.");
         return server;
+    }
+
+    /// <summary>What went wrong, from what the connection script wrote: its own lines with the kind of error, or else the
+    /// first lines of what PowerShell said.</summary>
+    public static string ConnectError(string text)
+    {
+        var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        var own = lines.Where(l => l.StartsWith("CONNECTFAIL|", StringComparison.Ordinal)).Select(l => l["CONNECTFAIL|".Length..]).ToList();
+        var detail = own.Count > 0
+            ? string.Join(" / ", own.Select(l => l.EndsWith(':') ? l[..^1] + " (Milestone gave no further explanation)" : l))
+            : string.Join(" ", lines.Take(4));
+        return detail.Length > 0 ? Trunc(detail, 600) : "Could not connect.";
     }
 
     /// <summary>A plain-English first sentence for the common connection failures.</summary>
@@ -65,9 +88,11 @@ public sealed partial class Assistant
                   "or 'Milestone basic user' and enter an account the server knows. Details: "
                 : "The server's identity provider did not issue a sign-in token. Check the account and that the server's " +
                   "Identity Provider service is running. Details: ";
-        if (t.Contains("vmo61002") || t.Contains("invalid credentials") || t.Contains("logon failure") || t.Contains("unknown user name"))
+        if (t.Contains("vmo61002") || t.Contains("invalid credentials") || t.Contains("invalidcredentials") || t.Contains("credentials are not valid") || t.Contains("logon failure") || t.Contains("unknown user name"))
             return "The user name or password was not accepted. Details: ";
-        if (t.Contains("could not be resolved") || t.Contains("no such host") || t.Contains("unable to connect") || t.Contains("timed out"))
+        if (t.Contains("lockedoutmip"))
+            return "This account is locked out in XProtect. Wait a while or have an administrator unlock it. Details: ";
+        if (t.Contains("servernotfoundmip") || t.Contains("could not be resolved") || t.Contains("no such host") || t.Contains("unable to connect") || t.Contains("timed out"))
             return "The management server could not be reached. Check the name and that the server is running. Details: ";
         return "";
     }
@@ -150,9 +175,7 @@ public sealed partial class Assistant
         if (result.ExitCode != 0 || !match.Success)
         {
             var text = (result.Stderr.Length > 0 ? result.Stderr : result.Stdout).Trim();
-            var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(4);
-            var detail = Trunc(string.Join(" ", lines), 600);
-            if (detail.Length == 0) detail = "Could not connect.";
+            var detail = ConnectError(text);
             detail = ConnectHint(text, mode) + detail;
             if (mode == "profile") detail += " (If this profile no longer exists, connect again with the server address.)";
             throw new ApiException(401, detail);

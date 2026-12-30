@@ -20,4 +20,17 @@ public class ConnectHintTests
         Assert.StartsWith("The user name or password was not accepted", Assistant.ConnectHint("VMO61002: invalid credentials", "basic"));
         Assert.Equal("", Assistant.ConnectHint("something else entirely", "windows"));
     }
+
+    [Fact]
+    public void AnErrorWithoutTextStillSaysWhatKindItIs()
+    {
+        // Seen on 2.3.5: PowerShell only printed the place in the module, because Milestone's error had no text.
+        Assert.Equal("LoginFailedInternalMIPException (Milestone gave no further explanation) / WebException: The remote server returned an error",
+            Assistant.ConnectError("CONNECTFAIL|LoginFailedInternalMIPException:\r\nCONNECTFAIL|WebException: The remote server returned an error\r\n"));
+        Assert.Equal("a b", Assistant.ConnectError("a\n\nb"));
+        Assert.Equal("Could not connect.", Assistant.ConnectError(""));
+        Assert.StartsWith("The user name or password was not accepted",
+            Assistant.ConnectHint("InvalidCredentialsMIPException: Credentials are not valid for the server. Host name: x.", "credential"));
+        Assert.StartsWith("The management server could not be reached", Assistant.ConnectHint("ServerNotFoundMIPException: x", "credential"));
+    }
 }
