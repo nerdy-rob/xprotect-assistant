@@ -184,6 +184,66 @@ public sealed class ScriptCheckTests : IDisposable
         Assert.False(File.Exists(LogFile), "the change ran before it was approved");
     }
 
+    [Theory]
+    [InlineData("$c | Get-SequenceData -SequenceType MotionSequence | Format-Table StartTime, EndTime", "EventSequence")]
+    [InlineData("$c | Get-SequenceData | ForEach-Object { $_.StartTime }", "EventSequence")]
+    [InlineData("$s = $c | Get-SequenceData\nforeach ($x in $s) { $x.EndTime }", "EventSequence")]
+    [InlineData("Get-VmsViewGroup -Name 'Main' -Recurse", "-Name")]
+    [InlineData("Get-VmsViewGroup -Recurse `\n  -Name 'Main'", "-Name")]
+    [InlineData("Get-VmsCamera | Where-Object { -not $_.Enabled }", "-EnableFilter Disabled")]
+    [InlineData("Get-VmsHardware | where { $_.Enabled -eq $false } | ft Name", "-EnableFilter Disabled")]
+    [InlineData("Get-VmsCamera | Where-Object Enabled -eq $false", "-EnableFilter Disabled")]
+    [InlineData("(Get-VmsSite).Version", "Get-VmsManagementServer")]
+    [InlineData("Get-VmsCamera | ForEach-Object -Parallel { $_ }", "5.1")]
+    [InlineData("Get-VmsCamera | Get-Stream", "Get-VmsCameraStream")]
+    [InlineData("Get-OverallSecurity -Role $r", "Get-VmsRoleOverallSecurity")]
+    public void KnownMistakesAreFound(string code, string says) => Assert.Contains(says, Assert.Single(KnownMistakes.Find(code)));
+
+    [Theory]
+    [InlineData("$c | Get-SequenceData -StartTime $a -EndTime $b | ForEach-Object { $_.EventSequence.StartDateTime }")]
+    [InlineData("$c | Get-SequenceData -StartTime $a -EndTime $b | Measure-Object")]
+    [InlineData("Get-VmsViewGroup -Name 'Main'\nGet-VmsViewGroup -Recurse")]
+    [InlineData("Get-VmsCamera -EnableFilter All | Where-Object { -not $_.Enabled }")]
+    [InlineData("Get-VmsCamera | Where-Object { $_.Enabled }")]
+    [InlineData("Get-VmsRule | Where-Object { -not $_.Enabled }")]
+    [InlineData("Get-VmsCameraStream -Camera $c")]
+    [InlineData("'Get-Stream' # (Get-VmsSite).Version")]
+    [InlineData("Get-VmsSite | Select-Object Name; (Get-VmsManagementServer).Version")]
+    public void SoundScriptsAreNotMistakes(string code) => Assert.Empty(KnownMistakes.Find(code));
+
+    /// <summary>What the app itself shows the model must not have them either.</summary>
+    [Fact]
+    public void TheAppsOwnExamplesHaveNoKnownMistakes()
+    {
+        var examples = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "data", "reference_examples.json")))!;
+        var all = (examples as JsonArray ?? examples["examples"]!.AsArray()).Select(e => (string)e!["code"]!).ToList();
+        Assert.NotEmpty(all);
+        Assert.All(all, c => Assert.Empty(KnownMistakes.Find(c)));
+    }
+
+    [Fact]
+    public async Task AKnownMistakeIsSentBackAndTheBetterScriptRuns()
+    {
+        var llm = new FakeLlm("Get-VmsCamera | Where-Object { -not $_.Enabled }", "Get-VmsCamera | foreach { $_.Name }");
+        var r = await Ask(llm, Question);
+        Assert.Equal(2, llm.Asked.Count);
+        Assert.Contains("-EnableFilter Disabled", llm.Asked[1]);
+        Assert.Contains("Door", (string)r["result"]!["stdout"]!);
+        Assert.Empty(r["warnings"]!.AsArray());
+    }
+
+    [Theory]
+    [InlineData("Get-VmsCamera | Where-Object { -not $_.Enabled }")]   // the same again
+    [InlineData("made_up_word")]                                       // worse
+    [InlineData("powershell_code")]                                    // no script
+    public async Task AWorseSecondTryIsNotTaken(string second)
+    {
+        const string first = "Get-VmsCamera | Where-Object { -not $_.Enabled }";
+        var r = await Ask(new FakeLlm(first, second), Question);
+        Assert.EndsWith(first, (string)r["powershell_code"]!);
+        Assert.Contains("may be empty or wrong", (string)Assert.Single(r["warnings"]!.AsArray())!);
+    }
+
     [Fact]
     public void ACheckThatCouldNotRunAsksForApproval() =>
         Assert.NotEmpty(Assistant.ReadCheck("").Reasons);

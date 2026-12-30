@@ -7,6 +7,7 @@ function Test-Port([string]$h, [int]$port) {
 
 $recs = @(Get-VmsRecordingServer)
 if (-not $recs) { 'No recording servers found.'; return }
+$packs = [ordered]@{}
 $rows = foreach ($r in $recs) {
     $cams = 0
     try { $cams = @($r | Get-VmsHardware | Get-VmsCamera).Count } catch { }
@@ -29,6 +30,15 @@ $rows = foreach ($r in $recs) {
             $fo = $parts -join '; '
         }
     } catch { }
+    # Every driver says which device pack it came from: "DevicePack: 14.1a, ...". The most common one is the installed
+    # pack. A few others can be drivers added by hand; own (plugin) drivers say nothing.
+    $pack = ''; $legacy = $false
+    try {
+        $drivers = @(Get-VmsHardwareDriver -RecordingServer $r -ErrorAction Stop)
+        $pack = [string](@($drivers | ForEach-Object { if ("$($_.DriverVersion)" -match 'DevicePack:\s*([\w.]+)') { $Matches[1] } } | Group-Object | Sort-Object -Property Count -Descending)[0].Name)
+        $legacy = [bool]@($drivers | Where-Object { "$($_.Name)" -like 'z(Legacy)*' })
+    } catch { }
+    $packs[$r.Name] = $pack
     [pscustomobject][ordered]@{
         'Recording server'   = $r.Name
         Host                 = $r.HostName
@@ -37,6 +47,7 @@ $rows = foreach ($r in $recs) {
         'Responding'         = $ok
         'Recording now'      = $recording
         'With errors'        = $errors
+        'Device pack'        = $(if (-not $pack) { 'not known' } elseif ($legacy) { "$pack + legacy" } else { $pack })
         Failover             = $(if ($fo) { $fo } else { '(none set)' })
     }
 }
@@ -44,6 +55,11 @@ $rows = @($rows)
 $down = @($rows | Where-Object { $_.Status -ne 'Reachable' })
 "Recording servers: $($rows.Count). Reachable: $($rows.Count - $down.Count)."
 Show-Table $rows -Csv 'recording-servers'
+if (@($packs.Values | Where-Object { $_ } | Sort-Object -Unique).Count -gt 1) {
+    ''
+    'The recording servers do not have the same device pack, so a camera can work on one and not on another. Install the same one on all of them.'
+    'A server that was updated but not restarted since can still show its old one.'
+}
 
 # Failover recorders
 $fr = @()

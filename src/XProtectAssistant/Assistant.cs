@@ -408,6 +408,7 @@ public sealed partial class Assistant
         var badProps = new List<string>();
         var realProps = new List<string>();
         Dictionary<string, (List<string> Bad, List<string> Real)> badParams;
+        List<string> mistakes;
 
         async Task<JsonObject> Retry(JsonObject previous, string feedback) =>
             await Llm.AskAsync(msgs.Concat(new[]
@@ -470,6 +471,23 @@ public sealed partial class Assistant
                 (code, check, unknown) = await Inspect(data);
                 badParams = await FindBadParameters(code);
             }
+
+            // Known mistakes: the script would run, but its answer would be empty or wrong. The new script is only taken
+            // when it is sound, so a second try never makes things worse.
+            mistakes = KnownMistakes.Find(code);
+            if (mistakes.Count > 0 && check is { Checked: true, Syntax.Count: 0 } && unknown.Count == 0 && badParams.Count == 0)
+            {
+                var data2 = await Retry(data, "Your script would run, but its answer would be wrong. " + string.Join(" ", mistakes) +
+                    " Rewrite the script without this. Keep everything else.");
+                var (code2, check2, unknown2) = await Inspect(data2);
+                if (code2.Length > 0 && check2 is { Checked: true, Syntax.Count: 0 } && unknown2.Count == 0
+                    && KnownMistakes.Find(code2).Count == 0 && (await FindBadParameters(code2)).Count == 0)
+                {
+                    (data, code, check, unknown) = (data2, code2, check2, unknown2);
+                    mistakes.Clear();
+                    (badProps, realProps) = check.Bare.Count == 0 ? await FindBadProperties(code) : (new(), new());
+                }
+            }
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception e)
@@ -494,6 +512,10 @@ public sealed partial class Assistant
         if (badProps.Count > 0)
             warnings.Add("Some columns may be blank: " + string.Join(", ", badProps) +
                          " are not properties of these objects. Real properties: " + string.Join(", ", realProps.Take(30)));
+        if (mistakes.Count > 0)
+            warnings.Add("This script's answer may be empty or wrong. " + string.Join(" ", mistakes));
+        if (KnownMistakes.ReadsOldLog(code))
+            warnings.Add("From XProtect 2026 R1, Get-VmsLog finds nothing, because the logs moved. Use the report Recent log entries instead.");
         var requiresApproval = code.Length > 0 && (modelFlag || forced.Count > 0 || unknown.Count > 0);
         if (target is not null && code.Length > 0 && requiresApproval && Regex.IsMatch(code, "storage|retain", RegexOptions.IgnoreCase))
         {
@@ -573,7 +595,7 @@ public sealed partial class Assistant
             if (code2.Length == 0 || code2 == code || ModelReply.RequiresApproval(data2)) return null;
             if (Safety.FindUnknownCommands(code2, Index).Count > 0 || Safety.ClassifyScript(code2, Index).Count > 0) return null;
             if (await CheckScript(code2) is not { Checked: true, Syntax.Count: 0, Bare.Count: 0 }) return null;
-            if ((await FindBadParameters(code2)).Count > 0) return null;
+            if ((await FindBadParameters(code2)).Count > 0 || KnownMistakes.Find(code2).Count > 0) return null;
             return (data2, code2, await Ps.RunAsync(code2, ct: ct));
         }
         catch (Exception) { return null; }

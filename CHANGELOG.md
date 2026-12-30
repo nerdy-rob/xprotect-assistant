@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.4
+
+- **Recent log entries** also works on XProtect 2026 R1 systems that keep all logs in one place instead of three. When a
+  log is empty, the report says why that can be: how long XProtect keeps it, or that logs are sent elsewhere.
+- **Recording servers and failover** shows the device pack of each recording server, and says so when they differ.
+- Scripts from the AI are checked for known mistakes that give an empty or wrong answer without an error, such as looking
+  for disabled cameras in a list that leaves them out. The AI gets one chance to correct them; otherwise you see a warning.
+
 ## 2.3.3
 
 - New report **What each role can do**: what each role really allows on each camera (XProtect 2025 R3 or later).

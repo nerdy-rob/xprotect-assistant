@@ -53,7 +53,15 @@ function Get-VmsMetadata { param([string]$EnableFilter) }
 function Get-VmsInput { param([string]$EnableFilter) throw 'no access' }
 function Get-VmsOutput { param([string]$EnableFilter) Select-On @([pscustomobject]@{ Id = New-Id 42; Name = 'Out 1'; Enabled = $true; ParentItemPath = "Hardware[$(New-Id 12)]" }) $EnableFilter }
 function Get-HardwareSetting { param($Hardware) [pscustomobject]$global:HwSet[[int]"$($Hardware.Id)".Substring(24)] }
-function Get-VmsHardwareDriver { param([Parameter(ValueFromPipeline)]$Hardware) process { [pscustomobject]@{ Number = 806; GroupName = ($Hardware.Model -split ' ')[0] } } }
+$global:Packs = @{ 'Rec A' = '14.1a'; 'Rec B' = '14.1a' }; $global:Legacy = $false
+function Get-VmsHardwareDriver { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$Hardware, $RecordingServer) process {
+    if ($RecordingServer) {
+        $p = $global:Packs[$RecordingServer.Name]; if (-not $p) { throw 'no answer' }
+        foreach ($v in "DevicePack: $p, Device Pack, Build: 13.8a.2089", "DevicePack: $p, Device Pack, Build: 13.8a.2089", 'DevicePack: 9.9z, Device Pack', '') { [pscustomobject]@{ Name = 'Driver'; DriverVersion = $v } }
+        if ($global:Legacy) { [pscustomobject]@{ Name = 'z(Legacy) Old'; DriverVersion = 'DevicePack: 11.3a' } }
+        return
+    }
+    [pscustomobject]@{ Number = 806; GroupName = ($Hardware.Model -split ' ')[0] } } }
 function Get-VmsDeviceStatus {
     param([guid[]]$RecordingServerId, [string[]]$DeviceType)
     process {
@@ -180,7 +188,7 @@ function Get-VmsDeviceGroupMember {
 function ConvertFrom-GisPoint { param([Parameter(ValueFromPipeline)][string]$GisPoint) process { $long, $lat = $GisPoint.Substring(7, $GisPoint.Length - 8) -split ' '; "$lat, $long" } }
 
 # ---- the logs. Before 2026 R1 from the Log Server; from then on from VictoriaLogs, which answers one JSON object a line.
-$global:Ms = [pscustomobject]@{ Name = 'mgmt'; Version = '25.3.1.1' }; $global:SiteHost = 'localhost'; $global:Asked = @(); $global:Remote = ''
+$global:Ms = [pscustomobject]@{ Name = 'mgmt'; Version = '25.3.1.1' }; $global:SiteHost = 'localhost'; $global:Asked = @(); $global:Remote = ''; $global:OnePort = $false
 $global:LogLines = @(
     '{"_time":"2026-12-29T01:00:00.123Z","_msg":"raw text","Log type":"System","Log level":"Error","Description":"Device K\u00f8benhavn lost","Category":"Device","Source name":"Gate 2"}'
     'not json'
@@ -192,6 +200,7 @@ function Get-VmsLog { [CmdletBinding()] param($LogType, $StartTime, $EndTime) [p
 function Invoke-WebRequest {
     [CmdletBinding()] param([switch]$UseBasicParsing, $Method, $Uri, $Body, $TimeoutSec)
     $global:Asked += "$Uri $($Body.query) $($Body.limit)"
+    if ($global:OnePort -and $Uri -notmatch ':9428/') { throw 'Unable to connect to the remote server' }
     [pscustomobject]@{ RawContentStream = New-Object IO.MemoryStream (, [Text.Encoding]::UTF8.GetBytes(($global:LogLines -join "`n"))) }
 }
 function Invoke-Command {

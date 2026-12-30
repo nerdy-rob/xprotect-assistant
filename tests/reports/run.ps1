@@ -123,6 +123,29 @@ try {
     Check 'log: a normal stop is not an error there' ($o -match 'Errors and warnings \(1\)')
     $global:LogLines = @('{"_time":"2026-12-29T01:00:00Z","_msg":"x","odd":"y"}')
     Check 'log: names the fields when it does not know them' ((Run 'log' @{ logtype = 'System' }) -match 'Their fields: _time, _msg, odd')
+    # 2026 R1: all logs on one port
+    $global:Ms.Version = '26.1.1.1'; $global:OnePort = $true; $global:Asked = @()
+    $global:LogLines = @('{"_time":"2026-12-29T01:00:00Z","Description":"Login","Log type":"Audit","User name":"bob"}', '{"_time":"2026-12-29T01:00:00Z","Description":"Recorder up","Log type":"System"}')
+    $o = Run 'log' @{ logtype = 'Audit'; hours = '24' }
+    Check 'log: 2026 R1 has the audit log on the shared port' ($global:Asked.Count -eq 2 -and $global:Asked[1] -like 'http://127.0.0.1:9428/*"Log type":i(audit`*)*' -and $o -match 'Audit log, last 24 hours: 1 entries' -and $o -match 'Login' -and $o -notmatch 'Recorder up')
+    $o = Run 'log' @{ logtype = 'System'; hours = '24' }
+    Check 'log: 2026 R1 leaves the other logs out of the system log' ($global:Asked[-1] -like '*!"Log type":i(audit`*)*' -and $o -match 'Recorder up' -and $o -notmatch 'Login')
+    $o = Run 'log' @{ logtype = 'Rules'; hours = '24' }
+    Check 'log: an empty log says why it can be empty' ($o -match 'Rules log, last 24 hours: 0 entries' -and $o -match 'port 9430 does not answer' -and $o -match 'logs_endpoint' -and $o -notmatch '2026 R2 normally')
+    $global:Ms.Version = '26.2.1.1'
+    Check 'log: a stopped log service on 2026 R2' ((Run 'log' @{ logtype = 'Rules'; hours = '24' }) -match '2026 R2 normally has one for each log')
+    $global:OnePort = $false; $global:LogLines = @()
+    $o = Run 'log' @{ logtype = 'Audit'; hours = '24' }
+    Check 'log: empty with its own port' ($o -match 'by default 30 days for the audit log' -and $o -notmatch 'does not answer')
+
+    $o = Run 'recorders'
+    Check 'recorders: the device pack' ((Row 'recording-servers' 'Recording server' 'Rec A').'Device pack' -eq '14.1a' -and $o -notmatch 'same device pack')
+    $global:Packs['Rec B'] = '13.9a'; $global:Legacy = $true
+    $o = Run 'recorders'
+    Check 'recorders: a different and a legacy device pack' ((Row 'recording-servers' 'Recording server' 'Rec B').'Device pack' -eq '13.9a + legacy' -and $o -match 'do not have the same device pack')
+    $global:Packs['Rec B'] = ''
+    $o = Run 'recorders'
+    Check 'recorders: a device pack that cannot be read' ((Row 'recording-servers' 'Recording server' 'Rec B').'Device pack' -eq 'not known' -and $o -notmatch 'same device pack')
 
     $global:Roles = @([pscustomobject]@{ Id = New-Id 30; Name = 'Admins'; RoleType = 'Adminstrative' }) + $global:Roles
     $o = Run 'permissions'
