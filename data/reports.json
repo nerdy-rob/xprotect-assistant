@@ -404,6 +404,34 @@
    "params": []
   },
   {
+   "id": "permissions",
+   "label": "What each role can do",
+   "group": "Security and access",
+   "pinned": false,
+   "changes": false,
+   "timeout": 900,
+   "explanation": "What each role really allows on each camera, with overall security and single-camera permissions worked out together by XProtect. Needs XProtect 2025 R3 or later.",
+   "params": [
+    {
+     "name": "recorder",
+     "type": "recorder",
+     "label": "Recording server",
+     "required": false,
+     "all_label": "All recording servers"
+    }
+   ]
+  },
+  {
+   "id": "online",
+   "label": "Who is logged in now",
+   "group": "Security and access",
+   "pinned": false,
+   "changes": false,
+   "timeout": 60,
+   "explanation": "The users and services connected to XProtect at this moment, and from which address.",
+   "params": []
+  },
+  {
    "id": "basic_users",
    "label": "Basic users",
    "group": "Security and access",

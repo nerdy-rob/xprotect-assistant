@@ -112,6 +112,20 @@ public class ParityTests
     public void SnapshotRequestsUseTheSnapshotWall(string text, string? want) =>
         Assert.Equal(want, ReportCatalog.MatchReport(text));
 
+    [Theory]
+    [InlineData("who is logged in right now?", "online")]
+    [InlineData("Who's online?", "online")]
+    [InlineData("which users are currently logged on", "online")]
+    [InlineData("who logged in yesterday", "log")]
+    [InlineData("what can each role do on the cameras?", "permissions")]
+    [InlineData("which roles can export video", "permissions")]
+    [InlineData("show the effective permissions", "permissions")]
+    [InlineData("who has access", "access")]
+    [InlineData("which cameras are online?", null)]
+    [InlineData("add export to what each role can do", null)]
+    public void AccessQuestionsOpenTheRightReport(string text, string? want) =>
+        Assert.Equal(want, ReportCatalog.MatchReport(text));
+
     [Fact]
     public void RelevantCommandsMatchPython()
     {
@@ -211,7 +225,7 @@ public class ParityTests
     [Fact]
     public void EveryReportHasItsScript()
     {
-        Assert.Equal(34, Catalog.Reports.Count);
+        Assert.Equal(36, Catalog.Reports.Count);
         Assert.All(Catalog.Reports.Values, r => Assert.False(string.IsNullOrWhiteSpace(r.Script), r.Id));
         Assert.Contains("sc_view", Catalog.Reports.Keys);
         Assert.Equal(5, Catalog.OptionScripts.Count);

@@ -86,12 +86,16 @@ public sealed class ReportCatalog
             return "recorders";
         if (M(t, @"\balarms?\b") && M(t, @"\b(open|active|current|outstanding|unacknowledged|unresolved|pending|list|show|any|which)\b"))
             return "open_alarms";
+        if (M(t, @"\bwho(?:'s|\s+is|\s+are|\s+else\s+is)\s+(?:currently\s+|still\s+|now\s+)?(?:logged\s+(?:in|on)|signed\s+in|online|connected)\b|" +
+                 @"\b(?:users|people|operators)\s+(?:are\s+)?(?:currently\s+)?(?:logged\s+(?:in|on)|signed\s+in|online)\b")) return "online";
         if (M(t, @"\b(audit|system|rule)\s+logs?\b|\blog\s+(entries|errors|messages)\b|\b(recent|latest)\s+(errors|" +
                  @"warnings)\b|\bwho\s+(logged|signed)\s+in\b")) return "log";
         if (M(t, @"\bretention\b") && M(t, @"\b(check|actual|really|met|meet|meets|meeting|short|enough|kept|keeping|oldest|how\s+(?:many|long|far))\b"))
             return "retention";
         if (M(t, @"\bevidence\s+locks?\b|\bbookmarks?\b")) return "evidence";
         if (M(t, @"\blicen[cs]es?\b|\blicen[cs]ing\b|\bcare\s+plus\b|\bSUP\b")) return "licences";
+        if (M(t, @"\beffective\s+(?:permissions?|rights)\b|\b(?:what|which)\s+(?:can\s+)?(?:each|every)\s+role\b.*\b(?:do|see|can|allowed)\b|" +
+                 @"\b(?:which|what)\s+roles?\s+can\b|\b(?:permissions?|rights)\s+(?:per|by|of\s+each|for\s+each)\s+role\b")) return "permissions";
         if (M(t, @"\bwho\s+(has|have|can)\s+(access|admin|rights|permission)|\broles?\b.*\bmembers?\b|" +
                  @"\bmembers?\b.*\broles?\b|\baccess\s+review\b|\bwho\s+(?:is|are)\s+(?:an?\s+)?admins?\b")) return "access";
         if (M(t, @"\bbasic\s+users?\b")) return "basic_users";

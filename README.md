@@ -150,7 +150,7 @@ run one.
 
 ## Reports and quick actions
 
-34 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
+36 built-in scripts run without the AI model, so they are fast, give the same answer every time, and work
 on a machine that cannot run a model. The most used ones are buttons above the message box; the rest are
 under **All reports and actions…**, grouped by job. Most read-only reports also run when a message asks
 for them in plain words ("which cameras are offline", "show the audit log", "licence status").
@@ -177,6 +177,8 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 | Cameras and devices | Disabled devices | Every hardware device, camera, microphone, speaker, metadata device, input and output that is switched off |
 | Cameras and devices | Licences | Product, care level, expiry, licences activated against owned, devices in grace |
 | Security and access | Who has access (roles) | Every role and its members, Administrators first |
+| Security and access | What each role can do | What each role really allows on each camera, worked out by XProtect from overall security and single-camera permissions. Needs XProtect 2025 R3 or later |
+| Security and access | Who is logged in now | Users and services connected at this moment, and from which address |
 | Security and access | Basic users | Milestone basic users, status and roles |
 | Security and access | Security check | Hardware reached over plain HTTP, with a password not changed for over a year, or with unknown firmware. Reads no passwords |
 | Security and access | Hardware password check | Devices sharing a password or using a blank, short or common default one. Passwords are compared inside PowerShell on this computer and never shown |

@@ -115,6 +115,22 @@ try {
     $global:LogLines = @('{"_time":"2026-12-29T01:00:00Z","_msg":"x","odd":"y"}'); $global:SiteHost = 'localhost'
     Check 'log: names the fields when it does not know them' ((Run 'log' @{ logtype = 'System' }) -match 'Their fields: _time, _msg, odd')
 
+    $global:Roles = @([pscustomobject]@{ Id = New-Id 30; Name = 'Admins'; RoleType = 'Adminstrative' }) + $global:Roles
+    $o = Run 'permissions'
+    $r = Row 'role-permissions' 'Role' 'Operators'
+    Check 'permissions: every, some and none' ($r.'On every camera' -eq 'VIEW_LIVE' -and $r.'On some cameras' -eq 'PLAYBACK (1 of 4)' -and $r.'On none' -eq 'EXPORT')
+    Check 'permissions: administrators, and each camera' ($o -match 'Everything \(administrators\)' -and @(Csv 'role-permissions-per-camera' | Where-Object { $_.Camera -ceq 'CAM-001-Gate' })[0].Permissions -eq 'VIEW_LIVE, PLAYBACK')
+    $global:Ms.Version = '25.2.1.1'
+    Check 'permissions: too old' ((Run 'permissions') -match 'needs XProtect 2025 R3 or later')
+    $global:Ms.Version = '26.2.1.1'; $global:Roles = @($global:Roles | Where-Object { $_.Name -ne 'Admins' })
+
+    $o = Run 'online'
+    $r = @(Csv 'logged-in-now')
+    Check 'online: users first, the same one once' ($o -match 'Users connected now: 2, from 2 address' -and $r.Count -eq 4 -and $r[0].User -eq 'LAB\rob' -and $r[0].Connections -eq '2' -and $r[0].'Connected from' -eq '10.0.0.5')
+    Check 'online: service and computer accounts' (@($r | Where-Object { $_.Kind -eq 'Service' }).Count -eq 2)
+    $global:Online = $null
+    Check 'online: no answer' ((Run 'online') -match 'Check that its service is running')
+
     $o = Run 'open_alarms' @{ state = 'open' }
     Check 'alarms: all' (@(Csv 'open-alarms').Count -eq 2 -and $o -notmatch 'Matching the filter')
     $o = Run 'open_alarms' @{ state = '1'; search = 'BACK' }

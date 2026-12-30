@@ -200,3 +200,18 @@ function Invoke-Command {
 }
 # Only Windows has all options of the real command.
 if ($env:OS -ne 'Windows_NT') { function New-PSSessionOption { param([int]$OpenTimeout) } }
+
+# ---- permissions (from the API Gateway) and who is logged in
+$global:Gw = 'https://mgmt/api/'
+function Get-RegisteredService { param([guid]$ServiceType) [pscustomobject]@{ Type = [guid]'e46b7bf9-03ce-44eb-bbdc-8ba16d0aaa80'; UriArray = @($global:Gw) } }
+function Get-LoginSettings { [pscustomobject]@{ IdentityTokenCache = [pscustomobject]@{ Token = 'TOKEN' } } }
+function Invoke-RestMethod {
+    [CmdletBinding()] param([string]$Uri, $Headers, $TimeoutSec)
+    if ($Headers.Authorization -ne 'Bearer TOKEN') { throw 'no token' }
+    if ($Uri -eq 'https://mgmt/api/rest/v1/securityNamespaces') { return ConvertFrom-Json '{"array":[{"id":"623d03f8-c5d5-46bc-a2f4-4c03562d4f85","securityActions":[{"name":"VIEW_LIVE","securityMask":2},{"name":"PLAYBACK","securityMask":4},{"name":"EXPORT","securityMask":8}]}]}' }
+    if ($Uri -notlike "https://mgmt/api/rest/v1/effectivePermissions/623d03f8-c5d5-46bc-a2f4-4c03562d4f85[?]roleId=$(New-Id 31)") { throw "unexpected $Uri" }
+    $all = @(21, 22, 23, 24 | ForEach-Object { @{ objectId = "$(New-Id $_)"; mask = $(if ($_ -eq 21) { 6 } else { 2 }) } }) + @{ objectId = '623d03f8-c5d5-46bc-a2f4-4c03562d4f85'; mask = 15 }
+    ConvertFrom-Json (ConvertTo-Json -Depth 5 @{ data = @{ isAdministrator = $false; objectPermissions = $all } })
+}
+$global:Online = 'LAB\rob  (10.0.0.5)', 'LAB\rob  (10.0.0.5)', 'operator (10.0.0.6)', 'NT AUTHORITY\NETWORK SERVICE  (10.0.0.1)', 'LAB\REC1$ (10.0.0.2)'
+function Get-WhoIsOnline { [CmdletBinding()] param([double]$Timeout) if (-not $global:Online) { throw 'Timeout of 15 seconds reached' }; $global:Online | ForEach-Object { [pscustomobject]@{ IdentityName = $_ } } }

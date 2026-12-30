@@ -1,0 +1,18 @@
+# Who is connected to XProtect now, as the Event Server knows it. A name looks like "DOMAIN\user  (10.0.0.5)".
+try { $sessions = @(Get-WhoIsOnline -Timeout 15 -ErrorAction Stop | Where-Object { $_ }) }
+catch { "Could not ask who is logged in: $($_.Exception.Message)"; 'The Event Server answers this question. Check that its service is running.'; return }
+$found = foreach ($s in $sessions) {
+    $text = "$($s.IdentityName)".Trim(); $from = ''
+    if ($text -match '^(.*?)\s*\(([^()]*)\)$') { $text = $Matches[1].Trim(); $from = $Matches[2].Trim() }
+    # Windows' own service accounts, and computer accounts (which end with $)
+    $service = $text -match '\$$|^(NT AUTHORITY|NT SERVICE)\\|^(SYSTEM|NETWORK SERVICE|LOCAL SERVICE)$'
+    [pscustomobject]@{ User = $(if ($text) { $text } else { '(no name)' }); From = $from; Kind = $(if ($service) { 'Service' } else { 'User' }) }
+}
+$rows = @(@($found) | Where-Object { $_ } | Group-Object -Property User, From | ForEach-Object {
+    [pscustomobject][ordered]@{ User = $_.Group[0].User; 'Connected from' = $_.Group[0].From; Kind = $_.Group[0].Kind; Connections = $_.Count }
+} | Sort-Object -Property @{ Expression = { $_.Kind }; Descending = $true }, User, 'Connected from')
+if (-not $rows) { 'Nobody is connected.'; return }
+$people = @($rows | Where-Object { $_.Kind -eq 'User' })
+"Users connected now: $(@($people | Select-Object -ExpandProperty User -Unique).Count), from $(@($people | Select-Object -ExpandProperty 'Connected from' -Unique).Count) address(es)."
+'One program can have several connections, and this app is one of them. XProtect services that run under a user account are listed as users.'
+Show-Table $rows -Csv 'logged-in-now'
