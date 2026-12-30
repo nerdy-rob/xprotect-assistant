@@ -51,7 +51,9 @@ $short = @($rows | Where-Object { $_.Status -eq 'Short of target' })
 $none = @($rows | Where-Object { $_.Status -in 'No recordings', 'Recording switched off' })
 $stopped = @($rows | Where-Object { $_.Status -eq 'Nothing in 24 hours' })
 "Cameras: $($rows.Count). Meeting the retention target: $(@($rows | Where-Object { $_.Status -eq 'Meets target' }).Count). Short: $($short.Count). Nothing recorded in the last 24 hours: $($stopped.Count). No recordings: $($none.Count)."
-'A camera added less than its target ago counts as on track while it still has everything since it was added. After a cleared database a camera shows as short until enough time has passed.'
+$dated = @($cams.Values | Where-Object { $d = Pick $_ @('CreatedDate'); $d -is [datetime] -and $d.Year -ge 2000 }).Count
+if ($dated -or -not $cams.Count) { 'A camera added less than its target ago counts as on track while it still has everything since it was added. After a cleared database a camera shows as short until enough time has passed.' }
+else { 'XProtect did not say when these cameras were added, so a camera added less than its target ago shows as short too, until enough time has passed.' }
 $locks = @($rows | Where-Object { $_.'Evidence lock' }).Count
 if ($locks) { "Cameras with an evidence lock: $locks. Their days kept leave out older footage that only the lock keeps." }
 elseif (-not $all[0].PSObject.Properties['HasEvidenceLock']) { 'Note: this MilestonePSTools version counts footage kept by an evidence lock, so a camera with a lock can look better than it is. Version 25.2.61 or later leaves it out.' }

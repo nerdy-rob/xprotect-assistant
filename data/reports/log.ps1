@@ -20,7 +20,8 @@ function Pick-Field($o, [string[]]$names) {
 }
 $version = $null; try { $version = [version]"$((Get-VmsManagementServer).Version)" } catch { }
 $note = ''
-if ($version -and $version -ge [version]'26.1') {
+$newLog = $version -and $version -ge [version]'26.1'
+if ($newLog) {
     $server = ''; try { $server = [string](Get-VmsSite).FQID.ServerId.ServerHostname } catch { }
     if (-not $server) { $server = [string](Get-VmsManagementServer).Name }
     $port = @{ System = 9428; Audit = 9429; Rules = 9430 }[$type]
@@ -43,8 +44,8 @@ if ($version -and $version -ge [version]'26.1') {
         [pscustomobject][ordered]@{
             Time     = $(if ($time) { $time.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss') } else { '' })
             Level    = Pick-Field $l @('loglevel', 'severitytext', 'severity', 'level')
-            Category = Pick-Field $l @('category')
-            Source   = Pick-Field $l @('sourcename', 'sourcetype', 'servicename')
+            Category = Pick-Field $l @('category', 'eventtype', 'audittype', 'sourcetype')
+            Source   = Pick-Field $l @('sourcename', 'resourcename', 'sourcetype', 'servicename')
             User     = Pick-Field $l @('user', 'username')
             Message  = "$(Pick-Field $l @('messagetext', 'description', 'msg', 'message'))" -replace '\s+', ' '
         }
@@ -71,7 +72,8 @@ if ($version -and $version -ge [version]'26.1') {
 $rows = @($rows)
 "$type log, last $hours hours: $($rows.Count) entries.$note"
 if (-not $rows) { return }
-$problems = @($rows | Where-Object { "$($_.Level)" -match 'Error|Warn|Critical|Fatal' -or "$($_.Message)" -match 'fail|error|denied|lost|stopp' })
+# From 2026 R1 the level can be trusted. Words such as "stopped" are also in every normal restart, once per camera.
+$problems = @($rows | Where-Object { "$($_.Level)" -match 'Error|Warn|Critical|Fatal' -or (-not ($newLog -and $_.Level) -and "$($_.Message)" -match 'fail|error|denied|lost|stopp') })
 if ($type -eq 'System' -and $problems) {
     ''
     "Errors and warnings ($($problems.Count))"
