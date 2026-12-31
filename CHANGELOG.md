@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The code of a read-only script is hidden behind **See code**. A change still shows its full script until you approve it.
+- The page is easier to use on a small screen: tables show each row as a card (**Show as text** brings the table back),
+  the top takes less room, answers are read from their top and the keyboard stays away until you tap the text box.
+- The page has an icon and a name for a phone's home screen.
+
 ## 2.3.5
 
 - New report **Server health**: stopped services, video lost on its way to disk, and storages that are not available or

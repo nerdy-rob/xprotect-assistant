@@ -16,6 +16,7 @@ function el(tag, cls, text) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
+const onTouch = matchMedia('(hover: none) and (pointer: coarse)').matches;   // a phone or tablet: focusing a box opens its keyboard
 function toBottom() { scroller.scrollTop = scroller.scrollHeight; }
 
 async function api(method, url, body) {

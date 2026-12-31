@@ -9,6 +9,22 @@
                    border-radius: 4px; padding: 1px 8px; cursor: pointer; }
 .undo-bar button:hover { color: var(--text); border-color: var(--muted); }
 
+/* a table in the output: text on a wide screen, a card for each row on a small one (tables.js) */
+.out-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.as-cards, .swap { display: none; }
+@media (max-width: 640px) {
+  pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .output:not(.text-only) > .as-text { display: none; }
+  .output:not(.text-only) > .as-cards { display: block; }
+  .swap { display: block; flex: none; }
+}
+.cards { padding: 0 12px 10px; }
+.cards-head { padding: 10px 0 6px; font-size: 13px; color: var(--muted); }
+.card { padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.card b { font-weight: 600; }
+.card dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2px 12px; margin: 4px 0 0; font-size: 14px; }
+.card dt { color: var(--muted); } .card dd { margin: 0; }
+
 /* all reports window */
 #repDlg { width: min(720px, 94vw); }
 .rep-group { margin: 0 0 16px; }

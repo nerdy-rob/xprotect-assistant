@@ -29,5 +29,6 @@ async function init() {
   if (!c || !c.connected) openConn();
 }
 
+if (onTouch) input.blur();
 renderEmpty();
 init();

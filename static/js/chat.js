@@ -25,9 +25,11 @@ function renderEmpty() {
 function outputBlock(r, title) {
   const box = el('div', 'output');
   const ok = r.exit_code === 0 && !r.timed_out;
-  box.append(el('div', 'out-head', ok ? `Finished in ${r.duration}s` : (r.timed_out ? 'Timed out' : `Exited with code ${r.exit_code} after ${r.duration}s`)));
-  const out = r.stdout.trim();
-  if (out) box.append(el('pre', null, out));
+  const headLine = el('div', 'out-head');
+  headLine.append(el('span', null, ok ? `Finished in ${r.duration}s` : (r.timed_out ? 'Timed out' : `Exited with code ${r.exit_code} after ${r.duration}s`)));
+  box.append(headLine);
+  const out = r.stdout.replace(/^(\s*\n)+/, '').trimEnd();   // keeps the spaces before a table's first heading
+  if (out) showOutput(box, headLine, out);
   else if (!r.stderr.trim()) box.append(el('pre', 'empty-out', 'The script produced no output.'));
   if (r.stderr.trim()) box.append(el('pre', 'stderr', r.stderr.trim()));
   if (r.images && r.images.length) {
@@ -86,6 +88,7 @@ function historyText(data, result) {
   return t;
 }
 
+let codeCount = 0;
 function renderBot(data) {
   const wrap = el('div', 'msg-bot');
   if (data.explanation) wrap.append(el('div', 'explain', data.explanation));
@@ -105,8 +108,23 @@ function renderBot(data) {
       catch { copy.textContent = 'Copy failed'; }
       setTimeout(() => copy.textContent = 'Copy', 1500);
     };
-    head.append(copy);
-    card.append(head, el('pre', null, data.powershell_code));
+    // A script that only reads is hidden until asked for. One that changes something stays open until it is approved.
+    const code = el('pre', null, data.powershell_code);
+    code.id = `code${++codeCount}`;
+    const see = el('button', 'copy');
+    see.type = 'button';
+    see.setAttribute('aria-controls', code.id);
+    const showCode = on => {
+      code.hidden = copy.hidden = !on;
+      see.textContent = on ? 'Hide code' : 'See code';
+      see.setAttribute('aria-expanded', on);
+    };
+    see.onclick = () => showCode(code.hidden);
+    showCode(needs);
+    const tools = el('div', 'code-tools');
+    tools.append(copy, see);
+    head.append(tools);
+    card.append(head, code);
 
     if (data.forced_reasons && data.forced_reasons.length) {
       card.append(el('div', 'reasons', 'The assistant marked this read-only, but a safety check found: ' + data.forced_reasons.join(', ') + '.'));
@@ -136,6 +154,7 @@ function renderBot(data) {
       approve.onclick = async () => {
         approve.disabled = discard.disabled = true;
         approve.textContent = 'Running…';
+        showCode(false);
         try {
           const res = await fetch('/api/execute', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -150,6 +169,7 @@ function renderBot(data) {
         } catch (e) {
           approve.textContent = 'Approve & Execute';
           discard.disabled = false;
+          showCode(true);   // still waiting for approval
           slot.append(el('div', 'error', String(e.message || e)));
         }
         toBottom();
@@ -218,6 +238,13 @@ function renderChoose(c) {
   chat.append(card);
 }
 
+// On a phone the answer is read from its top, and the keyboard stays away; elsewhere, go to the end and be ready to type.
+function showAnswer() {
+  if (!matchMedia('(max-width: 640px)').matches) toBottom();
+  else [...chat.querySelectorAll('.msg-user')].pop()?.scrollIntoView();
+  if (!onTouch) input.focus();
+}
+
 function setBusy(on) {
   busy = on; sendBtn.disabled = on;
   document.querySelectorAll('#quick button').forEach(b => b.disabled = on);
@@ -246,7 +273,7 @@ async function sendChat(targetToken, reportId, params, noReport) {
     disableChoose();
   }
   setBusy(false);
-  toBottom(); input.focus();
+  showAnswer();
 }
 
 async function runReport(rep, params, shown) {

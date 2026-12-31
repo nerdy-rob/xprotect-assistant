@@ -10,7 +10,7 @@ async function loadStatus() {
     // Test builds are 2.3.0-build.126, releases are 2.3.0
     document.getElementById('version').textContent = 'Version ' + s.version.replace(/-build\.(\d+)$/, ' (build $1)');
     statusEl.textContent = '';
-    statusEl.append(document.createTextNode(`${s.provider}: ${s.model}  |  ${s.commands} commands known` + (s.docs ? `, ${s.docs} with examples` : '')));
+    statusEl.append(el('span', 'about-ai', `${s.provider}: ${s.model}  |  ${s.commands} commands known` + (s.docs ? `, ${s.docs} with examples` : '')));
     const line = el('div');
     line.append(document.createTextNode(c.connected ? `Connected to ${c.name || c.server || c.profile}` : 'Not connected'));
     const b = el('button', 'linkbtn', c.connected ? 'Change' : 'Connect');
@@ -97,7 +97,7 @@ async function doConnect(payload) {
     renderRecent(body.recent);
     setTimeout(loadGlance, 3000);
     loadDash();
-    input.focus();
+    if (!onTouch) input.focus();
   } catch (e) {
     connError.textContent = String(e.message || e);
     connError.hidden = false;

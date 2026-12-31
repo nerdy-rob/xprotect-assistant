@@ -16,7 +16,7 @@ is built and released.
 | ![A question answered by the recording servers report, with a chart and a CSV download](docs/images/recorders.png) | ![The camera report with its table, downloads and charts](docs/images/camera-report.png) |
 | **Ask in plain English.** "Show the status of all recording servers" is answered by a built-in report: a table, a chart, a CSV download and Save as PDF. The line under the header is the live status strip. | **Quick reports** run without the AI model, so they are quick and give the same answer every time. |
 | ![A change waiting for Approve & Execute](docs/images/approval.png) | ![The connect dialog](docs/images/connect.png) |
-| **Changes wait for you.** Anything that changes XProtect shows its full script first and only runs after **Approve & Execute**. | **Connect** with your Windows sign-in, a Windows or Active Directory account, or a Milestone basic user. |
+| **Changes wait for you.** Anything that changes XProtect shows its full script first and only runs after **Approve & Execute**. Read-only scripts stay out of the way behind **See code**. | **Connect** with your Windows sign-in, a Windows or Active Directory account, or a Milestone basic user. |
 
 **Try it in a lab or test system first.** It is an experimental tool. Read-only questions run straight away,
 and every change waits for your approval, but always read a script before you approve it: the AI model can
