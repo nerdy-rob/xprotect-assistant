@@ -36,6 +36,7 @@ public sealed class PhoneServer(Settings settings, Assistant pc, Func<string, As
     private readonly object _fileLock = new();
     private int _signingIn;
     private WebApplication? _app;
+    private string _certificateName = "";
 
     public string Error { get; private set; } = "";
     public bool Running => _app is not null;
@@ -46,8 +47,14 @@ public sealed class PhoneServer(Settings settings, Assistant pc, Func<string, As
     public JsonObject State() => new()
     {
         ["on"] = settings.PhoneAccess, ["error"] = Error, ["https"] = Https, ["signed_in"] = _phones.Count,
-        ["addresses"] = Running ? new JsonArray(Addresses().Select(a => (JsonNode)$"{(Https ? "https" : "http")}://{a}:{settings.PhonePort}").ToArray()) : new JsonArray(),
+        ["addresses"] = Running ? new JsonArray(Names().Select(a => (JsonNode)$"{(Https ? "https" : "http")}://{a}:{settings.PhonePort}").ToArray()) : new JsonArray(),
     };
+
+    /// <summary>With HTTPS the certificate's own name comes first: phones warn about an address that is not in it.</summary>
+    private IEnumerable<string> Names() => CertificateHost(_certificateName) is { } host ? Addresses().Prepend(host).Distinct() : Addresses();
+
+    internal static string? CertificateHost(string name) =>
+        name.Contains('.') && Uri.CheckHostName(name) is UriHostNameType.Dns or UriHostNameType.IPv4 && !name.Contains('*') ? name : null;
 
     private static List<string> Addresses()
     {
@@ -74,6 +81,7 @@ public sealed class PhoneServer(Settings settings, Assistant pc, Func<string, As
             // Never plain HTTP when a certificate was asked for
             var certificate = Https ? X509CertificateLoader.LoadPkcs12FromFile(settings.PhoneCertificate, settings.PhoneCertificatePassword) : null;
             if (certificate is { HasPrivateKey: false }) throw new InvalidOperationException("PHONE_CERTIFICATE has no private key.");
+            _certificateName = certificate?.GetNameInfo(X509NameType.DnsName, false) ?? "";
             app = Build(certificate);
             await app.StartAsync();
             _app = app;

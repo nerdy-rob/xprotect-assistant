@@ -293,4 +293,11 @@ public sealed class PhoneTests : IDisposable
         foreach (var s in scripts) Assert.True(await Check(s) is not null, "Let through: " + s);
         Assert.NotNull(await PhoneSafety.Refusal(new PowerShellRunner(Settings.FromValues(new Dictionary<string, string>())), Pre, "Connect-Vms -Name 'other';\nGet-VmsCamera", Index));
     }
+
+    [Theory]
+    [InlineData("xpa.example.com", "xpa.example.com")]
+    [InlineData("*.example.com", null)]
+    [InlineData("XPA phones", null)]
+    [InlineData("", null)]
+    public void OnlyAUsableCertificateNameBecomesAnAddress(string name, string? host) => Assert.Equal(host, PhoneServer.CertificateHost(name));
 }

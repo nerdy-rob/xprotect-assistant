@@ -179,3 +179,48 @@ test('the PC shows that phone access is on, and can sign the phones out', async 
   await page.getByRole('button', { name: 'Sign all phones out' }).click();
   await expect(page.locator('#phoneBar')).toContainText('Signed in: 0.');
 });
+
+/** What a phone's camera would read from the code on the screen. */
+async function scan(page, id) {
+  const png = (await page.locator(`#${id}`).screenshot()).toString('base64');
+  return page.evaluate(async src => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const found = jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    return found && found.data;
+  }, 'data:image/png;base64,' + png);
+}
+
+test('the PC shows a QR code of the page and one with the connection details', async ({ page, api }) => {
+  api.answers['GET /api/phones'] = { on: true, error: '', https: false, signed_in: 0, addresses: ['http://192.0.2.5:8001', 'http://198.51.100.7:8001'] };
+  api.answers['GET /api/connection'] = { ...api.answers['GET /api/connection'], auth: 'basic', recent: [{ profile: 'lab', auth: 'basic', username: 'viewer' }] };
+  await page.goto('/');
+  await page.addScriptTag({ path: require.resolve('jsqr') });
+  await page.getByRole('button', { name: 'Show QR codes' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Open on a phone' });
+  await expect(dlg.getByLabel('User name')).toHaveValue('viewer');
+  expect(await scan(page, 'qrPage')).toBe('http://192.0.2.5:8001/');
+  expect(await scan(page, 'qrSignIn')).toBe('http://192.0.2.5:8001/#user=viewer&kind=basic');
+  await dlg.getByLabel('Address of this PC').selectOption('http://198.51.100.7:8001');
+  await dlg.getByLabel('User name').fill('LAB\\Zoë & co');
+  await dlg.getByLabel('Kind of account').selectOption('windows');
+  expect(await scan(page, 'qrPage')).toBe('http://198.51.100.7:8001/');
+  const link = new URL(await scan(page, 'qrSignIn'));
+  expect(Object.fromEntries(new URLSearchParams(link.hash.slice(1)))).toEqual({ user: 'LAB\\Zoë & co', kind: 'windows' });
+  await dlg.getByLabel('User name').fill('');
+  await expect(page.locator('#qrSignIn')).toContainText('Enter a user name');
+});
+
+test('the connection details fill in the sign-in, but not the password', async ({ page, api }) => {
+  servedToPhone(api);
+  await page.goto('/#user=LAB%5CZo%C3%AB+%26+co&kind=basic');
+  const dlg = page.getByRole('dialog', { name: 'Sign in' });
+  await expect(dlg.getByLabel('User name')).toHaveValue('LAB\\Zoë & co');
+  await expect(dlg.getByLabel('Milestone basic user')).toBeChecked();
+  await expect(dlg.getByLabel('Password')).toHaveValue('');
+  await expect(dlg.getByLabel('Password')).toBeFocused();
+  expect(api.calls.every(c => c.key === 'GET /api/status')).toBe(true);   // filled in, not signed in
+});

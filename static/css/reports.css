@@ -41,7 +41,7 @@
 .preview-head { padding: 8px 12px 0; font-size: 13px; font-weight: 600; border-top: 1px solid var(--line); }
 pre.preview { max-height: 320px; overflow: auto; }
 .rep-item .tag-change { color: var(--change); font-size: 12px; font-weight: 600; }
-.rep-form .field select, .rep-form .field input {
+.rep-form .field select, .rep-form .field input, #qrDlg select {
   display: block; width: 100%; margin-top: 5px; font: inherit; color: var(--text); color-scheme: dark;
   background: var(--base); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
 .rep-form .field select:focus, .rep-form .field input:focus { outline: none; border-color: var(--accent); }
@@ -73,3 +73,14 @@ pre.preview { max-height: 320px; overflow: auto; }
 .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--muted); margin: 0 0 14px; }
 .check input { margin-top: 3px; }
 .sch-empty { color: var(--muted); margin: 0 0 16px; }
+
+/* QR codes for phones. Always black on white: many phones cannot read them the other way round. */
+.qr-codes { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.qr-codes h3 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+.qr-codes .hint { font-size: 13px; margin-bottom: 14px; }
+.qr { aspect-ratio: 1; max-width: 260px; background: #fff; color: #444; border-radius: 6px; overflow: hidden;
+  display: grid; place-items: center; text-align: center; font-size: 14px; margin-bottom: 8px; }
+.qr svg { width: 100%; height: 100%; display: block; fill: #000; }
+.qr span { padding: 24px; }
+.qr-link { margin: 0 0 4px; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 560px) { .qr-codes { grid-template-columns: 1fr; } }

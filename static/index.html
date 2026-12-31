@@ -107,6 +107,35 @@
   </form>
 </dialog>
 
+<!-- On the PC, when phone access is on (phone.js) -->
+<dialog id="qrDlg" aria-labelledby="qrTitle">
+  <h2 id="qrTitle">Open on a phone</h2>
+  <p class="hint">Scan a code with the phone's camera. The phone has to be on the same network as this PC.</p>
+  <label class="field" id="qrAddressField">Address of this PC
+    <select id="qrAddress"></select>
+  </label>
+  <div class="qr-codes">
+    <section>
+      <h3>1. Web page</h3>
+      <div class="qr" id="qrPage"></div>
+      <p class="qr-link" id="qrPageLink"></p>
+      <p class="hint">Opens the sign-in page. Good for anyone.</p>
+    </section>
+    <section>
+      <h3>2. Connection details</h3>
+      <div class="qr" id="qrSignIn"></div>
+      <p class="hint">Opens the same page with this account filled in. The password is never in the code: type it on the phone.</p>
+      <label class="field">User name
+        <input id="qrUser" type="text" spellcheck="false" autocomplete="off" maxlength="200" placeholder="DOMAIN\user or basic user name">
+      </label>
+      <label class="field">Kind of account
+        <select id="qrKind"><option value="windows">Windows or Active Directory</option><option value="basic">Milestone basic user</option></select>
+      </label>
+    </section>
+  </div>
+  <div class="dlg-actions"><button type="button" class="discard" id="qrClose">Close</button></div>
+</dialog>
+
 <dialog id="repDlg" aria-labelledby="repTitle">
   <div id="repList">
     <h2 id="repTitle">Reports and actions</h2>
@@ -175,6 +204,7 @@
 <!-- Plain scripts that share one scope, in this order: core.js first, main.js last (see docs/DEVELOPMENT.md) -->
 <script src="/static/js/core.js"></script>
 <script src="/static/js/connection.js"></script>
+<script src="/static/js/qrcode.js"></script>
 <script src="/static/js/phone.js"></script>
 <script src="/static/js/model.js"></script>
 <script src="/static/js/glance.js"></script>

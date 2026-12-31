@@ -7,7 +7,8 @@
   the top takes less room, answers are read from their top and the keyboard stays away until you tap the text box.
 - The page has an icon and a name for a phone's home screen.
 - **Phones on the local network** can open the page, view only, each signed in with its own XProtect account. Off until you
-  set `PHONE_ACCESS=1`; HTTPS is optional. See "On a phone" in the README.
+  set `PHONE_ACCESS=1`; HTTPS is optional. The PC shows two QR codes to scan: the page, and the page with the user name
+  filled in (never the password). See "On a phone" in the README.
 - A script from the AI that calls an action by its name, such as `ForEach-Object Delete`, now waits for approval. Before, it
   counted as read-only.
 - With `HOST` set to more than this PC, another computer could pretend to be this PC and use the page. It is now refused.

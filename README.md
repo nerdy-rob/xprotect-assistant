@@ -130,6 +130,8 @@ A phone on the same network can open XProtect Assistant in its browser, view onl
    administrator PowerShell window:
    `New-NetFirewallRule -DisplayName 'XProtect Assistant phones' -Direction Inbound -Protocol TCP -LocalPort 8001 -Profile Private,Domain -Action Allow`
 3. Connect the app to XProtect on the PC. The page there then shows the address for phones, such as `http://192.168.1.20:8001`.
+   **Show QR codes** next to it gives two codes to scan: one opens the page, the other also fills in the user name and kind
+   of account you choose. The password is never in a code.
 4. Open that address on the phone and sign in with an XProtect account (Windows, Active Directory or Milestone basic user).
 
 Each phone uses its own account, so it sees what that account may see in XProtect. Disk space is the exception: like the rest
