@@ -40,7 +40,9 @@ public sealed class PhoneTests : IDisposable
         var module = Path.Combine(_dir, "MilestonePSTools");
         Directory.CreateDirectory(module);
         File.WriteAllText(Path.Combine(module, "MilestonePSTools.psm1"), Module);
-        Environment.SetEnvironmentVariable("PSModulePath", _dir + Path.PathSeparator + _modulePath);
+        // The build runs the tests from PowerShell 7, whose own modules Windows PowerShell cannot load; signing in needs one of them.
+        var own = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "Modules") : _modulePath;
+        Environment.SetEnvironmentVariable("PSModulePath", _dir + Path.PathSeparator + own);
         Environment.SetEnvironmentVariable("XPA_TEST_LOG", Path.Combine(_dir, "log.txt"));
     }
 
