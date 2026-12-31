@@ -2,10 +2,11 @@
 let REPORT_LIST = [], REPORT_GROUPS = [];
 async function loadReports() {
   try {
-    const d = await fetch('/api/reports').then(r => r.json());
+    const d = await api('GET', '/api/reports');
     REPORT_LIST = d.reports || []; REPORT_GROUPS = d.groups || [];
   } catch { return; }
   const bar = document.getElementById('quick');
+  bar.querySelectorAll('button').forEach(b => b.remove());
   REPORT_LIST.filter(r => r.pinned).forEach(rep => {
     const b = el('button', null, rep.label);
     b.type = 'button';
@@ -17,8 +18,8 @@ async function loadReports() {
   sched.type = 'button';
   sched.title = 'Run a report automatically and save it to a folder';
   sched.onclick = openSchedules;
-  bar.append(sched);
-  const more = el('button', 'more', 'All reports and actions…');
+  if (!phone) bar.append(sched);
+  const more = el('button', 'more', phone ? 'All reports…' : 'All reports and actions…');
   more.type = 'button';
   more.onclick = openReports;
   bar.append(more);

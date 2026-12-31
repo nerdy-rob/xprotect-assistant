@@ -6,6 +6,7 @@ async function loadStatus() {
       fetch('/api/status').then(r => r.json()),
       fetch('/api/connection').then(r => r.json()),
     ]);
+    if (s.phone) return phoneStatus(s, c);
     connInfo = c; connected = c.connected;
     // Test builds are 2.3.0-build.126, releases are 2.3.0
     document.getElementById('version').textContent = 'Version ' + s.version.replace(/-build\.(\d+)$/, ' (build $1)');
@@ -17,6 +18,7 @@ async function loadStatus() {
     b.type = 'button'; b.onclick = openConn;
     line.append(b);
     statusEl.append(line);
+    loadPhones();
     if (s.provider === 'local') loadModel();
     else if (!s.api_key_set) statusEl.append(el('div', 'warn', 'AI provider not configured (API key). Edit .env and restart.'));
     if (!s.powershell) statusEl.append(el('div', 'warn', 'PowerShell not found. Set POWERSHELL_EXE in .env.'));
@@ -72,6 +74,7 @@ function renderRecent(list) {
 }
 
 function openConn() {
+  if (phone) { openPhoneSignIn(); return; }
   connError.hidden = true;
   connCancel.hidden = !connected;
   if (!dlg.open) dlg.showModal();

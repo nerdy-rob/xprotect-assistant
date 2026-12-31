@@ -2,6 +2,7 @@
 const undoBar = document.getElementById('undoBar');
 function hhmm(ts) { return new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
 async function loadUndo() {
+  if (phone) return;
   let u;
   try { u = await fetch('/api/undo').then(r => r.json()); } catch { return; }
   undoBar.textContent = '';

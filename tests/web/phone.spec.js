@@ -110,3 +110,72 @@ test('has what a phone needs for a home screen icon', async ({ page, request }) 
   const icons = [await page.locator('link[rel=apple-touch-icon]').getAttribute('href'), ...manifest.icons.map(i => i.src)];
   for (const i of icons) expect((await request.get(i)).status(), i).toBe(200);
 });
+
+// ---- served to a phone by PhoneServer.cs
+const SIGNED_OUT = { phone: { signed_in: false, user: null, https: false } };
+const servedToPhone = (api, https = false) => {
+  // Only what PhoneServer.cs has. Any other call fails the test (see fake-api.js).
+  for (const k of Object.keys(api.answers)) if (!/status|connection|reports|glance|dashboard|options/.test(k) || k.includes('retention')) delete api.answers[k];
+  const full = api.answers['GET /api/status'];
+  const state = { in: false };
+  api.answers['GET /api/status'] = () => state.in ? { ...full, phone: { signed_in: true, user: 'LAB\\kim', https } } : { phone: { ...SIGNED_OUT.phone, https } };
+  return state;
+};
+
+test.describe('served to a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('asks to sign in, warns without HTTPS, and is view only after that', async ({ page, api }) => {
+    const state = servedToPhone(api);
+    api.answers['POST /api/phone/signin'] = { __status: 401, detail: 'The user name or password was not accepted.' };
+    await page.goto('/');
+    const dlg = page.getByRole('dialog', { name: 'Sign in' });
+    await expect(dlg).toContainText('not encrypted');
+    expect(api.calls.every(c => c.key === 'GET /api/status')).toBe(true);   // nothing else before the sign-in
+    await dlg.getByLabel('User name').fill('LAB\\kim');
+    await dlg.getByLabel('Password').fill('wrong');
+    await dlg.getByRole('button', { name: 'Sign in' }).click();
+    await expect(dlg.getByRole('alert')).toHaveText('The user name or password was not accepted.');
+    await expect(dlg.getByLabel('Password')).toHaveValue('');
+
+    api.answers['POST /api/phone/signin'] = () => { state.in = true; return { signed_in: true }; };
+    await dlg.getByLabel('Password').fill('right');
+    await dlg.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.locator('#status')).toContainText('LAB\\kim');
+    await expect(dlg).toBeHidden();
+    expect(api.sent('POST /api/phone/signin')[1]).toEqual({ username: 'LAB\\kim', password: 'right', basic: false });
+    await expect(page.locator('#version')).toHaveText('View only');
+    await expect(page.getByText('this is view only on a phone', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scheduled reports' })).toHaveCount(0);
+
+    api.answers['POST /api/chat'] = { explanation: 'Answer.', powershell_code: 'Set-VmsCamera', requires_approval: false, result: null, not_run: 'This is view only on a phone.' };
+    await ask(page);
+    await expect(page.locator('.code-card')).toContainText('Not run');
+    await expect(page.locator('.code-card .reasons')).toHaveText('This is view only on a phone.');
+    await expect(page.locator('button.approve')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Dashboard' }).click();
+    await expect(page.locator('#dash')).toContainText('Loading dock');
+    await expect(page.locator('#dash')).toContainText('The history is on the PC');
+
+    api.answers['POST /api/phone/signout'] = () => { state.in = false; return { signed_in: false }; };
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(dlg).toBeVisible();
+  });
+
+  test('does not warn over HTTPS', async ({ page, api }) => {
+    servedToPhone(api, true);
+    await page.goto('/');
+    await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
+    await expect(page.locator('#phonePlain')).toBeHidden();
+  });
+});
+
+test('the PC shows that phone access is on, and can sign the phones out', async ({ page, api }) => {
+  api.answers['GET /api/phones'] = { on: true, error: '', https: false, signed_in: 1, addresses: ['http://192.0.2.5:8001'] };
+  api.answers['POST /api/phones/signout'] = () => { api.answers['GET /api/phones'].signed_in = 0; return {}; };
+  await page.goto('/');
+  await expect(page.locator('#phoneBar')).toContainText('Phone access is on (not encrypted): http://192.0.2.5:8001. Signed in: 1.');
+  await page.getByRole('button', { name: 'Sign all phones out' }).click();
+  await expect(page.locator('#phoneBar')).toContainText('Signed in: 0.');
+});

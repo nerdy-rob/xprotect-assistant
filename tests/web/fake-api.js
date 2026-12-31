@@ -49,6 +49,7 @@ const model = (over = {}) => ({ installed: true, up_to_date: true, name: 'test m
 
 const defaults = () => ({
   'GET /api/status': { version: '0.0.0', provider: 'local', model: 'test model', api_key_set: true, powershell: 'powershell.exe', commands: 500, docs: 400, model_status: 'ready' },
+  'GET /api/phones': { on: false, error: '', https: false, signed_in: 0, addresses: [] },
   'GET /api/model': model(),
   'GET /api/connection': CONNECTED,
   'GET /api/reports': reports,

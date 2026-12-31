@@ -6,6 +6,9 @@
 - The page is easier to use on a small screen: tables show each row as a card (**Show as text** brings the table back),
   the top takes less room, answers are read from their top and the keyboard stays away until you tap the text box.
 - The page has an icon and a name for a phone's home screen.
+- **Phones on the local network** can open the page, view only, each signed in with its own XProtect account. Off until you
+  set `PHONE_ACCESS=1`; HTTPS is optional. See "On a phone" in the README.
+- With `HOST` set to more than this PC, another computer could pretend to be this PC and use the page. It is now refused.
 
 ## 2.3.5
 

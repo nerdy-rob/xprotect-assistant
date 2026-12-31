@@ -51,6 +51,7 @@ public sealed partial class Assistant
     /// <summary>(unknown property names, real property names) for the first check that has unknown names.</summary>
     public async Task<(List<string> Bad, List<string> Real)> FindBadProperties(string code)
     {
+        if (ViewOnly) return (new(), new());   // it runs part of the script before the whole is checked for a phone
         foreach (var (src, names) in GuessPropertyChecks(code))
         {
             // The check runs this part of the script before anyone approves it, so it must be one plain read.

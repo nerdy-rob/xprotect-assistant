@@ -44,8 +44,18 @@ public sealed partial class Assistant
     private const double PendingTtl = 3600, ChoiceTtl = 1800;
     private const int MaxHistory = 20;
 
-    public Assistant(Settings settings, CommandIndex index, ReportCatalog catalog, PowerShellRunner ps, ILlm llm)
+    /// <summary>The connection profile of one phone; null for the page on this PC.</summary>
+    private readonly string? _phoneProfile;
+    /// <summary>For a phone: only reads, and keeps nothing on this PC.</summary>
+    public bool ViewOnly => _phoneProfile is not null;
+    /// <summary>Reports a phone cannot run: these read other servers with this PC's Windows account, or hand out the
+    /// whole configuration.</summary>
+    public static readonly IReadOnlySet<string> NotOnPhones = new HashSet<string> { "server_health", "backup" };
+    private const string OnThePc = "This is view only on a phone. Use XProtect Assistant on the PC to change anything.";
+
+    public Assistant(Settings settings, CommandIndex index, ReportCatalog catalog, PowerShellRunner ps, ILlm llm, string? phoneProfile = null)
     {
+        _phoneProfile = phoneProfile;
         Settings = settings; Index = index; Catalog = catalog; Ps = ps; Llm = llm;
         History = new StatusHistory(Path.Combine(settings.UserDir, "history"), settings.HistoryDays);
         UndoFile = Path.Combine(settings.UserDir, "scheduled_undo.json");
@@ -147,6 +157,8 @@ public sealed partial class Assistant
     public async Task<JsonObject> RunReport(string reportId, IReadOnlyDictionary<string, string>? raw)
     {
         var rep = Catalog.Reports[reportId];
+        if (ViewOnly && rep.Changes) throw new ApiException(403, OnThePc);
+        if (ViewOnly && NotOnPhones.Contains(reportId)) throw new ApiException(403, $"{rep.Label} is only available on the PC.");
         var (code, shown) = ReportCode(reportId, raw, rep.Preview ? "$P.preview = '1'\n" : "");
         var bas = new JsonObject
         {
@@ -329,7 +341,8 @@ public sealed partial class Assistant
             // "What can you do?": the app knows this better than the model, which makes something up.
             if (AsksAboutTheApp(text)) return TextReply(AboutText());
             // "Every Monday at 7 save the camera report to D:\Reports": fills in the schedule wizard.
-            if (ScheduleRequest.Parse(text, Catalog) is { } wanted) return ScheduleReply(wanted);
+            if (ScheduleRequest.Parse(text, Catalog) is { } wanted)
+                return ViewOnly ? TextReply("Reports can only be scheduled on the PC.") : ScheduleReply(wanted);
             var reportId = ReportCatalog.MatchReport(text);
             if (reportId is not null && Llm.Configured && IsDetailedQuestion(text)) reportId = null;
             if (reportId is not null && Catalog.Reports[reportId].NeedsInput)
@@ -358,6 +371,7 @@ public sealed partial class Assistant
             if (!_choices.TryGetValue(targetToken, out var ch)) throw new ApiException(410, "That choice expired. Send your request again.");
             target = ch.Target;
         }
+        else if (ViewOnly && StorageRules.WantsStorageChange(msgs[^1].Content)) return TextReply(OnThePc);
         else if (StorageRules.WantsStorageChange(msgs[^1].Content))
         {
             var (rows, err) = await DiscoverStorages();
@@ -527,6 +541,7 @@ public sealed partial class Assistant
 
         PsResult? result = null;
         string? approvalId = null;
+        string? notRun = null;
         if (code.Length > 0 && check.Syntax.Count > 0)
         {
             // Never run or offer a script PowerShell cannot even parse.
@@ -534,6 +549,9 @@ public sealed partial class Assistant
             result = PsResult.NotRun("Not run: the script is not valid PowerShell (" + string.Join("; ", check.Syntax) +
                                      "). Try asking again, perhaps in smaller steps.");
         }
+        else if (ViewOnly && code.Length > 0 && (notRun = requiresApproval
+                     ? OnThePc : await PhoneRefusal(code) is { } why ? $"This script {why}, which is not allowed from a phone. Ask on the PC instead." : null) is not null)
+            requiresApproval = false;
         else if (code.Length > 0 && requiresApproval)
         {
             PrunePending();
@@ -572,8 +590,11 @@ public sealed partial class Assistant
             ["target"] = target is null ? null : new JsonObject { ["kind"] = "storage", ["name"] = target.Name, ["recording_server"] = target.RecordingServer },
             ["approval_id"] = approvalId,
             ["result"] = result?.ToJson(),
+            ["not_run"] = notRun,
         };
     }
+
+    private Task<string?> PhoneRefusal(string code) => PhoneSafety.Refusal(Ps, Preamble(), code, Index);
 
     /// <summary>One automatic retry for a read-only script that failed. The fix runs only if it is still provably
     /// read-only and passes the same checks as the first script.</summary>
@@ -596,6 +617,7 @@ public sealed partial class Assistant
             if (Safety.FindUnknownCommands(code2, Index).Count > 0 || Safety.ClassifyScript(code2, Index).Count > 0) return null;
             if (await CheckScript(code2) is not { Checked: true, Syntax.Count: 0, Bare.Count: 0 }) return null;
             if ((await FindBadParameters(code2)).Count > 0 || KnownMistakes.Find(code2).Count > 0) return null;
+            if (ViewOnly && await PhoneRefusal(code2) is not null) return null;
             return (data2, code2, await Ps.RunAsync(code2, ct: ct));
         }
         catch (Exception) { return null; }
@@ -603,6 +625,7 @@ public sealed partial class Assistant
 
     public async Task<JsonObject> Execute(string approvalId)
     {
+        if (ViewOnly) throw new ApiException(403, OnThePc);
         if (!_pending.TryRemove(approvalId, out var item))
             throw new ApiException(404, "This approval expired or was already used. Ask again to get a fresh script.");
         var result = await Ps.RunAsync(item.Code, timeout: item.Timeout);

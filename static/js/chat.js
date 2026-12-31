@@ -10,9 +10,10 @@ const EXAMPLES = [
 function renderEmpty() {
   const box = el('div', 'empty');
   box.append(el('h2', null, 'What do you want to do in XProtect?'));
-  box.append(el('p', null, 'Describe the task in plain English. Scripts that only read data run right away. Anything that changes or deletes waits for your approval.'));
+  box.append(el('p', null, phone ? 'Ask in plain English. This is view only on a phone: anything that changes XProtect is done on the PC.'
+    : 'Describe the task in plain English. Scripts that only read data run right away. Anything that changes or deletes waits for your approval.'));
   const chips = el('div', 'chips');
-  EXAMPLES.forEach(t => {
+  EXAMPLES.filter(t => !phone || !t.startsWith('Disable')).forEach(t => {
     const b = el('button', 'chip', t);
     b.type = 'button';
     b.onclick = () => { input.value = t; submit(); };
@@ -74,6 +75,7 @@ function outputBlock(r, title) {
 function historyText(data, result) {
   let t = data.explanation || '';
   if (data.powershell_code) t += '\n\n```powershell\n' + data.powershell_code + '\n```';
+  if (data.not_run) t += '\n\n(Not run: ' + data.not_run + ')';
   if (data.preview && !result) t += '\n\nWhat it will change (not run yet):\n' + data.preview.stdout.trim().slice(0, 4000);
   if (result) {
     const out = (result.stdout + (result.stderr ? '\nERRORS:\n' + result.stderr : '')).trim();
@@ -100,7 +102,7 @@ function renderBot(data) {
     if (data.target) wrap.append(el('div', 'target-line', `Target: ${data.target.name}` + (data.target.recording_server ? ` on ${data.target.recording_server}` : '')));
     const card = el('div', 'code-card' + (needs ? ' changes' : ''));
     const head = el('div', 'code-head');
-    head.append(el('span', 'tag', needs ? 'Changes your system. Approval needed' : 'Read-only. Ran automatically'));
+    head.append(el('span', 'tag', needs ? 'Changes your system. Approval needed' : data.not_run ? 'Not run' : 'Read-only. Ran automatically'));
     const copy = el('button', 'copy', 'Copy');
     copy.type = 'button';
     copy.onclick = async () => {
@@ -130,6 +132,7 @@ function renderBot(data) {
       card.append(el('div', 'reasons', 'The assistant marked this read-only, but a safety check found: ' + data.forced_reasons.join(', ') + '.'));
     }
 
+    if (data.not_run) card.append(el('div', 'reasons', data.not_run));
     (data.warnings || []).forEach(w => card.append(el('div', 'reasons', w)));
 
     if (data.preview) {

@@ -90,6 +90,7 @@ function drawDash(d, age) {
     if ((g.servers || []).length) dashEl.append(dashServers(g));
   }
   else if (!d.error) now.append(el('p', null, 'Checking the system. The first figures take up to a minute.'));
+  if (phone) { dashEl.append(el('p', null, 'The history is on the PC. This page shows what your account can see right now.')); return; }
   dashEl.append(dashHistory(d.history));
   dashEl.append(dashPanels(d, g));
 }

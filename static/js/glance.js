@@ -42,5 +42,5 @@ async function loadGlance() {
 }
 function startGlance() {
   loadGlance(); loadUndo();
-  if (!glanceTimer) glanceTimer = setInterval(() => { loadGlance(); loadUndo(); loadDash(); }, 30000);
+  if (!glanceTimer) glanceTimer = setInterval(() => { loadGlance(); loadUndo(); loadDash(); if (!phone) loadPhones(); }, 30000);
 }

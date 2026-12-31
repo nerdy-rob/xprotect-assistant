@@ -29,6 +29,7 @@
 <div class="glance" id="glance" hidden></div>
 <div class="model-bar" id="updateBar" role="status" hidden></div>
 <div class="model-bar" id="modelBar" role="status" hidden></div>
+<div class="undo-bar" id="phoneBar" hidden></div>
 <div class="undo-bar" id="undoBar" hidden></div>
 <main id="scroller"><div id="chat"></div></main>
 <main id="dashMain" hidden><div class="dash" id="dash"></div></main>
@@ -84,10 +85,32 @@
   </form>
 </dialog>
 
+<!-- Only shown on a phone (phone.js) -->
+<dialog id="phoneDlg" aria-labelledby="phoneTitle">
+  <form id="phoneForm">
+    <h2 id="phoneTitle">Sign in</h2>
+    <p class="hint">Use your own XProtect account. You see what that account may see, and nothing can be changed from here.</p>
+    <p class="changes-note" id="phonePlain" hidden>This connection is not encrypted. Someone on the same network could read your password. Only sign in on a network you trust.</p>
+    <label class="field">User name
+      <input id="pUser" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="username">
+    </label>
+    <label class="field">Password
+      <input id="pPass" type="password" autocomplete="current-password">
+    </label>
+    <fieldset class="auth">
+      <legend>Kind of account</legend>
+      <label><input type="radio" name="pKind" value="windows" checked> Windows or Active Directory (DOMAIN\user)</label>
+      <label><input type="radio" name="pKind" value="basic"> Milestone basic user</label>
+    </fieldset>
+    <div class="conn-error" id="phoneError" role="alert" hidden></div>
+    <div class="dlg-actions"><button type="submit" class="send" id="phoneGo">Sign in</button></div>
+  </form>
+</dialog>
+
 <dialog id="repDlg" aria-labelledby="repTitle">
   <div id="repList">
     <h2 id="repTitle">Reports and actions</h2>
-    <p class="hint">Built-in scripts that run without the AI model. Actions that change XProtect show the script and wait for Approve &amp; Execute. To run a report automatically, use <a href="#" id="repToSch">Scheduled reports</a>.</p>
+    <p class="hint" id="repHint">Built-in scripts that run without the AI model. Actions that change XProtect show the script and wait for Approve &amp; Execute. To run a report automatically, use <a href="#" id="repToSch">Scheduled reports</a>.</p>
     <div id="repGroups"></div>
     <div class="dlg-actions"><button type="button" class="discard" id="repClose">Close</button></div>
   </div>
@@ -152,6 +175,7 @@
 <!-- Plain scripts that share one scope, in this order: core.js first, main.js last (see docs/DEVELOPMENT.md) -->
 <script src="/static/js/core.js"></script>
 <script src="/static/js/connection.js"></script>
+<script src="/static/js/phone.js"></script>
 <script src="/static/js/model.js"></script>
 <script src="/static/js/glance.js"></script>
 <script src="/static/js/dashboard.js"></script>

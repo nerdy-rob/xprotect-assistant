@@ -167,7 +167,7 @@ public sealed partial class Assistant
     // ------------------------------------------------------------------ status strip
 
     private JsonNode? _glanceData;
-    private double _glanceTs;
+    private double _glanceTs, _glanceTried;
     private volatile bool _glanceRunning;
     private string _glanceError = "";
     private string? _glanceProfile = "";
@@ -176,7 +176,7 @@ public sealed partial class Assistant
     public async Task RefreshGlance()
     {
         if (_glanceRunning || !Conn.Connected) return;
-        _glanceRunning = true;
+        _glanceRunning = true; _glanceTried = Now();
         var profile = Conn.Profile;
         try
         {
@@ -192,7 +192,7 @@ public sealed partial class Assistant
             if (m.Success && Conn.Profile == profile)
             {
                 _glanceData = JsonNode.Parse(m.Groups[1].Value);
-                if (_glanceData is JsonObject snap && !string.IsNullOrEmpty(profile)) History.Add(profile, Now(), snap);
+                if (!ViewOnly && _glanceData is JsonObject snap && !string.IsNullOrEmpty(profile)) History.Add(profile, Now(), snap);
                 _glanceTs = Now(); _glanceError = ""; _glanceProfile = profile;
             }
             else if (!m.Success)
@@ -285,7 +285,7 @@ public sealed partial class Assistant
         var o = Glance();
         var profile = Conn.Connected ? Conn.Profile : null;
         o["server"] = Conn.Name ?? Conn.Server;
-        if (string.IsNullOrEmpty(profile)) return o;
+        if (string.IsNullOrEmpty(profile) || ViewOnly) return o;   // the history was read with the PC's account
         o["first_seen"] = History.FirstSeen(profile);
         o["history"] = History.Series(profile, hours, Now(), Settings.GlanceMinutes);
         o["yesterday"] = History.Yesterday(profile, Now());
@@ -307,6 +307,13 @@ public sealed partial class Assistant
             ["age"] = same && _glanceTs > 0 ? Now() - _glanceTs : null,
             ["error"] = _glanceError,
         };
+    }
+
+    /// <summary>For a phone, which has no loop of its own: checks again when someone looks and the figures are old.</summary>
+    public void RefreshGlanceIfOld()
+    {
+        if (Settings.GlanceMinutes > 0 && Conn.Connected && !_glanceRunning && Now() - _glanceTried >= Settings.GlanceMinutes * 60)
+            _ = Task.Run(RefreshGlance);
     }
 
     public JsonObject StartGlanceRefresh()

@@ -7,6 +7,7 @@ const sendBtn = document.getElementById('send');
 const statusEl = document.getElementById('status');
 
 // What the model sees. Assistant turns include the script and, once run, its output.
+let phone = null;   // set when the page is served to a phone: { signed_in, user, https } (phone.js)
 const history = [];
 let busy = false;
 

@@ -104,7 +104,9 @@ password) and `scheduled_undo.json`.
 | `GLANCE_MINUTES` | 5 | minutes between checks for the status strip and dashboard; 0 turns both off |
 | `HISTORY_DAYS` | 90 | days of checks kept for the dashboard's charts |
 | `DASHBOARD_RETENTION_HOURS` | 24 | hours between the dashboard's retention checks; 0 turns them off |
-| `HOST`, `PORT` | 127.0.0.1, 8000 | where the page is served |
+| `HOST`, `PORT` | 127.0.0.1, 8000 | where the page is served, for this PC only |
+| `PHONE_ACCESS`, `PHONE_PORT` | 0, 8001 | 1 opens a view-only page for phones on the local network; see [On a phone](#on-a-phone) |
+| `PHONE_CERTIFICATE`, `PHONE_CERTIFICATE_PASSWORD` | empty | a `.pfx` certificate file and its password, for HTTPS on the phone page |
 
 `XProtectAssistant.exe --selftest "list all cameras"` asks the configured AI one question without
 connecting to XProtect and prints the reply, which is a quick way to check the model works on a PC.
@@ -117,6 +119,33 @@ ways on the last connection, changes nothing in XProtect, and also saves the res
 add report names from `data/reports.json` to time others.
 
 The installer is not code-signed yet, so Chrome and Windows SmartScreen may warn about it.
+
+## On a phone
+
+A phone on the same network can open XProtect Assistant in its browser, view only. This is off until you switch it on:
+
+1. Open the settings (tray icon > Settings), set `PHONE_ACCESS=1` and restart the app. If the settings file does not have that
+   line yet, add it.
+2. Allow it through Windows Firewall when Windows asks, for private networks only. If it does not ask, run this in an
+   administrator PowerShell window:
+   `New-NetFirewallRule -DisplayName 'XProtect Assistant phones' -Direction Inbound -Protocol TCP -LocalPort 8001 -Profile Private,Domain -Action Allow`
+3. Connect the app to XProtect on the PC. The page there then shows the address for phones, such as `http://192.168.1.20:8001`.
+4. Open that address on the phone and sign in with an XProtect account (Windows, Active Directory or Milestone basic user).
+
+Each phone uses its own account, so it sees what that account may see in XProtect. Disk space is the exception: like the rest
+of the app, it is read with the Windows account of the PC. The built-in reports that only read, the dashboard's current
+figures and questions to the AI work. Nothing can be changed: the phone page has a port of its own without the calls that
+change things, and a script from the AI only runs if every command in it is on a short list of reads. Server health and the
+configuration backup are only on the PC, as are schedules, settings and the dashboard's history.
+
+A phone is signed out after an hour without use, after 12 hours, when the app closes, or from the page on the PC. Until then
+MilestonePSTools keeps its sign-in on the PC, encrypted for your Windows account. After five wrong passwords a phone has to
+wait 15 minutes.
+
+**HTTPS is optional.** Without it, the password crosses your network unencrypted, and the sign-in page says so. To use it, set
+`PHONE_CERTIFICATE` to a `.pfx` file whose certificate the phones trust.
+
+**Do not open this port to the internet.** Access from outside your network is yours to set up and secure.
 
 ## Connecting to XProtect
 
@@ -212,7 +241,7 @@ has changed since it was shown, nothing is changed and you are asked to run the 
 1x1 view with one HTML page tile set to the app's address. Things to know:
 
 - `http://127.0.0.1:8000` means the PC running Smart Client, so the app has to run on that PC. To show an app
-  running elsewhere, use that PC's address and let the app accept connections from other PCs (`HOST` in the settings). Anyone who can reach it can then use it, so only do that on a trusted network.
+  running elsewhere, switch on [phone access](#on-a-phone) there and use that address: view only, with a sign-in.
 - Smart Client shows the page in its Standard display mode (the Edge engine). Smart Client cannot use that
   mode when it is run as administrator, and shows a message in the tile instead.
 - Users see the view if their role has access to the view group (Management Client, Client > View groups).

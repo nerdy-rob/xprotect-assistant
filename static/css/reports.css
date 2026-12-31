@@ -45,7 +45,7 @@ pre.preview { max-height: 320px; overflow: auto; }
   display: block; width: 100%; margin-top: 5px; font: inherit; color: var(--text); color-scheme: dark;
   background: var(--base); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
 .rep-form .field select:focus, .rep-form .field input:focus { outline: none; border-color: var(--accent); }
-.rep-form .changes-note { color: var(--change); font-size: 13.5px; margin: 0 0 14px; }
+.rep-form .changes-note, #phonePlain { color: var(--change); font-size: 13.5px; margin: 0 0 14px; }
 .quick button.more { border-style: dashed; }
 
 /* scheduled reports window and wizard */

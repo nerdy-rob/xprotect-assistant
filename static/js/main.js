@@ -5,8 +5,10 @@
 const updateBar = document.getElementById('updateBar');
 let pageVersion = null;
 async function checkVersion() {
-  let version;
-  try { version = (await fetch('/api/status').then(r => r.json())).version; } catch { return; }   // the app is not running just now
+  let s;
+  try { s = await fetch('/api/status').then(r => r.json()); } catch { return; }   // the app is not running just now
+  const version = s.version;
+  if (phone && phone.signed_in && s.phone && !s.phone.signed_in) { phoneSignedOut(); return; }
   if (!version) return;
   pageVersion = pageVersion || version;
   if (version === pageVersion || !updateBar.hidden) return;
@@ -20,6 +22,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 
 async function init() {
   checkVersion(); setInterval(checkVersion, 30000);
+  if (!await startPhone()) return;   // on a phone, everything waits for the sign-in
+  renderEmpty();
   loadReports();
   if (location.hash === '#dashboard') showView(true);
   startGlance();
@@ -30,5 +34,4 @@ async function init() {
 }
 
 if (onTouch) input.blur();
-renderEmpty();
 init();

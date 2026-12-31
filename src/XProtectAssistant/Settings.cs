@@ -85,6 +85,12 @@ public sealed class Settings
     public double RetentionHours => GetDouble("DASHBOARD_RETENTION_HOURS", 24);
     public string Host => Get("HOST", "127.0.0.1");
     public int Port => GetInt("PORT", 8000);
+    /// <summary>Lets phones and other computers on the local network open the page: view only, each with its own sign-in.</summary>
+    public bool PhoneAccess => Get("PHONE_ACCESS", "0").ToLowerInvariant() is "1" or "true" or "yes" or "on";
+    public int PhonePort => GetInt("PHONE_PORT", 8001);
+    /// <summary>A .pfx file with a certificate, for HTTPS. Without one, phones use plain HTTP.</summary>
+    public string PhoneCertificate => Get("PHONE_CERTIFICATE").Trim('"');
+    public string PhoneCertificatePassword => Get("PHONE_CERTIFICATE_PASSWORD");
     public string PowerShellExe => Get("POWERSHELL_EXE").Trim('"');
 
     public string UserEnvPath => Path.Combine(UserDir, ".env");
@@ -146,5 +152,12 @@ public sealed class Settings
 
         HOST=127.0.0.1
         PORT=8000
+
+        # 1 lets phones on the local network open the page on PHONE_PORT: view only, and each signs in to XProtect
+        PHONE_ACCESS=0
+        PHONE_PORT=8001
+        # Optional HTTPS for phones: a .pfx certificate file and its password. Without it, passwords cross the network unencrypted
+        PHONE_CERTIFICATE=
+        PHONE_CERTIFICATE_PASSWORD=
         """;
 }

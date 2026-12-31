@@ -151,6 +151,8 @@ var llm = LlmFactory.Create(settings, http, models);
 var assistant = new Assistant(settings, CommandIndex.Load(dataDirs), ReportCatalog.Load(Path.Combine(appDir, "data")),
                               new PowerShellRunner(settings), llm);
 builder.Services.AddSingleton(assistant);
+var phones = new PhoneServer(settings, assistant,
+    profile => new Assistant(settings, assistant.Index, assistant.Catalog, new PowerShellRunner(settings), llm, profile), staticDir);
 var schedules = new ScheduleStore(assistant);
 var email = new EmailSender(settings, http);
 schedules.Email = email;
@@ -162,7 +164,10 @@ var stopping = app.Lifetime.ApplicationStopping;
 app.Use(async (ctx, next) =>
 {
     var host = ctx.Request.Host.Host.ToLowerInvariant();
-    if (host is not ("127.0.0.1" or "localhost" or "[::1]" or "::1"))
+    // The name can be made up by the caller, so the address it comes from must be this PC too (HOST can be 0.0.0.0).
+    var from = ctx.Connection.RemoteIpAddress;
+    var here = from is null || System.Net.IPAddress.IsLoopback(from) || from.Equals(ctx.Connection.LocalIpAddress);
+    if (!here || host is not ("127.0.0.1" or "localhost" or "[::1]" or "::1"))
     {
         await Detail(ctx, 403, "Local access only.");
         return;
@@ -209,15 +214,9 @@ app.MapPost("/api/execute", async (HttpRequest req) =>
     Json(await assistant.Execute(ModelReply.Str((await Body(req))["approval_id"]))));
 app.MapGet("/api/connection", () => Json(assistant.ConnectionState()));
 app.MapPost("/api/connect", async (HttpRequest req) => Json(await assistant.Connect(await Body(req))));
-app.MapGet("/api/download/{fid}/{name}", (string fid, string name) =>
-{
-    if (!PowerShellRunner.DownloadIdRe.IsMatch(fid) || !PowerShellRunner.DownloadNameRe.IsMatch(name))
-        throw new ApiException(404, "Not found.");
-    var path = Path.Combine(PowerShellRunner.DownloadDir, fid, name);
-    if (!File.Exists(path)) throw new ApiException(404, "This download has expired. Run the report again.");
-    var type = PowerShellRunner.DownloadTypes.GetValueOrDefault(Path.GetExtension(path)) ?? "application/octet-stream";
-    return Results.File(path, type, name);
-});
+app.MapGet("/api/download/{fid}/{name}", (string fid, string name) => PhoneServer.Download(fid, name));
+app.MapGet("/api/phones", () => Json(phones.State()));
+app.MapPost("/api/phones/signout", async () => { await phones.SignOutAll(); return Json(phones.State()); });
 // The built-in model: its state, download it, stop, or install it from a zip chosen on this PC.
 app.MapGet("/api/model", () => Json(models.Status()));
 app.MapPost("/api/model/download", () => { models.Start(); return Json(models.Status()); });
@@ -273,6 +272,7 @@ _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));
 _ = Task.Run(() => assistant.RetentionLoop(stopping));
 _ = Task.Run(() => schedules.Loop(stopping));
+var phonesStarted = Task.Run(phones.StartAsync);
 if (llm is LocalLlm local)
 {
     models.Installed = async () => { await local.ReloadAsync(); models.RemoveOld(); };
@@ -304,6 +304,8 @@ catch (Exception e)
     Tray.ShowError($"XProtect Assistant stopped: {e.Message}\n\nDetails are in {Tray.LogPath(settings)}");
     return 1;
 }
+await phonesStarted;
+await phones.StopAsync();
 Console.WriteLine("Stopped.");
 return 0;
 

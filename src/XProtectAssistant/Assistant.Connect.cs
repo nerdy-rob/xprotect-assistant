@@ -7,6 +7,8 @@ namespace XProtectAssistant;
 public sealed partial class Assistant
 {
     private readonly string ConnFile;
+    // MilestonePSTools keeps all saved connections in one file, so only one script at a time may change it.
+    private static readonly SemaphoreSlim ProfileLock = new(1, 1);
     private static readonly Regex ServerRe = new(@"^https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~\-/]*)?$", RegexOptions.IgnoreCase);
 
     // Parameters travel in environment variables and the password on stdin, so nothing user-supplied is ever
@@ -32,6 +34,7 @@ public sealed partial class Assistant
         $ms = Get-VmsManagementServer
         Write-Output ('CONNECTED|' + $ms.Name)
         } catch {
+            if ($env:XPA_PHONE -eq '1') { Remove-VmsConnectionProfile -Name $env:XPA_PROFILE -ErrorAction SilentlyContinue }
             # Milestone's errors can come without a text, and PowerShell then only shows a place in the module. So give the
             # kind of error as well, and the errors behind it.
             $seen = @()
@@ -97,6 +100,31 @@ public sealed partial class Assistant
         return "";
     }
 
+    public static string PhoneConnectHint(string text)
+    {
+        var t = text.ToLowerInvariant();
+        if (t.Contains("vmo61008") || t.Contains("sufficient permissions"))
+            return "That account has no role in XProtect that lets it sign in here. Ask your XProtect administrator.";
+        var hint = ConnectHint(text, "credential");
+        return hint.Contains("not accepted") || hint.Contains("locked out") || hint.Contains("could not be reached")
+            ? hint.Replace(" Details: ", "") : "Could not sign in. The log on the PC says why.";
+    }
+
+    /// <summary>Removes saved phone connections from this PC's MilestonePSTools.</summary>
+    public static async Task<bool> ForgetProfiles(PowerShellRunner ps, IReadOnlyCollection<string> profiles)
+    {
+        var names = profiles.Where(p => PhoneServer.ProfileRe.IsMatch(p)).ToList();
+        if (names.Count == 0) return true;
+        await ProfileLock.WaitAsync();
+        try
+        {
+            var r = await ps.RunAsync("$ErrorActionPreference = 'Stop'\nImport-Module MilestonePSTools\n" +
+                $"foreach ($n in @({string.Join(",", names.Select(n => $"'{n}'"))})) {{ if (Get-VmsConnectionProfile -Name $n -ErrorAction SilentlyContinue) {{ Remove-VmsConnectionProfile -Name $n }} }}\n'XPA_FORGOTTEN'", timeout: 60);
+            return r.ExitCode == 0 && r.Stdout.Contains("XPA_FORGOTTEN");
+        }
+        finally { ProfileLock.Release(); }
+    }
+
     public static string ProfileFor(string server)
     {
         var host = Uri.TryCreate(server, UriKind.Absolute, out var u) ? u.Host.Trim('[', ']').ToLowerInvariant() : "server";
@@ -127,7 +155,7 @@ public sealed partial class Assistant
     public JsonObject ConnectionState()
     {
         var o = Conn.ToJson();
-        o["recent"] = new JsonArray(LoadRecent().Select(r => (JsonNode)r).ToArray());
+        o["recent"] = ViewOnly ? new JsonArray() : new JsonArray(LoadRecent().Select(r => (JsonNode)r).ToArray());
         return o;
     }
 
@@ -135,12 +163,14 @@ public sealed partial class Assistant
     {
         var mode = ModelReply.Str(req["mode"]);
         if (mode is not ("windows" or "credential" or "basic" or "profile")) throw new ApiException(422, "Choose how to sign in.");
+        // A phone never gets the Windows account or the saved connections of this PC.
+        if (ViewOnly && mode is not ("credential" or "basic")) throw new ApiException(422, "Enter a user name and password.");
         var env = new Dictionary<string, string>();
         var stdin = "";
         var username = "";
         var secureOnly = ModelReply.Truthy(req["secure_only"]);
         var includeChild = ModelReply.Truthy(req["include_child_sites"]);
-        var known = LoadRecent().ToDictionary(r => ModelReply.Str(r["profile"]), r => r);
+        var known = (ViewOnly ? new() : LoadRecent()).ToDictionary(r => ModelReply.Str(r["profile"]), r => r);
         string profile;
         string? server;
         if (mode == "profile")
@@ -152,7 +182,7 @@ public sealed partial class Assistant
         else
         {
             server = NormalizeServer(ModelReply.Str(req["server"]));
-            profile = ProfileFor(server);
+            profile = _phoneProfile ?? ProfileFor(server);
             env["XPA_SERVER"] = server;
             if (secureOnly) env["XPA_SECURE"] = "1";
             if (mode is "credential" or "basic")
@@ -170,12 +200,23 @@ public sealed partial class Assistant
         env["XPA_PROFILE"] = profile;
         if (includeChild) env["XPA_CHILD"] = "1";
 
-        var result = await Ps.RunAsync(ConnectScript, env, stdin, Settings.ConnectTimeout);
+        if (ViewOnly) env["XPA_PHONE"] = "1";
+
+        PsResult result;
+        await ProfileLock.WaitAsync();
+        try { result = await Ps.RunAsync(ConnectScript, env, stdin, Settings.ConnectTimeout); }
+        finally { ProfileLock.Release(); }
         var match = Regex.Match(result.Stdout, @"CONNECTED\|(.*)");
         if (result.ExitCode != 0 || !match.Success)
         {
             var text = (result.Stderr.Length > 0 ? result.Stderr : result.Stdout).Trim();
             var detail = ConnectError(text);
+            if (ViewOnly)
+            {
+                // The details can name servers, and nobody has signed in yet: they go to the log on the PC.
+                Console.WriteLine("A phone could not sign in: " + detail);
+                throw new ApiException(401, PhoneConnectHint(text));
+            }
             detail = ConnectHint(text, mode) + detail;
             if (mode == "profile") detail += " (If this profile no longer exists, connect again with the server address.)";
             throw new ApiException(401, detail);
@@ -185,6 +226,7 @@ public sealed partial class Assistant
         Conn.Connected = true; Conn.Profile = profile; Conn.Server = server; Conn.Auth = mode;
         Conn.Name = msName.Length > 0 ? msName : server ?? profile;
         Conn.IncludeChildSites = includeChild;
+        if (ViewOnly) return ConnectionState();
         var prior = known.GetValueOrDefault(profile) ?? new JsonObject();
         SaveRecent(new JsonObject
         {
