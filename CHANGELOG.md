@@ -8,6 +8,8 @@
 - The page has an icon and a name for a phone's home screen.
 - **Phones on the local network** can open the page, view only, each signed in with its own XProtect account. Off until you
   set `PHONE_ACCESS=1`; HTTPS is optional. See "On a phone" in the README.
+- A script from the AI that calls an action by its name, such as `ForEach-Object Delete`, now waits for approval. Before, it
+  counted as read-only.
 - With `HOST` set to more than this PC, another computer could pretend to be this PC and use the page. It is now refused.
 
 ## 2.3.5

@@ -70,6 +70,33 @@ public sealed class ScriptCheckTests : IDisposable
         return a;
     }
 
+    [Theory]
+    [InlineData("Get-VmsCamera | ForEach-Object Delete", true)]
+    [InlineData("Get-VmsCamera | % -MemberName 'Delete'", true)]
+    [InlineData("Get-VmsCamera | ForEach-Object -Member:Delete", true)]
+    [InlineData("Get-VmsCamera | ForEach-Object ChangeIt 1", true)]
+    [InlineData("Get-VmsCamera | ForEach-Object -MemberName Any -ArgumentList 1", true)]
+    [InlineData("$m = 'Delete'; Get-VmsCamera | ForEach-Object $m", true)]
+    [InlineData("$m = 'Delete'; (Get-VmsCamera).$m()", true)]
+    [InlineData("(Get-VmsCamera).'Delete'()", true)]
+    [InlineData("Get-VmsCamera | ForEach-Object Name", false)]
+    [InlineData("Get-VmsCamera | ForEach-Object Settings", false)]
+    [InlineData("Get-VmsCamera | ForEach-Object -MemberName StartTime", false)]
+    [InlineData("Get-VmsCamera | ForEach-Object { $_.Name.ToUpper() } -End { 'x' } -ErrorAction Stop", false)]
+    [InlineData("foreach ($c in Get-VmsCamera) { $c.Name.Trim() }", false)]
+    public async Task AMethodCalledByNameNeedsApproval(string script, bool needs)
+    {
+        var a = NewAssistant(new FakeLlm(script));
+        var check = await a.CheckScript(script);
+        Assert.True(check.Checked);
+        Assert.Empty(check.Missing);
+        Assert.Equal(needs ? new[] { "runs a method by name" } : Array.Empty<string>(), check.Reasons);
+        if (!script.Contains("ForEach-Object Delete")) return;
+        var r = await Ask(new FakeLlm(script), Question);   // and through the whole chat
+        Assert.True((bool)r["requires_approval"]!);
+        Assert.Null(r["result"]);
+    }
+
     private static Task<JsonObject> Ask(ILlm llm, string text) => NewAssistant(llm).Chat(new JsonObject
     {
         ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = text }),

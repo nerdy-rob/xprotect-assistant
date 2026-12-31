@@ -136,6 +136,25 @@ public sealed partial class Assistant
         "foreach ($f in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { 'XPA_FUN|' + $f.Name }\n" +
         // Dot-sourcing something worked out while it runs ('. $x') has no name to check; '&' is caught by Safety.
         "if ($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] -and $args[0].InvocationOperator -eq 'Dot' -and -not $args[0].GetCommandName() }, $true)) { 'XPA_CMD|1|code chosen while the script runs' }\n" +
+        // A method can also be called by its name as text: ForEach-Object Delete, $x.'Delete'(), $x.$name(). Safety only sees
+        // .Delete(). ForEach-Object Name reads a property, so a plain name only counts when it sounds like an action.
+        "$act = '^(?!address|setting|runn)(save|update|delete|remove|add|set|clear|invoke|start|stop|kill|create|execute|run|move|copy|change|enable|disable|reset|restart|send|trigger|close|rename|write|import|replace|assign)(?!.*(time|date|ed|count|name|id)$)'\n" +
+        "foreach ($m in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {\n" +
+        "  if ($m.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $m.Member.StringConstantType -ne 'BareWord') { 'XPA_CMD|1|a method by name' }\n" +
+        "}\n" +
+        "foreach ($c in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] -and $args[0].GetCommandName() -in 'ForEach-Object', 'foreach', '%' }, $true)) {\n" +
+        "  $for = ''; $given = 0\n" +
+        "  foreach ($e in @($c.CommandElements | Select-Object -Skip 1)) {\n" +
+        "    if ($e -is [System.Management.Automation.Language.CommandParameterAst]) {\n" +
+        "      $for = $e.ParameterName; if (-not $e.Argument) { if ($for -match '^(verbose|vb|debug|db|whatif|wi|confirm|cf|asjob|usenewrunspace)$') { $for = '' }; continue }\n" +
+        "      $e = $e.Argument\n" +
+        "    }\n" +
+        "    $was = $for; $for = ''\n" +
+        "    if ($e -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or ($was -and $was -notmatch '^(m|arg)')) { continue }\n" +
+        "    $given++\n" +
+        "    if ($given -gt 1 -or $was -match '^arg' -or $e -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $e.Value -match $act) { 'XPA_CMD|1|a method by name' }\n" +
+        "  }\n" +
+        "}\n" +
         "$names = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Sort-Object -Unique)\n" +
         "foreach ($n in $names) {\n" +
         "  $known = ($n -match '^[A-Za-z]+-\\w+$') -or [bool](Get-Command -Name ([WildcardPattern]::Escape($n)) -ErrorAction SilentlyContinue)\n" +
