@@ -69,7 +69,7 @@ jobs:
           ./training/parse_examples.ps1
       - name: Test
         run: dotnet test XProtectAssistant.slnx -c Release --no-build --logger "console;verbosity=normal"
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Test the page in a browser (served by the app just built, in the Edge that Windows has)
