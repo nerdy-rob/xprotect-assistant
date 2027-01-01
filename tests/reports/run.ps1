@@ -366,7 +366,7 @@ try {
     $global:Store = @{
         'prefix=Hotfixes/26.1/' = New-BlobList ((New-Blob ($rs -f '202611251247', '3176.exe') 'Wed, 25 Nov 2026 12:52:21 GMT') + (New-Blob ($rs -f '202611251247', '3176.exe.integrity.xml') 'Wed, 25 Nov 2026 12:52:21 GMT') + (New-Blob ($rs -f '202606161933', '999.exe') 'Wed, 17 Jun 2026 07:28:29 GMT')) 'page 2'
         '&marker=page%202' = New-BlobList ((New-Blob 'Hotfixes/26.1/ManagementServer/Milestone.Hotfix.202611251445.MS.26.1.19310.3178.exe' 'Thu, 26 Nov 2026 08:32:26 GMT') + (New-Blob 'Hotfixes/26.1/APIGateway/Milestone XProtect API Gateway 2026 R1 Installer.exe' 'Fri, 27 Nov 2026 10:06:46 GMT') + (New-Blob 'Hotfixes/26.1/LPRServer/Milestone XProtect LPR Server 2026 R1 Installer.exe' 'Fri, 27 Nov 2026 10:06:46 GMT')) ''
-        '3176.ReleaseNotes.txt' = "Changes:`r`n`r`n- MCC-1 - 16/06/2026 - Fixed a crash`r`n- MCC-2 - 4/11/2026 - Fixed a leak`r`n`r`nChanged Files:`r`n[ . ]`r`n"
+        '3176.ReleaseNotes.txt' = "Changes:`r`n`r`n- MCC-1 - 15/06/2026 - Fixed a crash`r`n- MCC-2 - 4/11/2026 - Fixed a vulnerability`r`n`r`nChanged Files:`r`n[ . ]`r`n"
         '3178.ReleaseNotes.txt' = "Changes:`n`n- XPF-3 - 20/11/2026 - Faster start`n"
     }
     $rsName = 'Milestone XProtect Recording Server 2026 R1 (64-bit)'
@@ -380,7 +380,7 @@ try {
     Check 'hotfixes: an installer without a number is not judged' ((& $part 'API Gateway').State -eq 'Check by hand' -and (& $part 'API Gateway').Published -eq '2026-11-27')
     Check 'hotfixes: nothing published for a part' ((& $part 'Milestone XProtect Event Server 2026 R1 (64-bit)').State -eq 'None published')
     Check 'hotfixes: other programs are left out, parts not found are named' ($o -notmatch 'Something else' -and $o -match 'not found on the computers that were read: LPR Server\.')
-    Check 'hotfixes: what they change' (@(Csv 'hotfix-changes').Count -eq 3 -and (Csv 'hotfix-changes' | Where-Object { $_.Number -eq 'MCC-2' }).Date -eq '2026-11-04')
+    Check 'hotfixes: what they change since the installed one' (@(Csv 'hotfix-changes').Count -eq 2 -and $o -match 'Security: 1 of these fix a vulnerability \(Recording Server\)' -and (Csv 'hotfix-changes' | Where-Object { $_.Number -eq 'MCC-2' }).Date -eq '2026-11-04')
     $global:Programs[1] = New-Program 'Milestone.Hotfix.202611251247.RS.26.1.19310.3176' '26.1.19310.3176' $rsName 'Milestone.Patch.RS'
     $global:Programs[2] = New-Program 'Milestone XProtect Management Server 2025 R3 (64-bit)' '25.3.17737.1'
     $o = Run 'hotfixes'
@@ -396,7 +396,7 @@ try {
     Reset
     $tell = Join-Path $env:XPA_OUT_DIR 'answer.json'; $told = Join-Path $env:XPA_OUT_DIR 'told.txt'
     $env:XPA_APP = Join-Path $env:XPA_OUT_DIR $(if ($env:OS -eq 'Windows_NT') { 'helper.cmd' } else { 'helper.sh' })
-    if ($env:OS -eq 'Windows_NT') { [IO.File]::WriteAllText($env:XPA_APP, "@findstr `"^^`" > `"$told`"`r`n@type `"$tell`"`r`n") }
+    if ($env:OS -eq 'Windows_NT') { [IO.File]::WriteAllText($env:XPA_APP, "@findstr `"^`" > `"$told`"`r`n@type `"$tell`"`r`n") }
     else { [IO.File]::WriteAllText($env:XPA_APP, "#!/bin/sh`ncat > '$told'`ncat '$tell'`n"); chmod +x $env:XPA_APP }
     function Get-LoginSettings { [pscustomobject]@{ Uri = 'http://mgmt/'; Guid = 'x'; IdentityTokenCache = [pscustomobject]@{ Token = 'TOKEN' } } }
     $say = { param($until) [IO.File]::WriteAllText($tell, '{"products":[{"product":"XProtect Smart Wall","expirationDate":"Unrestricted","carePlus":"Unrestricted","carePremium":""},{"product":"XProtect Corporate 2025 R3","expirationDate":"Unrestricted","carePlus":"' + $until + '","carePremium":"N/A"}]}') }

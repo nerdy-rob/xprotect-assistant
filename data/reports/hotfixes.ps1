@@ -49,10 +49,10 @@ try {
             $part = $Matches[1]; $file = $Matches[2]; $key = Get-Letters $part
             $when = [datetime]::MinValue
             $null = [datetime]::TryParse("$($b.SelectSingleNode('Properties/Last-Modified').InnerText)", [Globalization.CultureInfo]::InvariantCulture, 'AdjustToUniversal', [ref]$when)
-            if (-not $published[$key]) { $published[$key] = [pscustomobject]@{ Part = ($part -creplace '(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' '); Code = ''; Build = $null; Made = ''; Notes = ''; Installer = $null; Seen = $false } }
+            if (-not $published[$key]) { $published[$key] = [pscustomobject]@{ Part = ($part -creplace '(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' '); Code = ''; Build = $null; Made = ''; Notes = ''; Installer = $null; All = @{}; Seen = $false } }
             $p = $published[$key]
             if ($file -match '^Milestone\.Hotfix\.(\d{12})\.([A-Z]+)\.(\d+\.\d+\.\d+\.\d+)\.exe$') {
-                $build = [version]$Matches[3]
+                $build = [version]$Matches[3]; $p.All["$build"] = $Matches[1].Substring(0, 8)
                 if (-not $p.Build -or $build -gt $p.Build) { $p.Build = $build; $p.Code = $Matches[2]; $p.Made = $Matches[1]; $p.Notes = "$store/" + (($path -replace '\.exe$', '.ReleaseNotes.txt') -replace ' ', '%20') }
             } elseif ($file -match '\.(exe|msi|zip)$' -and $file -notmatch '^Milestone\.Hotfix\.' -and (-not $p.Installer -or $when -gt $p.Installer)) { $p.Installer = $when }
         }
@@ -133,17 +133,23 @@ if ($rows) { Show-Table @($rows | Select-Object -Property * -ExcludeProperty 'Re
 # 3. What the missing ones change, from Milestone's own notes
 $todo = @($rows | Where-Object { $_.State -in 'Newer hotfix out', 'Hotfix out' -and $_.'Release notes' } | Group-Object -Property 'Release notes' | Select-Object -First 8)
 $changes = foreach ($g in $todo) {
+    # Only what came after the installed one; everything when a server has none, or one that is no longer in the list
+    $part = @($published.Values | Where-Object { $_.Notes -eq $g.Name })[0]
+    $since = @($g.Group | ForEach-Object { "$($part.All["$($_.Installed)"])" } | Sort-Object)[0]
     try { $notes = Read-Web $g.Name } catch { "The release notes of the $($g.Group[0].Part) could not be read."; continue }
     foreach ($line in $notes -split "`r?`n") {
         if ($line -match '^\s*-\s*([A-Z]+-\d+)\s+-\s+(\d{1,2})/(\d{1,2})/(\d{4})\s+-\s+(.+)$') {
-            [pscustomobject][ordered]@{ Part = $g.Group[0].Part; Date = ('{0}-{1:00}-{2:00}' -f $Matches[4], [int]$Matches[3], [int]$Matches[2]); Change = $Matches[5].Trim(); Number = $Matches[1] }
+            $change = [pscustomobject][ordered]@{ Part = $g.Group[0].Part; Date = ('{0}-{1:00}-{2:00}' -f $Matches[4], [int]$Matches[3], [int]$Matches[2]); Change = $Matches[5].Trim(); Number = $Matches[1] }
+            if (-not $since -or ($change.Date -replace '-', '') -ge $since) { $change }
         }
     }
 }
 $said = @($changes | Where-Object { $_ -is [string] }); $changes = @($changes | Where-Object { $_ -isnot [string] } | Sort-Object -Property Part, @{ Expression = 'Date'; Descending = $true })
 if ($todo) {
-    "What the newest hotfixes change, from Milestone's release notes (a newer hotfix lists the earlier ones too, so some of these may be installed already)"
+    "What the newest hotfixes change, from Milestone's release notes. Where a hotfix is installed, only what came after it."
     $said
+    $holes = @($changes | Where-Object { $_.Change -match 'vulnerab' })
+    if ($holes) { "Security: $($holes.Count) of these fix a vulnerability ($((@($holes | ForEach-Object { $_.Part } | Select-Object -Unique)) -join ', '))." }
     if ($changes) { Show-Table $changes 60 -Csv 'hotfix-changes' }
     "The CSV hotfixes has the address of each one's release notes; the installer is next to them, with .exe instead of .ReleaseNotes.txt. Read the notes and make a backup before installing."
 }
