@@ -38,6 +38,8 @@ header {
 header h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: .01em; display: flex; align-items: center; gap: 9px; }
 header h1 img { display: block; }
 #version { font-size: 12px; color: var(--muted); margin-top: 2px; min-height: 1.55em; white-space: nowrap; }
+#checkUpdate { font-size: 12px; margin: 0; }
+#checkUpdate[hidden] { display: none; }
 #status { font-size: 13px; color: var(--muted); text-align: right; }
 #status .warn { color: var(--change); }
 
