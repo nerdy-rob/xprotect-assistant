@@ -450,6 +450,10 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
   two are not in the same domain, this PC must also trust the server: with the WinRM service running, run
   `Set-Item WSMan:\localhost\Client\TrustedHosts -Value 'SERVER-NAME' -Concatenate` here as administrator. To test it, run
   `Get-CimInstance Win32_LogicalDisk -ComputerName SERVER-NAME`. Not needed when the app runs on the recording server.
+- **WinRM says "A specified logon session does not exist" (0x8009030e)**: Windows has no password to send to that server,
+  for example because you sign in to this PC with a Microsoft account or a PIN. Save one for that server, as the user who
+  runs the app: `cmdkey /add:SERVER-NAME /user:SERVER-NAME\ACCOUNT /pass` asks for the password and keeps it in Windows
+  Credential Manager. The account must be an administrator on the server. `cmdkey /delete:SERVER-NAME` removes it.
 - **Recent log entries cannot be read on XProtect 2026 R1 or later**: the logs are now in VictoriaLogs on the management
   server, which only answers on that computer. Run the app there, or turn on WinRM on the management server as described
   above for recording servers. Do not open the VictoriaLogs ports (9428 to 9430) to other computers.

@@ -128,7 +128,10 @@ if ($unread) {
     'The other computers are read with Windows remote management (WinRM). It must be on there,'
     'and your Windows account must be an administrator on them.'
 }
-if (& $n 'Check by hand') { 'Check by hand: Milestone published a new installer without a hotfix number, or something is installed that cannot be compared with the list.' }
+if (& $n 'Check by hand') {
+    'Check by hand: Milestone published a new installer without a hotfix number,'
+    'or something is installed that cannot be compared with the list.'
+}
 if (& $n 'Other version') { "Other version: this program is not XProtect $releaseName, so its hotfixes were not looked up." }
 ''
 if ($rows) { Show-Table @($rows | Select-Object -Property * -ExcludeProperty 'Release notes'); Save-Csv $rows 'hotfixes' } else { 'No XProtect programs were found on the computers that could be read.' }
@@ -149,12 +152,14 @@ $changes = foreach ($g in $todo) {
 }
 $said = @($changes | Where-Object { $_ -is [string] }); $changes = @($changes | Where-Object { $_ -isnot [string] } | Sort-Object -Property Part, @{ Expression = 'Date'; Descending = $true })
 if ($todo) {
-    "What the newest hotfixes change, from Milestone's release notes. Where a hotfix is installed, only what came after it."
+    "What the newest hotfixes change, from Milestone's release notes."
+    'Where a hotfix is installed, only what came after it.'
     $said
     $holes = @($changes | Where-Object { $_.Change -match 'vulnerab' })
     if ($holes) { "Security: $($holes.Count) of these fix a vulnerability ($((@($holes | ForEach-Object { $_.Part } | Select-Object -Unique)) -join ', '))." }
     if ($changes) { Show-Table $changes 60 -Csv 'hotfix-changes' }
-    "The CSV hotfixes has the address of each one's release notes; the installer is next to them, with .exe instead of .ReleaseNotes.txt. Read the notes and make a backup before installing."
+    "hotfixes.csv has the address of each one's release notes. The installer has the same address,"
+    'with .exe instead of .ReleaseNotes.txt. Read the notes and make a backup before installing.'
 }
 # Without a look at every computer, at least what there is to compare by hand
 if ($unread -and $published.Count) {
@@ -165,4 +170,4 @@ if ($unread -and $published.Count) {
     }) -Csv 'hotfixes-published'
 }
 $other = @($published.Values | Where-Object { -not $_.Seen } | ForEach-Object { $_.Part } | Sort-Object)
-if ($other -and $read) { "Also published for $releaseName, for parts not found on the computers that were read: $($other -join ', ')." }
+if ($other -and $read) { "Also published for $releaseName,"; "for parts not found on the computers that were read: $($other -join ', ')." }
