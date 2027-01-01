@@ -299,6 +299,22 @@ jobs:
             throw "Waited too long: $What. $(Api '/api/update' | ConvertTo-Json -Compress)"
           }
           $server = Start-Process python -ArgumentList '-m', 'http.server', '8766', '--bind', '127.0.0.1', '--directory', $web -PassThru
+          # A release has its own product code. The same installer under another name would be refused (as a repair).
+          function AsNewProduct([string]$File) {
+            function Call($On, [string]$Name, [string]$How, $With) { $On.GetType().InvokeMember($Name, $How, $null, $On, $With) }
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $db = Call $installer OpenDatabase InvokeMethod @($File, 1)
+            foreach ($set in @{ ProductCode = [guid]::NewGuid().ToString('B').ToUpper(); ProductVersion = '99.0.0' }.GetEnumerator()) {
+              $view = Call $db OpenView InvokeMethod @("UPDATE ``Property`` SET ``Value`` = '$($set.Value)' WHERE ``Property`` = '$($set.Key)'")
+              Call $view Execute InvokeMethod $null | Out-Null
+              Call $view Close InvokeMethod $null | Out-Null
+            }
+            $info = Call $db SummaryInformation GetProperty @(1)
+            Call $info Property SetProperty @(9, [guid]::NewGuid().ToString('B').ToUpper()) | Out-Null   # the package code
+            Call $info Persist InvokeMethod $null | Out-Null
+            Call $db Commit InvokeMethod $null | Out-Null
+            foreach ($o in $view, $info, $db, $installer) { [Runtime.InteropServices.Marshal]::FinalReleaseComObject($o) | Out-Null }
+          }
           try {
             $env:UPDATE_URL = 'http://127.0.0.1:8766/latest'
             # First a release whose installer Windows refuses: the app must stay and say so.
@@ -314,13 +330,20 @@ jobs:
             if ($error1 -notmatch 'Windows Installer code') { throw 'Not the expected message' }
             if ((App).Id -ne $first) { throw 'The app did not survive the failed update' }
             # Then a good one.
-            Publish $new
+            Copy-Item $new next.msi
+            AsNewProduct (Get-Item next.msi).FullName
+            Publish next.msi
             Api '/api/update/check' Post | Out-Null
             Api '/api/update/install' Post | ConvertTo-Json -Compress | Write-Host
             WaitFor 'the new version to answer' { ($a = App) -and $a.Id -ne $first -and (Api '/api/update') }
             $after = Api '/api/update'
             $after | ConvertTo-Json -Compress | Write-Host
-            if ($after.error) { throw $after.error }
+            if ($after.error) {
+              Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'MsiInstaller' } -MaxEvents 12 | Format-List TimeCreated, Id, Message | Out-Host
+              throw $after.error
+            }
+            $shown = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'XProtect Assistant').DisplayVersion
+            if ("$shown" -ne '99.0.0') { throw "Windows shows version '$shown' after the update" }
             WaitFor 'the downloaded installer to be removed' { -not (Get-ChildItem "$env:LOCALAPPDATA\XProtectAssistant\updates") }
             Write-Host 'The app updated itself and started again.'
           } finally { Stop-Process -Id $server.Id -Force; App | Stop-Process -Force }
