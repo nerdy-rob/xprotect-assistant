@@ -51,7 +51,25 @@ const model = (over = {}) => ({ installed: true, up_to_date: true, name: 'test m
 const update = (over = {}) => ({ current: '0.0.0', available: false, latest: '0.0.0', notes: '', page: '', size: 0, can_install: true, checked: NOW,
   state: 'idle', done: 0, error: '', ...over });
 
+/** The settings window (SettingsEditor.Read), with one of each kind. */
+const settings = (values = {}, over = {}) => {
+  const item = (key, section, label, kind, value, more = {}) => ({ key, section, label, kind, help: '', when: '', value: values[key] ?? value, default: value, fixed: false, ...more });
+  const saved = k => ({ saved: !!(values.saved || []).includes(k), unreadable: false });
+  return { file: 'C:\\settings', restart: false, ...over, items: [
+    item('AI_PROVIDER', 'AI', 'Which AI to use', 'choice', 'local', { choices: [{ value: 'local', label: 'Built-in model', help: 'Free.' }, { value: 'anthropic', label: 'Claude', help: 'Needs a key.' }, { value: 'openai', label: 'OpenAI or compatible', help: 'Or your own server.' }] }),
+    item('LOCAL_DEVICE', 'AI', 'Run it on', 'choice', 'auto', { when: 'AI_PROVIDER=local', choices: [{ value: 'auto', label: 'Graphics card when possible', help: '' }, { value: 'cpu', label: 'Processor only', help: '' }] }),
+    item('ANTHROPIC_API_KEY', 'AI', 'API key', 'secret', '', { when: 'AI_PROVIDER=anthropic', ...saved('ANTHROPIC_API_KEY') }),
+    item('ANTHROPIC_MODEL', 'AI', 'Model', 'text', 'model-1', { when: 'AI_PROVIDER=anthropic' }),
+    item('PHONE_ACCESS', 'Phones', 'Let phones open the page', 'switch', '0'),
+    item('PHONE_CERTIFICATE', 'Phones', 'Certificate', 'file', '', { when: 'PHONE_ACCESS=1' }),
+    item('GLANCE_MINUTES', 'Dashboard', 'Check XProtect every', 'number', '5', { unit: 'minutes', min: 0, max: 1440 }),
+    item('HISTORY_DAYS', 'Dashboard', 'Keep history for', 'number', '90', { unit: 'days', min: 1, max: 730, fixed: true }),
+    item('PORT', 'General', 'Port of this page', 'number', '8000', { unit: '', min: 1, max: 65535 }),
+  ] };
+};
+
 const defaults = () => ({
+  'GET /api/settings': settings(),
   'GET /api/status': { version: '0.0.0', provider: 'local', model: 'test model', api_key_set: true, powershell: 'powershell.exe', commands: 500, docs: 400, model_status: 'ready' },
   'GET /api/phones': { on: false, error: '', https: false, signed_in: 0, addresses: [] },
   'GET /api/model': model(),
@@ -94,4 +112,4 @@ const test = base.test.extend({
   }, { auto: true }],
 });
 
-module.exports = { test, expect: base.expect, NOW, CONNECTED, DISCONNECTED, result, statusCheck, model, update, dashboard, fail, reports };
+module.exports = { test, expect: base.expect, NOW, CONNECTED, DISCONNECTED, result, statusCheck, model, update, settings, dashboard, fail, reports };

@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/static/css/charts.css">
 <link rel="stylesheet" href="/static/css/dashboard.css">
 <link rel="stylesheet" href="/static/css/reports.css">
+<link rel="stylesheet" href="/static/css/settings.css">
 <link rel="stylesheet" href="/static/css/overrides.css">
 </head>
 <body>
@@ -21,7 +22,8 @@
   <div>
     <h1><img src="/static/icon.svg" alt="" width="22" height="22">XProtect Assistant</h1>
     <div id="version"></div>
-    <button type="button" class="linkbtn" id="checkUpdate" hidden>Check for updates</button>
+    <span class="under-version"><button type="button" class="linkbtn" id="openSettings" hidden>Settings</button>
+    <button type="button" class="linkbtn" id="checkUpdate" hidden>Check for updates</button></span>
   </div>
   <nav class="tabs" aria-label="Views"><button type="button" id="tabChat" aria-current="page">Assistant</button><button type="button" id="tabDash">Dashboard</button></nav>
   <div id="status">Checking setup…</div>
@@ -81,6 +83,7 @@
 
     <div class="conn-error" id="connError" hidden></div>
     <div class="dlg-actions">
+      <button type="button" class="linkbtn" id="connSettings">Settings</button>
       <button type="button" class="discard" id="connCancel" hidden>Cancel</button>
       <button type="submit" class="send" id="connGo">Connect</button>
     </div>
@@ -136,6 +139,23 @@
     </section>
   </div>
   <div class="dlg-actions"><button type="button" class="discard" id="qrClose">Close</button></div>
+</dialog>
+
+<!-- Filled by settings.js from what the app says it has (SettingsEditor.cs) -->
+<dialog id="setDlg" aria-labelledby="setTitle">
+  <form id="setForm" autocomplete="off" novalidate>
+    <h2 id="setTitle">Settings</h2>
+    <div class="set-tabs" id="setTabs" role="tablist" aria-label="Kinds of settings"></div>
+    <div id="setBody"></div>
+    <div class="set-restart" id="setRestart" hidden></div>
+    <p class="set-note" id="setNote" role="status" hidden></p>
+    <div class="conn-error" id="setError" role="alert" hidden></div>
+    <div class="dlg-actions">
+      <button type="button" class="linkbtn" id="setFile">Open the settings file</button>
+      <button type="button" class="discard" id="setClose">Close</button>
+      <button type="submit" class="send" id="setSave" disabled>Save</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="repDlg" aria-labelledby="repTitle">
@@ -220,6 +240,7 @@
 <script src="/static/js/reports.js"></script>
 <script src="/static/js/schedules.js"></script>
 <script src="/static/js/email.js"></script>
+<script src="/static/js/settings.js"></script>
 <script src="/static/js/main.js"></script>
 </body>
 </html>

@@ -1,0 +1,37 @@
+/* The settings window (settings.js). */
+
+#setDlg { width: min(680px, 94vw); }
+#connSettings { margin: 0 auto 0 0; }
+.set-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0 18px; border-bottom: 1px solid var(--line); }
+.set-tabs button { font: inherit; font-size: 14px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 12px; cursor: pointer; }
+.set-tabs button:hover { color: var(--text); }
+.set-tabs [aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
+/* One height for every section, and only the settings scroll, so Save stays in sight */
+#setBody { height: min(510px, calc(92dvh - 240px)); min-height: 160px; overflow-y: auto; margin: 0 -12px 16px 0; padding-right: 12px; }
+.set-row { margin: 0 0 18px; }
+.set-row .hint { margin: 5px 0 0; font-size: 13px; }
+.set-label { display: block; font-size: 14px; margin-bottom: 5px; }
+.set-line { display: flex; align-items: center; gap: 8px; }
+.set-line input, .set-line select { flex: 1; min-width: 0; font: inherit; color: var(--text); color-scheme: dark; background: var(--base);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+.set-line .short { flex: 0 1 110px; }
+.set-line input:focus, .set-line select:focus { outline: none; border-color: var(--accent); }
+.set-line input:disabled, .set-line select:disabled, .set-choices:disabled { opacity: .6; }
+.set-unit { font-size: 14px; color: var(--muted); }
+.set-switch { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.set-switch input { width: 17px; height: 17px; flex: none; margin: 0; accent-color: var(--accent); }
+.set-switch + .hint { margin-left: 27px; }
+.set-choices { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.set-choices legend { font-size: 14px; padding: 0; margin-bottom: 6px; }
+.set-choices label { display: flex; gap: 11px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--base); cursor: pointer; }
+.set-choices label:hover { border-color: var(--line-hover); }
+.set-choices label:has(:checked) { border-color: var(--accent); }
+.set-choices input { margin: 4px 0 0; accent-color: var(--accent); }
+.set-choices small { display: block; color: var(--muted); font-size: 13px; }
+.set-local, .set-check, .set-restart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; }
+.set-restart { padding: 10px 13px; margin: 0 0 14px; border: 1px solid var(--change); border-radius: 8px; }
+.set-good, .set-note { color: var(--link); } .set-bad { color: var(--error); }
+.set-note { font-size: 14px; margin: 0 0 14px; }
+p.set-bad { font-size: 13px; margin: 5px 0 0; }
+#setDlg .dlg-actions { align-items: center; }
+#setFile { margin: 0 auto 0 0; font-size: 13px; }

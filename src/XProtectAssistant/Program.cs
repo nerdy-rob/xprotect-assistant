@@ -19,7 +19,10 @@ var startDir = Environment.CurrentDirectory;   // for a file name given on the c
 try { Environment.CurrentDirectory = AppContext.BaseDirectory; } catch (Exception) { }
 var settings = Settings.Load();
 var noBrowser = args.Contains("--no-browser");
-var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--settings") || args.Contains("--prompts") || args.Contains("--speedtest") || args.Contains("--install-model");
+var commandLine = args.Contains("--version") || args.Contains("--selftest") || args.Contains("--prompts") || args.Contains("--speedtest") || args.Contains("--install-model");
+// Started by the copy it replaces (Restart in the settings): wait until that one is gone, also because of its log file.
+if (args.FirstOrDefault(a => a.StartsWith("--after=", StringComparison.Ordinal)) is { } after && int.TryParse(after[8..], out var oldId))
+    try { using var old = Process.GetProcessById(oldId); old.WaitForExit(60_000); } catch (Exception) { }
 // The app has no console window: command-line options print to the console that started them, and the running
 // app writes its output to a log file (tray icon > Open log).
 if (commandLine) Tray.AttachParentConsole(); else if (!args.Contains("--console")) Tray.LogToFile(settings);
@@ -30,11 +33,6 @@ if (!File.Exists(settings.UserEnvPath))
 {
     try { File.WriteAllText(settings.UserEnvPath, Settings.DefaultEnv + Environment.NewLine); } catch (Exception) { }
     settings = Settings.Load();
-}
-if (args.Contains("--settings"))
-{
-    Process.Start(new ProcessStartInfo("notepad.exe", $"\"{settings.UserEnvPath}\"") { UseShellExecute = false });
-    return 0;
 }
 
 // --prompts in.jsonl out.jsonl: add the full prompt text the built-in model would get for each "question" (used to build
@@ -120,6 +118,8 @@ if (args.Length >= 1 && args[0] == "--speedtest")
 }
 
 var url = settings.AppUrl();
+// --settings (Start menu): the page with the settings open
+var firstPage = args.Contains("--settings") ? url + "/#settings" : url;
 if (PortInUse(settings.Host is "0.0.0.0" or "::" ? "127.0.0.1" : settings.Host, settings.Port))
 {
     var running = await RunningVersion(url);
@@ -132,14 +132,15 @@ if (PortInUse(settings.Host is "0.0.0.0" or "::" ? "127.0.0.1" : settings.Host, 
     else if (running is null)
     {
         Tray.ShowError($"Another program is using port {settings.Port}, so XProtect Assistant cannot start.\n\n" +
-                       $"Close that program, or open the settings (Start menu > XProtect Assistant settings) and change PORT.");
+                       "Close that program, or change PORT in the settings file, which opens now, and start XProtect Assistant again.");
+        Tray.OpenSettingsFile(settings);   // the settings window is on the page, which cannot open
         return 1;
     }
     if (running is not null)
     {
         // Already running (for example started from the Start menu twice): just open the page.
         Console.WriteLine($"XProtect Assistant is already running at {url}.");
-        if (!noBrowser) OpenBrowser(url);
+        if (!noBrowser) OpenBrowser(firstPage);
         return 0;
     }
 }
@@ -156,7 +157,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
 var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
 var models = new ModelStore(settings);
-var llm = LlmFactory.Create(settings, http, models);
+var llm = new CurrentLlm(settings, http, models);
 var assistant = new Assistant(settings, CommandIndex.Load(dataDirs), ReportCatalog.Load(Path.Combine(appDir, "data")),
                               new PowerShellRunner(settings), llm);
 builder.Services.AddSingleton(assistant);
@@ -164,6 +165,7 @@ var phones = new PhoneServer(settings, assistant,
     profile => new Assistant(settings, assistant.Index, assistant.Catalog, new PowerShellRunner(settings), llm, profile), staticDir);
 var schedules = new ScheduleStore(assistant);
 var updates = new AppUpdate(settings, () => assistant.Ps.Running > 0);
+var editor = new SettingsEditor(settings, http, assistant, phones, llm);
 var email = new EmailSender(settings, http);
 schedules.Email = email;
 
@@ -244,6 +246,26 @@ app.MapPost("/api/update/cancel", () => { updates.Cancel(); return Json(updates.
 app.MapGet("/api/schedules", () => Json(schedules.List()));
 app.MapPost("/api/schedules", async (HttpRequest req) => Json(schedules.Create(await Body(req))));
 app.MapPost("/api/schedules/{id}/{what}", async (string id, string what) => Json(await schedules.Change(id, what)));
+// The settings window. Keys and passwords are write-only: they are never sent back to the page.
+app.MapGet("/api/settings", () => Json(editor.Read()));
+app.MapPost("/api/settings", async (HttpRequest req) => Json(await editor.SaveAsync(await Body(req))));
+app.MapPost("/api/settings/check", async (HttpRequest req) => Json(await editor.CheckAsync(req.HttpContext.RequestAborted)));
+app.MapPost("/api/settings/browse", async (HttpRequest req) => Json(new JsonObject { ["path"] = await editor.BrowseAsync(ModelReply.Str((await Body(req))["key"])) }));
+app.MapPost("/api/settings/file", () => { Tray.OpenSettingsFile(settings); return Json(new JsonObject()); });
+app.MapPost("/api/settings/restart", () =>
+{
+    if (assistant.Ps.Running > 0) throw new ApiException(409, "A script is running. Restart when it has finished.");
+    try
+    {
+        var next = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        next.ArgumentList.Add("--no-browser");
+        next.ArgumentList.Add("--after=" + Environment.ProcessId);
+        using var started = Process.Start(next);
+    }
+    catch (Exception e) { throw new ApiException(500, "Could not restart: " + e.Message + ". Quit from the tray icon and start it again."); }
+    _ = Task.Run(async () => { await Task.Delay(500); app.Lifetime.StopApplication(); });   // after this answer has gone out
+    return Json(new JsonObject { ["url"] = settings.AppUrl() });
+});
 // Email for scheduled reports (Brevo). The key is write-only: it is never sent back to the page.
 app.MapGet("/api/email", () => Json(email.Status()));
 app.MapPost("/api/email", async (HttpRequest req) => Json(email.Save(await Body(req))));
@@ -282,6 +304,7 @@ app.MapGet("/", (HttpContext ctx) =>
     return Results.File(Path.Combine(staticDir, "index.html"), "text/html; charset=utf-8");
 });
 
+stopping.Register(Tray.HideIcon);
 stopping.Register(assistant.Ps.Dispose);   // closes the PowerShell kept open for reports
 _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));
@@ -289,27 +312,19 @@ _ = Task.Run(() => assistant.RetentionLoop(stopping));
 _ = Task.Run(() => schedules.Loop(stopping));
 _ = Task.Run(() => updates.Loop(stopping));
 var phonesStarted = Task.Run(phones.StartAsync);
-if (llm is LocalLlm local)
-{
-    models.Installed = async () => { await local.ReloadAsync(); models.RemoveOld(); };
-    _ = Task.Run(async () =>
-    {
-        await models.AdoptAsync(stopping);
-        if (local.Configured) await local.WarmUpAsync();
-        models.RemoveOld();
-        await models.AutoAsync(stopping);
-    });
-}
+editor.StartLocalModel = StartLocalModel;
+models.Installed = async () => { if (settings.Provider == "local") await llm.Local.ReloadAsync(); models.RemoveOld(); };
+if (llm.Name == "local") StartLocalModel();
 
 Console.WriteLine($"XProtect Assistant {Settings.Version} running at {url}  (tray icon > Quit to stop)");
 Console.WriteLine($"AI: {llm.Name} {llm.ModelLabel}. Settings: {settings.UserEnvPath}");
-if (!llm.Configured) Console.WriteLine($"Warning: {llm.Name} is not set up. Quick reports still work. Edit {settings.UserEnvPath}.");
+if (!llm.Configured) Console.WriteLine($"Warning: {llm.Name} is not set up. Quick reports still work. Open Settings on the page.");
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     Tray.RefreshStartupEntry();
     Tray.Run(settings, url, Path.Combine(staticDir, "icon.ico"), () => app.Lifetime.StopApplication(),
              () => assistant.Conn.Connected ? $"connected to {assistant.Conn.Name}" : "not connected");
-    if (!noBrowser) OpenBrowser(url);
+    if (!noBrowser) OpenBrowser(firstPage);
 });
 try
 {
@@ -325,6 +340,15 @@ await phonesStarted;
 await phones.StopAsync();
 Console.WriteLine("Stopped.");
 return 0;
+
+// Gets the built-in model ready in the background: when the app starts with it, and when the settings choose it.
+void StartLocalModel() => _ = Task.Run(async () =>
+{
+    await models.AdoptAsync(stopping);
+    if (llm.Local.Configured) await llm.Local.WarmUpAsync();
+    models.RemoveOld();
+    await models.AutoAsync(stopping);
+});
 
 // Stops other copies started from this same install folder. False if there are none or one could not be stopped.
 static bool StopOtherCopies()

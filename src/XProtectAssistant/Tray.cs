@@ -111,6 +111,16 @@ public static class Tray
         try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch (Exception) { }
     }
 
+    /// <summary>The settings file itself, for what the settings window does not have.</summary>
+    public static void OpenSettingsFile(Settings s)
+    {
+        try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{s.UserEnvPath}\"") { UseShellExecute = false }); } catch (Exception) { }
+    }
+
+    private static System.Windows.Forms.NotifyIcon? _icon;
+    /// <summary>Takes the icon away. Windows keeps showing it when the app just ends.</summary>
+    public static void HideIcon() { try { if (_icon is { } i) i.Visible = false; } catch (Exception) { } }
+
     /// <summary>Shows the tray icon on its own UI thread. quit is called when the user chooses Quit.</summary>
     public static Thread Run(Settings s, string url, string iconPath, Action quit, Func<string> status)
     {
@@ -130,7 +140,7 @@ public static class Tray
                 header, new System.Windows.Forms.ToolStripSeparator(), openItem,
                 new System.Windows.Forms.ToolStripMenuItem("Settings", null, (_, _) =>
                 {
-                    try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{s.UserEnvPath}\"") { UseShellExecute = false }); } catch (Exception) { }
+                    Open(url + "/#settings");
                 }),
                 new System.Windows.Forms.ToolStripMenuItem("Open log", null, (_, _) => Open(LogPath(s))),
                 startup, new System.Windows.Forms.ToolStripSeparator(),
@@ -140,6 +150,7 @@ public static class Tray
             {
                 Icon = icon, ContextMenuStrip = menu, Visible = true, Text = "XProtect Assistant",
             };
+            _icon = notify;
             notify.DoubleClick += (_, _) => Open(url);
             menu.Opening += (_, _) =>
             {
@@ -157,11 +168,11 @@ public static class Tray
 
     /// <summary>Windows' own folder picker, for the schedule wizard's Browse button (the browser cannot pick a folder
     /// path). Shown on top of other windows; returns null when cancelled.</summary>
-    public static Task<string?> BrowseFolder(string? start) => Browse(owner =>
+    public static Task<string?> BrowseFolder(string? start, string title = "Choose where XProtect Assistant saves scheduled reports") => Browse(owner =>
     {
         using var dlg = new System.Windows.Forms.FolderBrowserDialog
         {
-            Description = "Choose where XProtect Assistant saves scheduled reports",
+            Description = title,
             UseDescriptionForTitle = true, ShowNewFolderButton = true,
         };
         if (!string.IsNullOrEmpty(start) && Directory.Exists(start)) dlg.InitialDirectory = start;

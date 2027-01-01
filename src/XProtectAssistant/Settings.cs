@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace XProtectAssistant;
 
@@ -7,7 +9,8 @@ public sealed class Settings
 {
     public string AppDir { get; private init; } = AppContext.BaseDirectory;
     public string UserDir { get; private init; } = "";
-    private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
+    private volatile Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _saveLock = new();
 
     public static Settings Load(string? appDir = null, string? userDir = null)
     {
@@ -15,31 +18,66 @@ public sealed class Settings
         userDir ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XProtectAssistant");
         try { Directory.CreateDirectory(userDir); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         var s = new Settings { AppDir = appDir, UserDir = userDir };
-        s.ReadEnv(Path.Combine(appDir, ".env"));
-        s.ReadEnv(Path.Combine(userDir, ".env"));   // the user's own file wins over one beside the exe
+        s.Reload();
         return s;
+    }
+
+    private void Reload()
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        ReadEnv(Path.Combine(AppDir, ".env"), values);
+        ReadEnv(UserEnvPath, values);   // the user's own file wins over one beside the exe
+        _values = values;
+    }
+
+    /// <summary>Changes settings in the user's file and in this object. Everything else in the file stays as it was. An
+    /// empty value brings the default back.</summary>
+    public void Save(IReadOnlyDictionary<string, string> changes)
+    {
+        lock (_saveLock)
+        {
+            var lines = (File.Exists(UserEnvPath) ? File.ReadAllLines(UserEnvPath) : DefaultEnv.ReplaceLineEndings("\n").Split('\n')).ToList();
+            foreach (var (key, value) in changes)
+            {
+                if (value.Any(char.IsControl)) throw new ArgumentException($"{key} cannot hold more than one line.");
+                // Reading takes off one pair of quotes, and without them cuts the value at " #".
+                var quote = value.Contains('#') || value.StartsWith('"') || value.StartsWith('\'');
+                var line = $"{key}={(quote ? $"\"{value}\"" : value)}";
+                var at = lines.FindLastIndex(l => KeyOf(l).Equals(key, StringComparison.OrdinalIgnoreCase));   // the last one counts
+                if (at >= 0) lines[at] = line; else lines.Add(line);
+            }
+            Directory.CreateDirectory(UserDir);
+            var tmp = UserEnvPath + ".tmp";
+            File.WriteAllLines(tmp, lines);
+            File.Move(tmp, UserEnvPath, true);
+            Reload();
+        }
+    }
+
+    private static string KeyOf(string line)
+    {
+        line = line.Trim();
+        if (line.StartsWith("export ", StringComparison.Ordinal)) line = line[7..].TrimStart();
+        var eq = line.IndexOf('=');
+        return eq <= 0 || line.StartsWith('#') ? "" : line[..eq].Trim();
     }
 
     public static Settings FromValues(IDictionary<string, string> values, string? appDir = null, string? userDir = null)
     {
         var s = new Settings { AppDir = appDir ?? AppContext.BaseDirectory, UserDir = userDir ?? Path.GetTempPath() };
-        foreach (var kv in values) s._values[kv.Key] = kv.Value;
+        s._values = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
         return s;
     }
 
-    private void ReadEnv(string path)
+    private static void ReadEnv(string path, Dictionary<string, string> values)
     {
         string[] lines;
         try { lines = File.ReadAllLines(path); } catch (IOException) { return; } catch (UnauthorizedAccessException) { return; }
         foreach (var raw in lines)
         {
-            var line = raw.Trim();
-            if (line.Length == 0 || line.StartsWith('#')) continue;
-            if (line.StartsWith("export ", StringComparison.Ordinal)) line = line[7..].TrimStart();
-            var eq = line.IndexOf('=');
-            if (eq <= 0) continue;
-            var key = line[..eq].Trim();
-            var value = line[(eq + 1)..].Trim();
+            var key = KeyOf(raw);
+            if (key.Length == 0) continue;
+            var value = raw[(raw.IndexOf('=') + 1)..].Trim();
             if (value.Length >= 2 && (value[0] == '"' || value[0] == '\'') && value[^1] == value[0])
                 value = value[1..^1];
             else
@@ -47,7 +85,7 @@ public sealed class Settings
                 var hash = value.IndexOf(" #", StringComparison.Ordinal);
                 if (hash >= 0) value = value[..hash].TrimEnd();
             }
-            _values[key] = value;
+            values[key] = value;
         }
     }
 
@@ -59,6 +97,25 @@ public sealed class Settings
         return _values.TryGetValue(name, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : fallback;
     }
 
+    /// <summary>The value comes from Windows itself, which wins over the settings file.</summary>
+    public static bool FromWindows(string name) => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name));
+
+    private const string Protected = "protected:";
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("XProtectAssistant.Settings");
+
+    /// <summary>A key or password as the settings window saves it: encrypted for this Windows user.</summary>
+    public static string Protect(string secret) =>
+        Protected + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(secret), Entropy, DataProtectionScope.CurrentUser));
+
+    /// <summary>A key or password, also one typed into the file as it is. Empty when another Windows user saved it.</summary>
+    public string Secret(string name)
+    {
+        var v = Get(name);
+        if (!v.StartsWith(Protected, StringComparison.Ordinal)) return v;
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(v[Protected.Length..]), Entropy, DataProtectionScope.CurrentUser)); }
+        catch (Exception e) when (e is CryptographicException or FormatException) { return ""; }
+    }
+
     public int GetInt(string name, int fallback) => int.TryParse(Get(name), out var v) ? v : fallback;
 
     private bool On(string name, bool fallback) => Get(name, fallback ? "1" : "0").ToLowerInvariant() is "1" or "true" or "yes" or "on";
@@ -67,9 +124,9 @@ public sealed class Settings
         double.TryParse(Get(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
 
     public string Provider => Get("AI_PROVIDER", "local").ToLowerInvariant();
-    public string AnthropicKey => Get("ANTHROPIC_API_KEY");
+    public string AnthropicKey => Secret("ANTHROPIC_API_KEY");
     public string AnthropicModel => Get("ANTHROPIC_MODEL", "claude-sonnet-5-5");
-    public string OpenAiKey => Get("OPENAI_API_KEY");
+    public string OpenAiKey => Secret("OPENAI_API_KEY");
     public string OpenAiModel => Get("OPENAI_MODEL", "gpt-4o");
     public string OpenAiBaseUrl => Get("OPENAI_BASE_URL", "https://api.openai.com/v1").TrimEnd('/');
     /// <summary>auto (graphics card through DirectML, else the processor), dml or cpu.</summary>
@@ -96,7 +153,7 @@ public sealed class Settings
     public int PhonePort => GetInt("PHONE_PORT", 8001);
     /// <summary>A .pfx file with a certificate, for HTTPS. Without one, phones use plain HTTP.</summary>
     public string PhoneCertificate => Get("PHONE_CERTIFICATE").Trim('"');
-    public string PhoneCertificatePassword => Get("PHONE_CERTIFICATE_PASSWORD");
+    public string PhoneCertificatePassword => Secret("PHONE_CERTIFICATE_PASSWORD");
     public string PowerShellExe => Get("POWERSHELL_EXE").Trim('"');
 
     public string UserEnvPath => Path.Combine(UserDir, ".env");
@@ -120,7 +177,8 @@ public sealed class Settings
     }
 
     public const string DefaultEnv = """
-        # XProtect Assistant settings. Restart the app after changing this file.
+        # XProtect Assistant settings. Easier to change in the app: Settings, at the top of the page.
+        # Restart the app after changing this file by hand.
 
         # Which AI to use: local (the built-in model, which the app downloads once), anthropic or openai
         AI_PROVIDER=local

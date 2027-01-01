@@ -347,3 +347,41 @@ jobs:
             WaitFor 'the downloaded installer to be removed' { -not (Get-ChildItem "$env:LOCALAPPDATA\XProtectAssistant\updates") }
             Write-Host 'The app updated itself and started again.'
           } finally { Stop-Process -Id $server.Id -Force; App | Stop-Process -Force }
+      - name: Change settings on the page, and restart on another port
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $app = "$env:ProgramFiles\XProtect Assistant"
+          function Api([int]$Port, [string]$Path, $Body) {
+            $with = if ($null -ne $Body) { @{ Method = 'Post'; Body = ($Body | ConvertTo-Json -Depth 5); ContentType = 'application/json' } } else { @{} }
+            Invoke-RestMethod "http://127.0.0.1:$Port$Path" -TimeoutSec 30 @with
+          }
+          function WaitFor([int]$Port) {
+            foreach ($i in 1..60) { try { return Api $Port '/api/status' } catch { Start-Sleep -Seconds 1 } }
+            Get-Content "$env:LOCALAPPDATA\XProtectAssistant\logs\*.log" -Tail 30 | Out-Host
+            throw "Nothing answers on port $Port"
+          }
+          Start-Process "$app\XProtectAssistant.exe" -ArgumentList '--no-browser'
+          try {
+            WaitFor 8000 | Out-Null
+            $first = (Get-Process XProtectAssistant).Id
+            $s = Api 8000 '/api/settings' @{ values = @{ AI_PROVIDER = 'anthropic'; ANTHROPIC_API_KEY = 'sk-not-a-real-key'; PHONE_ACCESS = '1' } }
+            if ($s.problem -or $s.restart) { throw "Unexpected: $($s | ConvertTo-Json -Compress -Depth 5)" }
+            $now = Api 8000 '/api/status'
+            if ($now.provider -ne 'anthropic' -or -not $now.api_key_set) { throw 'The other AI is not in use' }
+            if ((Get-Content "$env:LOCALAPPDATA\XProtectAssistant\.env" -Raw) -match 'sk-not-a-real-key') { throw 'The key is readable in the settings file' }
+            Api 8001 '/api/status' | Out-Null   # the page for phones came up without a restart
+            Api 8000 '/api/settings' @{ values = @{ PHONE_ACCESS = '0' } } | Out-Null
+            try { Api 8001 '/api/status' | Out-Null; $open = $true } catch { $open = $false }
+            if ($open) { throw 'The page for phones is still there' }
+            $s = Api 8000 '/api/settings' @{ values = @{ PORT = '8010' } }
+            if (-not $s.restart) { throw 'Another port should need a restart' }
+            $r = Api 8000 '/api/settings/restart' @{}
+            if ($r.url -ne 'http://127.0.0.1:8010') { throw "Restarting to $($r.url)" }
+            $now = WaitFor 8010
+            if (-not $now.api_key_set) { throw 'The key was lost' }
+            $running = @(Get-Process XProtectAssistant)
+            if ($running.Count -ne 1 -or $running[0].Id -eq $first) { throw "Running: $($running.Id)" }
+            if (-not (Get-Content "$env:LOCALAPPDATA\XProtectAssistant\logs\XProtectAssistant.log" -Raw)) { throw 'The new one has no log' }
+            Write-Host 'Settings work at once, and the restart moved the page to port 8010.'
+          } finally { Get-Process XProtectAssistant -ErrorAction SilentlyContinue | Stop-Process -Force }

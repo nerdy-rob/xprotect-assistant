@@ -21,8 +21,10 @@ test('says what is missing in the setup', async ({ page, api }) => {
   Object.assign(api.answers['GET /api/status'], { provider: 'openai', api_key_set: false, powershell: null });
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Connected to Lab');
-  await expect(page.locator('#status')).toContainText('AI provider not configured');
-  await expect(page.locator('#status')).toContainText('PowerShell not found');
+  await expect(page.locator('#status')).toContainText('There is no API key for OpenAI yet.');
+  await expect(page.locator('#status')).toContainText('PowerShell was not found.');
+  await page.locator('#status .warn').first().getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
 });
 
 test('asks to connect first, and signs in with a user name and password', async ({ page, api }) => {

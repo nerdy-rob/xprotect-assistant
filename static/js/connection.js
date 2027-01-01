@@ -10,6 +10,7 @@ async function loadStatus() {
     connInfo = c; connected = c.connected;
     // Test builds are 2.3.0-build.126, releases are 2.3.0
     document.getElementById('version').textContent = 'Version ' + s.version.replace(/-build\.(\d+)$/, ' (build $1)');
+    document.getElementById('openSettings').hidden = false;
     statusEl.textContent = '';
     statusEl.append(el('span', 'about-ai', `${s.provider}: ${s.model}  |  ${s.commands} commands known` + (s.docs ? `, ${s.docs} with examples` : '')));
     const line = el('div');
@@ -20,8 +21,9 @@ async function loadStatus() {
     statusEl.append(line);
     loadPhones();
     if (s.provider === 'local') loadModel();
-    else if (!s.api_key_set) statusEl.append(el('div', 'warn', 'AI provider not configured (API key). Edit .env and restart.'));
-    if (!s.powershell) statusEl.append(el('div', 'warn', 'PowerShell not found. Set POWERSHELL_EXE in .env.'));
+    else modelBar.hidden = true;   // another AI was chosen in the settings
+    if (s.provider !== 'local' && !s.api_key_set) statusEl.append(fixInSettings(`There is no API key for ${s.provider === 'anthropic' ? 'Claude' : 'OpenAI'} yet.`, 'AI'));
+    if (!s.powershell) statusEl.append(fixInSettings('PowerShell was not found.', 'Advanced'));
     return c;
   } catch { statusEl.textContent = 'Cannot reach the server.'; return null; }
 }

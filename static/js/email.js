@@ -16,7 +16,8 @@ async function openEmail(back) {
 }
 function closeEmail() {
   schEmail.hidden = true;
-  if (emReturn === 'wizard') { schWizard.hidden = false; showStep(); } else { schList.hidden = false; refreshSchedules(); }
+  if (emReturn === 'settings') schDlg.close();
+  else if (emReturn === 'wizard') { schWizard.hidden = false; showStep(); } else { schList.hidden = false; refreshSchedules(); }
 }
 async function saveEmail() {
   const err = document.getElementById('emError'); err.hidden = true;

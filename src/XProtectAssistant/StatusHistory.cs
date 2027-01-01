@@ -10,6 +10,7 @@ namespace XProtectAssistant;
 /// problem is known) and _retention.json (the last retention check). No camera names go in the monthly files.</summary>
 public sealed class StatusHistory(string folder, int keepDays)
 {
+    public int KeepDays { get; set; } = keepDays;
     private sealed record Point(double T, int Ok, int Total, double? Disk, double? Alarms);
     private sealed class Server
     {
@@ -112,7 +113,7 @@ public sealed class StatusHistory(string folder, int keepDays)
             s.Open = UpdateOpen(s.Open, snap, now);
             WriteJson(FileOf(profile, "open.json"), s.Open);
 
-            var cutoff = now - keepDays * 86400.0;
+            var cutoff = now - KeepDays * 86400.0;
             s.Points.RemoveAll(p => p.T < cutoff);
             foreach (var f in MonthFiles(profile).Where(f => f.Month.AddMonths(1) <= Utc(cutoff)))
                 try { File.Delete(f.Path); } catch (Exception) { }

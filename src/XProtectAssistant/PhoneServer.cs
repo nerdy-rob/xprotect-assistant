@@ -72,15 +72,16 @@ public sealed class PhoneServer(Settings settings, Assistant pc, Func<string, As
     /// <summary>Starts the server when it is switched on. A problem is kept in Error; the page on this PC goes on.</summary>
     public async Task StartAsync()
     {
+        Error = "";
         await ForgetOldProfiles();
         if (!settings.PhoneAccess) return;
         WebApplication? app = null;
         try
         {
-            if (settings.PhonePort == settings.Port) throw new InvalidOperationException("PHONE_PORT and PORT must be different.");
+            if (settings.PhonePort == settings.Port) throw new InvalidOperationException("phones need another port than the page on this PC.");
             // Never plain HTTP when a certificate was asked for
             var certificate = Https ? X509CertificateLoader.LoadPkcs12FromFile(settings.PhoneCertificate, settings.PhoneCertificatePassword) : null;
-            if (certificate is { HasPrivateKey: false }) throw new InvalidOperationException("PHONE_CERTIFICATE has no private key.");
+            if (certificate is { HasPrivateKey: false }) throw new InvalidOperationException("the certificate file has no private key.");
             _certificateName = certificate?.GetNameInfo(X509NameType.DnsName, false) ?? "";
             app = Build(certificate);
             await app.StartAsync();
@@ -300,6 +301,13 @@ public sealed class PhoneServer(Settings settings, Assistant pc, Func<string, As
         foreach (var p in all) { p.Assistant.Conn.Connected = false; p.Assistant.Ps.Dispose(); }
         if (all.Count > 0 && await Assistant.ForgetProfiles(pc.Ps, all.Select(p => p.Profile).ToList()))
             foreach (var p in all) NoteProfile(p.Profile, false);
+    }
+
+    /// <summary>After a change in the settings. Signs every phone out.</summary>
+    public async Task RestartAsync()
+    {
+        await StopAsync();
+        await StartAsync();
     }
 
     public async Task StopAsync()

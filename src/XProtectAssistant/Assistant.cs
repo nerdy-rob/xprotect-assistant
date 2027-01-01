@@ -103,7 +103,7 @@ public sealed partial class Assistant
         ["powershell"] = Ps.Find(),
         ["commands"] = Index.Names.Count,
         ["docs"] = Index.Docs.Count,
-        ["model_status"] = Llm is LocalLlm l ? l.Status : "ready",
+        ["model_status"] = Llm.Status,
     };
 
     private void PrunePending()
@@ -362,7 +362,7 @@ public sealed partial class Assistant
         if (!Llm.Configured)
             throw new ApiException(500, Llm.Name == "local"
                 ? ModelStore.MissingHelp
-                : $"No API key for {Llm.Name} found. Add it to the settings file ({Settings.UserEnvPath}) and restart.");
+                : $"There is no API key for {(Llm.Name == "anthropic" ? "Claude" : "OpenAI")} yet. Add it under Settings > AI.");
 
         StorageTarget? target = null;
         if (targetToken is not null)

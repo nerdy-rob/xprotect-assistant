@@ -123,10 +123,10 @@ public sealed class PhoneTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/")).StatusCode);
         var status = await Read(await c.GetAsync("/api/status"));
         Assert.Equal(new[] { "phone" }, status.Select(kv => kv.Key));
-        foreach (var path in new[] { "/api/connection", "/api/reports", "/api/options/camera", "/api/glance", "/api/dashboard", "/api/undo", "/api/model",
+        foreach (var path in new[] { "/api/connection", "/api/reports", "/api/options/camera", "/api/glance", "/api/dashboard", "/api/undo", "/api/model", "/api/settings",
                                      "/api/download/0123456789abcdef0123456789abcdef/a.csv" })
             Assert.Equal((path, HttpStatusCode.Unauthorized), (path, (await c.GetAsync(path)).StatusCode));
-        foreach (var path in new[] { "/api/chat", "/api/execute", "/api/connect", "/api/glance/refresh", "/api/startup" })
+        foreach (var path in new[] { "/api/chat", "/api/execute", "/api/connect", "/api/glance/refresh", "/api/startup", "/api/settings" })
             Assert.Equal((path, HttpStatusCode.Unauthorized), (path, (await c.PostAsJsonAsync(path, new { }))!.StatusCode));
     }
 

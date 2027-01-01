@@ -14,6 +14,7 @@ public interface ILlm
     string Name { get; }
     string ModelLabel { get; }
     bool Configured { get; }
+    string Status => "ready";
     Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default);
 }
 
@@ -25,6 +26,19 @@ public static class LlmFactory
         "openai" => new OpenAiLlm(s, http),
         _ => new LocalLlm(s, models ?? new ModelStore(s)),
     };
+}
+
+/// <summary>The AI that the settings name now, so choosing another one needs no restart.</summary>
+public sealed class CurrentLlm(Settings s, HttpClient http, ModelStore models) : ILlm
+{
+    private readonly ILlm _anthropic = new AnthropicLlm(s, http), _openAi = new OpenAiLlm(s, http);
+    public LocalLlm Local { get; } = new(s, models);
+    private ILlm Now => s.Provider switch { "anthropic" => _anthropic, "openai" => _openAi, _ => Local };
+    public string Name => Now.Name;
+    public string ModelLabel => Now.ModelLabel;
+    public bool Configured => Now.Configured;
+    public string Status => Now.Status;
+    public Task<JsonObject> AskAsync(IReadOnlyList<ChatMessage> messages, string system, CancellationToken ct = default) => Now.AskAsync(messages, system, ct);
 }
 
 internal static class Http
@@ -40,6 +54,26 @@ internal static class Http
             throw new InvalidOperationException($"HTTP {(int)resp.StatusCode}: {(detail.Length > 400 ? detail[..400] : detail)}");
         }
         return JsonNode.Parse(text)!.AsObject();
+    }
+
+    /// <summary>The models an API key may use. Costs nothing, so it is also the check of the key and the address.</summary>
+    public static async Task<List<string>> ListModels(Settings s, HttpClient http, string provider, CancellationToken ct)
+    {
+        HttpRequestMessage req;
+        if (provider == "anthropic")
+        {
+            req = new HttpRequestMessage(HttpMethod.Get, "https://api.anthropic.com/v1/models?limit=1000");
+            req.Headers.Add("x-api-key", s.AnthropicKey);
+            req.Headers.Add("anthropic-version", "2023-06-01");
+        }
+        else
+        {
+            req = new HttpRequestMessage(HttpMethod.Get, s.OpenAiBaseUrl + "/models");
+            if (s.OpenAiKey.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", s.OpenAiKey);
+        }
+        using (req)
+            return ((await PostJson(http, req, ct))["data"] as JsonArray ?? new JsonArray())
+                .Select(m => ModelReply.Str(m?["id"])).Where(id => id.Length > 0).ToList();
     }
 
     public static JsonArray Messages(IEnumerable<ChatMessage> msgs, string? system = null)
@@ -155,6 +189,22 @@ public sealed class LocalLlm(Settings s, ModelStore models) : ILlm, IDisposable
         }
         finally { _gate.Release(); }
     }
+
+    /// <summary>Frees the memory when another AI was chosen. The next question to this one loads it again.</summary>
+    public async Task UnloadAsync()
+    {
+        await (_loading ?? Task.CompletedTask);
+        await _gate.WaitAsync();
+        try
+        {
+            _tokenizer?.Dispose(); _model?.Dispose();
+            _tokenizer = null; _model = null; _device = ""; _loadError = ""; _loading = null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>The processor-only engine is loaded, and only a restart can change that for the graphics card's.</summary>
+    public bool NeedsRestart => _preloaded && _cpuEngine && s.LocalDevice != "cpu" && DirectX12Ready();
 
     private void Load()
     {
@@ -272,10 +322,13 @@ public sealed class LocalLlm(Settings s, ModelStore models) : ILlm, IDisposable
         await WarmUpAsync();
         if (_model is null || _tokenizer is null)
             throw new BadReplyException("The built-in model could not be loaded: " + _loadError +
-                                        ". Set LOCAL_DEVICE=cpu in the settings file and restart, or use anthropic or openai.");
+                                        ". Under Settings > AI, choose the processor, or Claude or OpenAI.");
         await _gate.WaitAsync(ct);
         try
         {
+            // The settings changed while this question waited
+            if (_model is null || _tokenizer is null) await WarmUpAsync();
+            if (_model is null || _tokenizer is null) throw new BadReplyException("The built-in model is not loaded. Ask again.");
             var prompt = BuildPrompt(messages, system);
             string text;
             try { text = await Task.Run(() => Generate(prompt, ct), ct); }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.0
+
+- **Settings window**: change the settings on the page instead of in a file. Open it with **Settings** under the version
+  number, from the tray icon or from the Start menu. Changes are used as soon as you save them; only another port for the
+  page needs a restart, which the window offers.
+- Choose the built-in AI model, Claude or OpenAI there. **Check connection** tries the API key and lists the models it can
+  use, and a missing built-in model can be downloaded from the same place.
+- API keys and the certificate password you enter there are saved encrypted for your Windows account. Keys already in the
+  settings file keep working. Phones cannot see or change settings.
+
 ## 2.4.0
 
 - **Updates from inside the app**: when a newer version is out, a strip at the top of the page shows what is new, and

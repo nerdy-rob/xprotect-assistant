@@ -76,6 +76,12 @@ read-only check cases from the lab.
 The quick reports live in `data/reports.json` (names, groups, inputs) and `data/reports/*.ps1` (the scripts).
 The model's instructions are `data/system_prompt.txt`.
 
+### The settings window
+
+`SettingsEditor.cs` lists the settings the window has, with their texts and limits; `static/js/settings.js` draws whatever
+that list holds. A new setting needs a property in `Settings.cs`, a line in its `DefaultEnv` and an entry in that list. If the
+app reads it only once, put it to work in `Apply`.
+
 ### The page
 
 The page is plain HTML, CSS and JavaScript in `static/`, with no build step: `index.html` holds the markup,

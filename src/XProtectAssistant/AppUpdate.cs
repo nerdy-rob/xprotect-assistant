@@ -100,10 +100,10 @@ public sealed class AppUpdate : IDisposable
     public async Task Loop(CancellationToken ct)
     {
         ReadLastResult();
-        if (!_s.UpdateCheck) return;
         await Task.Delay(TimeSpan.FromSeconds(20), ct);
         while (true)
         {
+            if (!_s.UpdateCheck) { await Task.Delay(TimeSpan.FromMinutes(1), ct); continue; }   // can be switched on in the settings
             // A PC without internet is normal, so only the log says so.
             try { await LookAsync(ct); }
             catch (Exception e) when (!ct.IsCancellationRequested) { Console.WriteLine("[update] could not look for a new version: " + e.Message); }

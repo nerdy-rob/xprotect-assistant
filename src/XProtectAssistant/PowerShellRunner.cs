@@ -85,7 +85,7 @@ public sealed partial class PowerShellRunner(Settings settings)
     {
         var candidates = Candidates();
         if (candidates.Count == 0)
-            return PsResult.NotRun("PowerShell was not found. Set POWERSHELL_EXE in the settings file to the full path of powershell.exe or pwsh.exe.");
+            return PsResult.NotRun("PowerShell was not found. Choose powershell.exe or pwsh.exe under Settings > Advanced.");
         var script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n[Console]::InputEncoding = [System.Text.Encoding]::UTF8\n" + code;
         var seconds = timeout is > 0 ? timeout.Value : settings.ScriptTimeout;
         var path = Path.Combine(Path.GetTempPath(), "xpa_" + Guid.NewGuid().ToString("N") + ".ps1");
@@ -137,7 +137,7 @@ public sealed partial class PowerShellRunner(Settings settings)
             {
                 ExitCode = -1,
                 Stderr = "Could not start PowerShell. Tried:\n" + string.Join("\n", launchErrors) +
-                         "\nSet POWERSHELL_EXE in the settings file to a working powershell.exe or pwsh.exe, " +
+                         "\nChoose a working powershell.exe or pwsh.exe under Settings > Advanced, " +
                          "and check that security software is not blocking XProtect Assistant from launching it.",
             };
             Finish(result, outDir, sw);

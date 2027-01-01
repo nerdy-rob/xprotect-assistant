@@ -14,8 +14,8 @@ public sealed class ModelStore : IDisposable
 {
     public sealed record ModelFile(string Name, long Size, string Sha256);
 
-    public const string MissingHelp = "The AI model is not on this PC yet. Choose Download at the top of the page, or set AI_PROVIDER to " +
-                                      "anthropic or openai in the settings file. Quick reports work without a model.";
+    public const string MissingHelp = "The AI model is not on this PC yet. Choose Download at the top of the page, or Claude or OpenAI " +
+                                      "under Settings > AI. Quick reports work without a model.";
     private const string Marker = "verified.txt";
     private const string FromInstaller = "from-installer";
     private readonly Settings _s;

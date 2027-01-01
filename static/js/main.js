@@ -32,6 +32,7 @@ async function init() {
   renderRecent(c ? c.recent : []);
   if (c && c.recent && c.recent.length) prefill(c.recent[0]);
   if (!c || !c.connected) openConn();
+  openLinkedSettings();   // after the connection window, so it is on top of that
 }
 
 if (onTouch) input.blur();

@@ -210,14 +210,13 @@ public sealed partial class Assistant
 
     public async Task GlanceLoop(CancellationToken ct)
     {
-        var minutes = Settings.GlanceMinutes;
-        if (minutes <= 0) return;
         while (!ct.IsCancellationRequested)
         {
             try
             {
+                var minutes = Settings.GlanceMinutes;   // read each time: the settings window can change it
                 var due = Now() - _glanceTs >= minutes * 60 || _glanceProfile != Conn.Profile;
-                if (Conn.Connected && due) await RefreshGlance();
+                if (minutes > 0 && Conn.Connected && due) await RefreshGlance();
             }
             catch (Exception) { }
             try { await Task.Delay(TimeSpan.FromSeconds(20), ct); } catch (OperationCanceledException) { return; }
@@ -234,14 +233,13 @@ public sealed partial class Assistant
     /// <summary>Runs the retention report once a day (it can take minutes, so not with every status check).</summary>
     public async Task RetentionLoop(CancellationToken ct)
     {
-        var hours = Settings.RetentionHours;
-        if (hours <= 0 || Settings.GlanceMinutes <= 0) return;
         while (!ct.IsCancellationRequested)
         {
             try { await Task.Delay(TimeSpan.FromSeconds(60), ct); } catch (OperationCanceledException) { return; }
             try
             {
-                if (!Conn.Connected || string.IsNullOrEmpty(Conn.Profile)) continue;
+                var hours = Settings.RetentionHours;
+                if (hours <= 0 || Settings.GlanceMinutes <= 0 || !Conn.Connected || string.IsNullOrEmpty(Conn.Profile)) continue;
                 var last = (double?)History.Retention(Conn.Profile)?["ts"] ?? 0;
                 // After a failure, try again in an hour rather than every minute
                 var tried = _retentionProfile == Conn.Profile ? _retentionTried : 0;

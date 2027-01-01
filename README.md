@@ -58,8 +58,8 @@ The app looks on GitHub once a day for a newer version. When there is one, a str
 `SHA256SUMS.txt` and starts it. Windows asks for administrator approval. The app then restarts and the page reloads, which
 clears the chat; settings, schedules and the AI model stay. If a script is running, the update waits until it has finished.
 
-**Check for updates** under the version number looks straight away. `UPDATE_CHECK=0` in the settings turns the daily look
-off. The installer is not signed, so Windows shows an unknown publisher. Updates start only on the PC, not from a phone.
+**Check for updates** under the version number looks straight away. The daily look can be switched off under
+**Settings > General**. The installer is not signed, so Windows shows an unknown publisher. Updates start only on the PC, not from a phone.
 Version 2.3.5 and older have no such button: use the installer or `Update-XProtectAssistant` once more.
 
 ### On a PC without internet
@@ -87,7 +87,7 @@ a separate 1.4 GB download (1.6 GB on disk), so app updates stay small:
 - It is kept in `%LOCALAPPDATA%\XProtectAssistant\models`, per Windows user, and every file is checked against the
   SHA-256 in the app before it is used. An interrupted download goes on from where it stopped.
 - When an app update comes with a newer model, the app downloads it in the background and the old one works until then.
-  **Stop** on the page, or `AUTO_MODEL_DOWNLOAD=0`, leaves it until you choose **Download**.
+  **Stop** on the page leaves it until you choose **Download**; **Settings > AI** has a switch for it.
 - On a PC with a DirectX 12 graphics card it runs on the card (DirectML).
 - Otherwise it runs on the processor. On a typical desktop processor a question takes about one to
   three minutes; a graphics card is much faster. If the card runs out of memory the app switches to the
@@ -95,14 +95,22 @@ a separate 1.4 GB download (1.6 GB on disk), so app updates stay small:
 - The model's answers go through the same checks as before: unknown commands, invented parameters and
   properties, PowerShell syntax, and the read-only check that decides whether a script needs **Approve & Execute**.
 
-To use Claude or OpenAI instead, open **XProtect Assistant settings** from the Start menu and set
-`AI_PROVIDER=anthropic` (with `ANTHROPIC_API_KEY`) or `AI_PROVIDER=openai` (with `OPENAI_API_KEY`).
-`OPENAI_BASE_URL` points the openai option at any OpenAI-compatible server, such as LM Studio.
+To use Claude or OpenAI instead, open **Settings > AI**, choose it and enter an API key. **Check connection** tries the key
+and fills in the list of models it can use. The OpenAI choice also works with any OpenAI-compatible server, such as LM
+Studio: change the server address.
 
 ## Settings
 
-The settings file is `%LOCALAPPDATA%\XProtectAssistant\.env`. It is created on first start with every
-setting listed and explained. The same folder holds `connection.json` (recent connections, never a
+Open **Settings** under the version number at the top left of the page, from the tray icon, or from the Start menu. Changes
+are used as soon as you save them; only another port for the page needs a restart, which the window offers. The settings
+can only be seen and changed on the PC, not from a phone.
+
+API keys and the certificate password are saved encrypted for your Windows account, and the page never shows them again. A
+saved OpenAI key is only sent to the server it was entered for: another server address asks for the key again.
+
+Everything is kept in `%LOCALAPPDATA%\XProtectAssistant\.env`, which you can also edit by hand (**Open the settings file**);
+restart the app after that. A few settings are only in the file: `HOST`, `LOCAL_MODEL_URL` and `UPDATE_URL`. A Windows
+environment variable with the same name wins over the file, and the window then shows that setting as fixed. The same folder holds `connection.json` (recent connections, never a
 password) and `scheduled_undo.json`.
 
 | Setting | Default | What it does |
@@ -140,8 +148,7 @@ The installer is not code-signed yet, so Chrome and Windows SmartScreen may warn
 
 A phone on the same network can open XProtect Assistant in its browser, view only. This is off until you switch it on:
 
-1. Open the settings (tray icon > Settings), set `PHONE_ACCESS=1` and restart the app. If the settings file does not have that
-   line yet, add it.
+1. Open **Settings > Phones** and switch on **Let phones on the local network open the page**.
 2. Allow it through Windows Firewall when Windows asks, for private networks only. If it does not ask, run this in an
    administrator PowerShell window:
    `New-NetFirewallRule -DisplayName 'XProtect Assistant phones' -Direction Inbound -Protocol TCP -LocalPort 8001 -Profile Private,Domain -Action Allow`
@@ -160,8 +167,8 @@ A phone is signed out after an hour without use, after 12 hours, when the app cl
 MilestonePSTools keeps its sign-in on the PC, encrypted for your Windows account. After five wrong passwords a phone has to
 wait 15 minutes.
 
-**HTTPS is optional.** Without it, the password crosses your network unencrypted, and the sign-in page says so. To use it, set
-`PHONE_CERTIFICATE` to a `.pfx` file whose certificate the phones trust.
+**HTTPS is optional.** Without it, the password crosses your network unencrypted, and the sign-in page says so. To use it, choose
+a `.pfx` file whose certificate the phones trust under **Settings > Phones**.
 
 **Do not open this port to the internet.** Access from outside your network is yours to set up and secure.
 
@@ -436,7 +443,7 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
 
 - **Nothing happens when you start it**: it is already running. Look for the tray icon next to the clock
   (it may be under the ^ arrow), or open http://127.0.0.1:8000.
-- **"Another program is using port 8000"**: close that program, or change `PORT` in the settings.
+- **"Another program is using port 8000"**: close that program, or change `PORT` in the settings file, which opens by itself.
 - **Something went wrong**: tray icon > **Open log** shows what the app did, including how long the model took.
 - **"Not in an XProtect role" (VMO61008) or "Failed to receive token from IDP" when connecting**: the server
   did not accept that account. Sign in with **Windows or Active Directory account** using an account in an
@@ -458,12 +465,12 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
   server, which only answers on that computer. Run the app there, or turn on WinRM on the management server as described
   above for recording servers. Do not open the VictoriaLogs ports (9428 to 9430) to other computers.
 - **AI answers are slow**: without a graphics card the built-in model runs on the processor. Quick reports
-  never need the model, or set `AI_PROVIDER` to anthropic or openai.
-- **PowerShell not found**: set `POWERSHELL_EXE` in the settings to the full path.
+  never need the model, or choose Claude or OpenAI under **Settings > AI**.
+- **PowerShell not found**: choose it under **Settings > Advanced**.
 - **Script fails at Connect-Vms**: the saved profile belongs to a different Windows user, or was removed. Use
   Change in the header and connect again.
 - **Module not found**: install MilestonePSTools for Windows PowerShell 5.1 (`Install-Module MilestonePSTools`).
-- **Script times out**: raise `SCRIPT_TIMEOUT` (seconds).
+- **Script times out**: raise **Stop a script after** under **Settings > Advanced**.
 
 ## Licence
 
