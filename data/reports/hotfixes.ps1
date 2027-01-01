@@ -124,7 +124,10 @@ if ($offline) { "Milestone's download site did not answer ($offline), so only wh
 elseif (-not $published.Count) { "Milestone has published no hotfixes for $releaseName." }
 else { "Newer hotfix than the installed one: $(& $n 'Newer hotfix out'). Hotfix published, none installed: $(& $n 'Hotfix out'). Up to date: $(& $n 'Up to date')." }
 foreach ($u in $unread) { "Could not read $u" }
-if ($unread) { 'The other computers are read with Windows remote management (WinRM). It must be on there, and your Windows account must be an administrator on them.' }
+if ($unread) {
+    'The other computers are read with Windows remote management (WinRM). It must be on there,'
+    'and your Windows account must be an administrator on them.'
+}
 if (& $n 'Check by hand') { 'Check by hand: Milestone published a new installer without a hotfix number, or something is installed that cannot be compared with the list.' }
 if (& $n 'Other version') { "Other version: this program is not XProtect $releaseName, so its hotfixes were not looked up." }
 ''
@@ -152,6 +155,14 @@ if ($todo) {
     if ($holes) { "Security: $($holes.Count) of these fix a vulnerability ($((@($holes | ForEach-Object { $_.Part } | Select-Object -Unique)) -join ', '))." }
     if ($changes) { Show-Table $changes 60 -Csv 'hotfix-changes' }
     "The CSV hotfixes has the address of each one's release notes; the installer is next to them, with .exe instead of .ReleaseNotes.txt. Read the notes and make a backup before installing."
+}
+# Without a look at every computer, at least what there is to compare by hand
+if ($unread -and $published.Count) {
+    "The newest hotfixes for $releaseName, to compare by hand with a computer that could not be read:"
+    Show-Table @($published.Values | Sort-Object Part | ForEach-Object {
+        [pscustomobject][ordered]@{ Part = $_.Part; Newest = $(if ($_.Build) { "$($_.Build)" } else { 'new installer' })
+            Published = $(if ($_.Build) { [datetime]::ParseExact($_.Made.Substring(0, 8), 'yyyyMMdd', $null).ToString('yyyy-MM-dd') } elseif ($_.Installer -gt [datetime]::MinValue) { $_.Installer.ToString('yyyy-MM-dd') } else { '' }) }
+    }) -Csv 'hotfixes-published'
 }
 $other = @($published.Values | Where-Object { -not $_.Seen } | ForEach-Object { $_.Part } | Sort-Object)
 if ($other -and $read) { "Also published for $releaseName, for parts not found on the computers that were read: $($other -join ', ')." }

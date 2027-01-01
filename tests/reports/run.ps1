@@ -388,6 +388,7 @@ try {
     $global:Remote = 'refused'
     $o = Run 'hotfixes'
     Check 'hotfixes: a computer that cannot be read is not up to date' ((Row 'hotfixes' 'Server' 'rec-a').State -eq 'Not known' -and $o -match 'Could not read rec-a' -and $o -match 'WinRM')
+    Check 'hotfixes: what is published, when a computer could not be read' ((Row 'hotfixes-published' 'Part' 'Recording Server').Newest -eq '26.1.19310.3176' -and (Row 'hotfixes-published' 'Part' 'API Gateway').Newest -eq 'new installer')
     $global:Remote = ''; $global:Store = $null
     $o = Run 'hotfixes'
     Check 'hotfixes: without internet only what is installed' ($o -match 'download site did not answer' -and (& $part $rsName).State -eq 'Installed')
@@ -414,9 +415,13 @@ try {
     Check 'care: ends soon, and older than the list' ($o -match '\(30 days from now\)' -and $o -match 'State: Terminated' -and $o -match 'so do it before Care ends' -and $o -match 'Renew Milestone Care before')
     $global:Ms.Version = '99.1.1.1'
     Check 'care: a version newer than the list is not called old' ((Run 'care') -match 'Newer than this app knows')
+    [IO.File]::WriteAllText($tell, '{"products":[{"product":"XProtect Corporate 2026 R2 Test","expirationDate":"' + (& $day 300) + 'T00:00:00Z","carePlus":"N/A","carePremium":"N/A"},{"product":"XPIM","expirationDate":"' + (& $day 301) + 'T00:00:00Z","carePlus":"' + (& $day 301) + 'T00:00:00Z","carePremium":""}]}')
+    $global:Ms.Version = '26.2.0.1'
+    $o = Run 'care'
+    Check 'care: a test licence has nothing to renew, and its own end is shown' ($o -match 'Milestone Care for XProtect Corporate 2026 R2 Test: none' -and $o -match 'This licence itself expires on .* \(300 days from now\)' -and $o -cnotmatch 'Renew')
     [IO.File]::WriteAllText($tell, '{"error":"401 Unauthorized"}'); $global:Ms.Version = '25.3.1.1'
     $o = Run 'care'
-    Check 'care: falls back to MilestonePSTools and says so' ($o -match 'could not read the dates: 401 Unauthorized\. They were read with MilestonePSTools instead' -and $o -match 'Care: Active, until 2029-09-30')
+    Check 'care: falls back to MilestonePSTools and says so' ($o -match 'could not read the dates: 401 Unauthorized\. They were read with MilestonePSTools instead' -and $o -match 'Active, until 2029-09-30')
     $global:Licensed = 'no permission'
     $o = Run 'care'
     Check 'care: neither way works' ($o -match 'Milestone Care: not known' -and $o -match 'could not read them either: no permission' -and $o -match 'Check first that Milestone Care is active')

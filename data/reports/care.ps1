@@ -80,6 +80,7 @@ $main = @($rows | Where-Object { $_.Product -match '^(Milestone )?XProtect (Corp
 if (-not $main) { $main = @($rows | Where-Object { $_.'Care Plus until' -match '^\d' })[0] }
 if (-not $main) { $main = @($rows)[0] }
 $free = "$($main.Product)" -match 'Essential'
+$test = "$($main.Product)" -match '\b(Test|Trial|Demo)\b'
 $until = @($main.'Care Plus until', $main.'Care Premium until' | Where-Object { $_ -match '^\d{4}-' } | Sort-Object -Descending)[0]
 $days = if ($until) { [int]([datetime]$until - $today).TotalDays }
 $care = if (-not $main) { 'Not known' } elseif ($until) { if ($days -lt 0) { 'Ended' } elseif ($days -le $soon) { 'Ends soon' } else { 'Active' } }
@@ -90,10 +91,14 @@ if ($mine) { "Released $($mine[1]). Discontinued from $($mine[2]), terminated fr
 elseif ($state -eq 'Terminated') { "Older than $(Get-ReleaseName $versions[-1][0]), so past the four years of Milestone's lifecycle." }
 "Newest version: $newestName, released $($newest[1])"
 if ($main) {
-    "Milestone Care: $(switch ($care) {
-        'None' { if ($free) { 'not part of this free product' } else { 'none found' } }
+    "Milestone Care for $($main.Product): $(switch ($care) {
+        'None' { if ($free) { 'not part of this free product' } else { 'none' } }
         'Ended' { "ended on $until, $(-$days) days ago" }
         default { if ($until) { "$care, until $until ($days days from now)" } else { 'active, without an end date' } } })"
+    if ("$($main.'Licence expires')" -match '^\d{4}-') {
+        $left = [int]([datetime]$main.'Licence expires' - $today).TotalDays
+        "This licence itself $(if ($left -lt 0) { "expired on $($main.'Licence expires')" } else { "expires on $($main.'Licence expires') ($left days from now)" })."
+    }
 } else { 'Milestone Care: not known, XProtect gave no licensed products.' }
 ''
 'Advice'
@@ -103,11 +108,13 @@ if ($behind) {
     if ($active) { "- ${why}Update to XProtect $newestName. Milestone Care includes new versions$(if ($care -eq 'Ends soon') { ", so do it before Care ends on $until" })." }
     elseif ($free) { "- ${why}Update to XProtect $newestName." }
     elseif ($care -eq 'Not known') { "- ${why}Update to XProtect $newestName. Check first that Milestone Care is active, because it includes new versions." }
+    elseif ($test -and $care -eq 'None') { "- ${why}This is a test licence without Milestone Care. Ask Milestone or your reseller for a licence for XProtect $newestName." }
     else { "- ${why}Arrange Milestone Care with your Milestone reseller first, because it includes new versions. Then update to XProtect $newestName." }
 } elseif ($state -eq 'Newest version') { '- No update needed: this is the newest version in the list of this app.' }
 else { "- Compare this version with Milestone's lifecycle page." }
 if ($care -eq 'Ends soon') { "- Renew Milestone Care before $until." }
-elseif (-not $behind -and $care -in 'Ended', 'None' -and -not $free) { '- Renew Milestone Care with your Milestone reseller, so the next versions are included.' }
+elseif (-not $behind -and $care -eq 'None' -and $test) { '- This is a test licence without Milestone Care, so there is nothing to renew.' }
+elseif (-not $behind -and $care -in 'Ended', 'None' -and -not $free) { "- $(if ($care -eq 'Ended') { 'Renew' } else { 'Arrange' }) Milestone Care with your Milestone reseller, so the next versions are included." }
 "The version dates are from $listDate$(if (($today - [datetime]$newest[1]).TotalDays -gt 200) { ', and a newer version may be out by now' }). See https://www.milestonesys.com/xprotect-product-lifecycle.md"
 ''
 if ($rows) { 'Licensed products'; Show-Table $rows -Csv 'care-dates' }
