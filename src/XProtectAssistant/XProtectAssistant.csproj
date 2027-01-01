@@ -23,6 +23,10 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI.DirectML" Version="0.14.1" />
+    <!-- Milestone's .NET SDK (a limited beta), only used by MilestoneSdk.cs. Its licence terms are shipped with the app. -->
+    <PackageReference Include="MilestoneSystems.VideoOS.Platform.SDK.Core" Version="1.2.2" GeneratePathProperty="true" />
+    <!-- The SDK asks for 6.0.1, which has a known security problem (GHSA-555c-2p6r-68mm). -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <!-- The processor-only engine for Windows versions without DirectX 12's D3D12GetInterface (Windows Server 2019):
          downloaded, not referenced, and copied to cpu\ when publishing. Keep these versions in step with the
          DirectML package above (same GenAI version; the ONNX Runtime version that GenAI version uses). -->
@@ -51,6 +55,7 @@
     <!-- data\reference holds lab material and is never shipped. -->
     <Content Include="..\..\data\**\*" Exclude="..\..\data\reference\**" Link="data\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMilestoneSystems_VideoOS_Platform_SDK_Core)\MIPSDK_EULA.txt" Link="MIPSDK_EULA.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

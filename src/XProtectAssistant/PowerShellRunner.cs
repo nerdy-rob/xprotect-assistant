@@ -74,6 +74,7 @@ public sealed partial class PowerShellRunner(Settings settings)
             StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
             StandardInputEncoding = new UTF8Encoding(false),
         };
+        psi.Environment["XPA_APP"] = Path.Combine(AppContext.BaseDirectory, "XProtectAssistant.exe");   // for care.ps1
         foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath }) psi.ArgumentList.Add(a);
         return psi;
     }

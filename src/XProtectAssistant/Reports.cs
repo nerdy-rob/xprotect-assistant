@@ -99,7 +99,11 @@ public sealed class ReportCatalog
         if (M(t, @"\bretention\b") && M(t, @"\b(check|actual|really|met|meet|meets|meeting|short|enough|kept|keeping|oldest|how\s+(?:many|long|far))\b"))
             return "retention";
         if (M(t, @"\bevidence\s+locks?\b|\bbookmarks?\b")) return "evidence";
-        if (M(t, @"\blicen[cs]es?\b|\blicen[cs]ing\b|\bcare\s+plus\b|\bSUP\b")) return "licences";
+        if (M(t, @"\bhot\s?fix(?:es)?\b|\bcumulative\s+(?:patch|update)(?:es|s)?\b")) return "hotfixes";
+        if (M(t, @"\bcare\s+(?:plus|premium)\b|\bmilestone\s+care\b|\bin\s+care\b|\b(?:life\s?cycle|end\s+of\s+life|discontinued)\b|" +
+                 @"\b(?:latest|newest|current|which|what|supported)\s+(?:version\s+of\s+(?:xprotect|milestone)|(?:xprotect|milestone)\s+version)\b"))
+            return "care";
+        if (M(t, @"\blicen[cs]es?\b|\blicen[cs]ing\b|\bSUP\b")) return "licences";
         if (M(t, @"\beffective\s+(?:permissions?|rights)\b|\b(?:what|which)\s+(?:can\s+)?(?:each|every)\s+role\b.*\b(?:do|see|can|allowed)\b|" +
                  @"\b(?:which|what)\s+roles?\s+can\b|\b(?:permissions?|rights)\s+(?:per|by|of\s+each|for\s+each)\s+role\b")) return "permissions";
         if (M(t, @"\bwho\s+(has|have|can)\s+(access|admin|rights|permission)|\broles?\b.*\bmembers?\b|" +

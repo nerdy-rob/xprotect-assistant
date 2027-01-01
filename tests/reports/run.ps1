@@ -358,6 +358,69 @@ try {
     $o = Run 'password_roles'
     Check 'password roles: says what is not known' ($o -match 'Read on Management Server is not known' -and $o -match 'separate permission for viewing hardware passwords' -and (Row 'password-roles' 'Role' 'Guards').'Can see passwords' -eq 'Not known')
     Check 'password roles: no password was read' (-not ($global:Calls -match 'password'))
+
+    # ---- hotfixes
+    Reset
+    $global:Ms.Version = '26.1.0.1'
+    $rs = 'Hotfixes/26.1/RecordingServer/Milestone.Hotfix.{0}.RS.26.1.19310.{1}'
+    $global:Store = @{
+        'prefix=Hotfixes/26.1/' = New-BlobList ((New-Blob ($rs -f '202611251247', '3176.exe') 'Wed, 25 Nov 2026 12:52:21 GMT') + (New-Blob ($rs -f '202611251247', '3176.exe.integrity.xml') 'Wed, 25 Nov 2026 12:52:21 GMT') + (New-Blob ($rs -f '202606161933', '999.exe') 'Wed, 17 Jun 2026 07:28:29 GMT')) 'page 2'
+        '&marker=page%202' = New-BlobList ((New-Blob 'Hotfixes/26.1/ManagementServer/Milestone.Hotfix.202611251445.MS.26.1.19310.3178.exe' 'Thu, 26 Nov 2026 08:32:26 GMT') + (New-Blob 'Hotfixes/26.1/APIGateway/Milestone XProtect API Gateway 2026 R1 Installer.exe' 'Fri, 27 Nov 2026 10:06:46 GMT') + (New-Blob 'Hotfixes/26.1/LPRServer/Milestone XProtect LPR Server 2026 R1 Installer.exe' 'Fri, 27 Nov 2026 10:06:46 GMT')) ''
+        '3176.ReleaseNotes.txt' = "Changes:`r`n`r`n- MCC-1 - 15/06/2026 - Fixed a crash`r`n- MCC-2 - 4/11/2026 - Fixed a vulnerability`r`n`r`nChanged Files:`r`n[ . ]`r`n"
+        '3178.ReleaseNotes.txt' = "Changes:`n`n- XPF-3 - 20/11/2026 - Faster start`n"
+    }
+    $rsName = 'Milestone XProtect Recording Server 2026 R1 (64-bit)'
+    $global:Programs = @((New-Program $rsName '26.1.19310.1'), (New-Program 'Milestone.Hotfix.202606161933.RS.26.1.19310.999' '26.1.19310.999' $rsName 'Milestone.Patch.RS'),
+        (New-Program 'Milestone XProtect Management Server 2026 R1 (64-bit)' '26.1.19310.1'), (New-Program 'Milestone XProtect Event Server 2026 R1 (64-bit)' '26.1.19310.1'),
+        (New-Program 'Milestone XProtect API Gateway 2026 R1' '26.1.19310.1'), (New-Program 'Something else' '1.0'))
+    $o = Run 'hotfixes'
+    $part = { param($p) @(Csv 'hotfixes' | Where-Object { $_.Part -eq $p })[0] }
+    Check 'hotfixes: a newer one is out, by number and not by letters' ((& $part 'Recording Server').State -eq 'Newer hotfix out' -and (& $part 'Recording Server').Installed -eq '26.1.19310.999' -and (& $part 'Recording Server').Newest -eq '26.1.19310.3176' -and (& $part 'Recording Server').Published -eq '2026-11-25')
+    Check 'hotfixes: none installed, on the second page of the list' ((& $part 'Management Server').State -eq 'Hotfix out')
+    Check 'hotfixes: an installer without a number is not judged' ((& $part 'API Gateway').State -eq 'Check by hand' -and (& $part 'API Gateway').Published -eq '2026-11-27')
+    Check 'hotfixes: nothing published for a part' ((& $part 'Milestone XProtect Event Server 2026 R1 (64-bit)').State -eq 'None published')
+    Check 'hotfixes: other programs are left out, parts not found are named' ($o -notmatch 'Something else' -and $o -match 'not found on the computers that were read: LPR Server\.')
+    Check 'hotfixes: what they change since the installed one' (@(Csv 'hotfix-changes').Count -eq 2 -and $o -match 'Security: 1 of these fix a vulnerability \(Recording Server\)' -and (Csv 'hotfix-changes' | Where-Object { $_.Number -eq 'MCC-2' }).Date -eq '2026-11-04')
+    $global:Programs[1] = New-Program 'Milestone.Hotfix.202611251247.RS.26.1.19310.3176' '26.1.19310.3176' $rsName 'Milestone.Patch.RS'
+    $global:Programs[2] = New-Program 'Milestone XProtect Management Server 2025 R3 (64-bit)' '25.3.17737.1'
+    $o = Run 'hotfixes'
+    Check 'hotfixes: up to date, and a program of another version' ((& $part 'Recording Server').State -eq 'Up to date' -and (& $part 'Management Server').State -eq 'Other version' -and $o -notmatch 'What the newest')
+    $global:Remote = 'refused'
+    $o = Run 'hotfixes'
+    Check 'hotfixes: a computer that cannot be read is not up to date' ((Row 'hotfixes' 'Server' 'rec-a').State -eq 'Not known' -and $o -match 'Could not read rec-a' -and $o -match 'WinRM')
+    $global:Remote = ''; $global:Store = $null
+    $o = Run 'hotfixes'
+    Check 'hotfixes: without internet only what is installed' ($o -match 'download site did not answer' -and (& $part $rsName).State -eq 'Installed')
+
+    # ---- Milestone Care, with a pretend helper in place of the app
+    Reset
+    $tell = Join-Path $env:XPA_OUT_DIR 'answer.json'; $told = Join-Path $env:XPA_OUT_DIR 'told.txt'
+    $env:XPA_APP = Join-Path $env:XPA_OUT_DIR $(if ($env:OS -eq 'Windows_NT') { 'helper.cmd' } else { 'helper.sh' })
+    if ($env:OS -eq 'Windows_NT') { [IO.File]::WriteAllText($env:XPA_APP, "@findstr `"^`" > `"$told`"`r`n@type `"$tell`"`r`n") }
+    else { [IO.File]::WriteAllText($env:XPA_APP, "#!/bin/sh`ncat > '$told'`ncat '$tell'`n"); chmod +x $env:XPA_APP }
+    function Get-LoginSettings { [pscustomobject]@{ Uri = 'http://mgmt/'; Guid = 'x'; IdentityTokenCache = [pscustomobject]@{ Token = 'TOKEN' } } }
+    $say = { param($until) [IO.File]::WriteAllText($tell, '{"products":[{"product":"XProtect Smart Wall","expirationDate":"Unrestricted","carePlus":"Unrestricted","carePremium":""},{"product":"XProtect Corporate 2025 R3","expirationDate":"Unrestricted","carePlus":"' + $until + '","carePremium":"N/A"}]}') }
+    $day = { param([int]$n) (Get-Date).Date.AddDays($n).ToString('yyyy-MM-dd') }
+    & $say '2029-09-30T00:00:00.0000000Z'
+    $o = Run 'care'
+    Check 'care: read with the new SDK, the address and token on its input' ($o -match "Read with Milestone's new" -and "$([IO.File]::ReadAllText($told))" -match 'http://mgmt/\s+TOKEN' -and $o -notmatch 'TOKEN')
+    Check 'care: the day as XProtect means it, and both ways compared' ((Row 'care-dates' 'Product' 'XProtect Corporate 2025 R3').'Care Plus until' -eq '2029-09-30' -and $o -match 'gives other dates')
+    Check 'care: the version and the advice' ($o -match 'XProtect version: 2025 R3 .* State: In support' -and $o -match 'Update to XProtect 20\d\d R\d\. Milestone Care includes new versions\.')
+    & $say "$(& $day -5)T00:00:00.0000000Z"; $global:Ms.Version = '21.2.1.1'
+    $o = Run 'care'
+    Check 'care: ended, and a terminated version' ($o -match 'ended on .*, 5 days ago' -and $o -match 'State: Terminated' -and $o -match 'Arrange Milestone Care .* first')
+    & $say "$(& $day 30)T00:00:00.0000000Z"; $global:Ms.Version = '12.3.1.1'
+    $o = Run 'care'
+    Check 'care: ends soon, and older than the list' ($o -match '\(30 days from now\)' -and $o -match 'State: Terminated' -and $o -match 'so do it before Care ends' -and $o -match 'Renew Milestone Care before')
+    $global:Ms.Version = '99.1.1.1'
+    Check 'care: a version newer than the list is not called old' ((Run 'care') -match 'Newer than this app knows')
+    [IO.File]::WriteAllText($tell, '{"error":"401 Unauthorized"}'); $global:Ms.Version = '25.3.1.1'
+    $o = Run 'care'
+    Check 'care: falls back to MilestonePSTools and says so' ($o -match 'could not read the dates: 401 Unauthorized\. They were read with MilestonePSTools instead' -and $o -match 'Care: Active, until 2029-09-30')
+    $global:Licensed = 'no permission'
+    $o = Run 'care'
+    Check 'care: neither way works' ($o -match 'Milestone Care: not known' -and $o -match 'could not read them either: no permission' -and $o -match 'Check first that Milestone Care is active')
+    $env:XPA_APP = ''
 } finally { Remove-Item -Recurse -Force $env:XPA_OUT_DIR }
 
 "$($script:checks) checks, $($script:failed) failed (PowerShell $($PSVersionTable.PSVersion))"

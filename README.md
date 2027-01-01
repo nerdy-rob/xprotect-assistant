@@ -207,6 +207,8 @@ for them in plain words ("which cameras are offline", "show the audit log", "lic
 | Health | Camera health check | Cameras not started or with errors, as each recording server reports them (the Management Client's view), whether a rule may be the reason, with a note when the Event Server disagrees (optionally one recording server) |
 | Health | Recording servers and failover | Whether each recorder answers, cameras responding and recording, the installed device pack, failover servers and their assignment, and whether failover would really take over |
 | Health | Server health | Stopped Windows services and IIS application pools, video lost on its way to disk, and storages that are not available or nearly full. Services and lost video on other computers need WinRM there; storages do not |
+| Health | Milestone hotfixes | The hotfixes installed on each XProtect server, next to the newest ones on Milestone's public download site for your version, and what those change. Needs internet access on this PC (only the version number is sent) and WinRM on other servers. Installs nothing |
+| Health | Care and XProtect version | Until when Milestone Care runs, where your version is in Milestone's lifecycle (discontinued after three years, terminated after four), and whether to update. Read with Milestone's new .NET SDK, or with MilestonePSTools when that gives no answer |
 | Health | Camera clocks | Cameras whose live picture carries a time more than 5 seconds off this computer's clock. If a picture is only old, it waits for the next one before judging. The recording server corrects large errors in a camera's own clock, so those may not show |
 | Health | Open alarms | Alarms that are not closed, by priority and state, optionally only one state or a search |
 | Health | Recent log entries | System, audit or rule log for a chosen period, errors first, counts by category, user and source. On XProtect 2026 R1 and later, run the app on the management server or turn on WinRM there. Logs sent to another log system are not included |
@@ -460,6 +462,8 @@ bubble) is `static/icon.svg`, with `static/icon.ico` (16 to 256 px) for the exe,
 - **Script times out**: raise `SCRIPT_TIMEOUT` (seconds).
 
 ## Licence
+
+The app includes Milestone's .NET SDK (MIP SDK Core), which has its own terms: `MIPSDK_EULA.txt` in the install folder.
 
 MIT, see [LICENSE](LICENSE). Free to use, change and share; it comes with no warranty, so test in a lab
 before using it on a production system. The built-in model, a fine-tuned Qwen3-1.7B, is licensed under Apache 2.0
