@@ -61,6 +61,8 @@ public sealed class Settings
 
     public int GetInt(string name, int fallback) => int.TryParse(Get(name), out var v) ? v : fallback;
 
+    private bool On(string name, bool fallback) => Get(name, fallback ? "1" : "0").ToLowerInvariant() is "1" or "true" or "yes" or "on";
+
     public double GetDouble(string name, double fallback) =>
         double.TryParse(Get(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
 
@@ -73,6 +75,10 @@ public sealed class Settings
     /// <summary>auto (graphics card through DirectML, else the processor), dml or cpu.</summary>
     public string LocalDevice => Get("LOCAL_DEVICE", "auto").ToLowerInvariant();
     public bool CompactPrompt => Provider == "local" && Get("LOCAL_PROMPT", "compact").ToLowerInvariant() == "compact";
+    /// <summary>After an app update that comes with a newer built-in model, fetch that model without asking.</summary>
+    public bool AutoModelDownload => On("AUTO_MODEL_DOWNLOAD", true);
+    /// <summary>Look for a newer version of the app once a day. Looking by hand always works.</summary>
+    public bool UpdateCheck => On("UPDATE_CHECK", true);
     public int LocalMaxTokens => Math.Clamp(GetInt("LOCAL_MAX_TOKENS", 2048), 256, 16384);
     public int ConnectTimeout => GetInt("CONNECT_TIMEOUT", 45);
     public int ScriptTimeout => GetInt("SCRIPT_TIMEOUT", 120);
@@ -86,7 +92,7 @@ public sealed class Settings
     public string Host => Get("HOST", "127.0.0.1");
     public int Port => GetInt("PORT", 8000);
     /// <summary>Lets phones and other computers on the local network open the page: view only, each with its own sign-in.</summary>
-    public bool PhoneAccess => Get("PHONE_ACCESS", "0").ToLowerInvariant() is "1" or "true" or "yes" or "on";
+    public bool PhoneAccess => On("PHONE_ACCESS", false);
     public int PhonePort => GetInt("PHONE_PORT", 8001);
     /// <summary>A .pfx file with a certificate, for HTTPS. Without one, phones use plain HTTP.</summary>
     public string PhoneCertificate => Get("PHONE_CERTIFICATE").Trim('"');
@@ -135,6 +141,11 @@ public sealed class Settings
         # compact sends the small model a shorter prompt; full sends everything
         LOCAL_PROMPT=compact
         LOCAL_MAX_TOKENS=2048
+        # 1 fetches a newer built-in model (1.4 GB) by itself when an app update comes with one; 0 asks first
+        AUTO_MODEL_DOWNLOAD=1
+
+        # 1 looks on GitHub once a day for a newer version of the app and shows it on the page; 0 only looks when you ask
+        UPDATE_CHECK=1
 
         # Seconds to wait for the connection step, and for a script
         CONNECT_TIMEOUT=45

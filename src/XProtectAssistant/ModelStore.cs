@@ -28,6 +28,7 @@ public sealed class ModelStore : IDisposable
     private string _state = "idle";   // idle, downloading, checking
     private string _error = "";
     private long _done, _total;
+    private bool _gaveUp;
 
     public string Id { get; } = "";
     public string Name { get; } = "";
@@ -55,6 +56,8 @@ public sealed class ModelStore : IDisposable
     }
 
     private string Folder => Path.Combine(_root, Id);
+    /// <summary>The user stopped the download of this model, so it does not start by itself again.</summary>
+    private string StoppedPath => Path.Combine(_root, $"{Id}.stopped");
     private string ZipPath => Path.Combine(_root, $"{Id}.zip.part");
 
     /// <summary>The user chose their own model folder, or a model sits beside the app (a development build).</summary>
@@ -86,6 +89,27 @@ public sealed class ModelStore : IDisposable
         }
     }
 
+    /// <summary>A newer model is fetched without asking: an older one is in use here, and the user neither switched this
+    /// off nor stopped it. A PC without any model is asked first, because it may have been left out on purpose.</summary>
+    public bool Auto => _s.AutoModelDownload && _s.Provider == "local" && Id.Length > 0 && !_gaveUp && !UpToDate
+                        && Verified(ModelPath) && !File.Exists(StoppedPath);
+
+    private static readonly TimeSpan[] AutoWaits =
+        new[] { 0, 5, 30 }.Concat(Enumerable.Repeat(60, 12)).Select(m => TimeSpan.FromMinutes(m)).ToArray();
+
+    /// <summary>Fetches a newer model in the background, and tries again for some hours when that fails.</summary>
+    public async Task AutoAsync(CancellationToken ct, TimeSpan[]? waits = null)
+    {
+        foreach (var wait in waits ?? AutoWaits)
+        {
+            await Task.Delay(wait, ct);
+            if (!Auto) return;
+            Start();
+            await Wait();
+        }
+        _gaveUp = true;   // until the next start; the page still offers the download
+    }
+
     public JsonObject Status()
     {
         lock (_lock)
@@ -93,6 +117,7 @@ public sealed class ModelStore : IDisposable
             {
                 ["installed"] = File.Exists(Path.Combine(ModelPath, "genai_config.json")),
                 ["up_to_date"] = UpToDate,
+                ["auto"] = Auto,
                 ["name"] = Name, ["url"] = Url, ["size"] = DownloadSize,
                 ["state"] = _state, ["done"] = Interlocked.Read(ref _done), ["total"] = Interlocked.Read(ref _total), ["error"] = _error,
             };
@@ -107,6 +132,7 @@ public sealed class ModelStore : IDisposable
             _error = "";
             _state = zip is null ? "downloading" : "checking";
             _done = _total = 0;
+            TryDelete(StoppedPath);
             _cancel = new CancellationTokenSource();
             var ct = _cancel.Token;
             _work = Task.Run(async () =>
@@ -130,7 +156,15 @@ public sealed class ModelStore : IDisposable
     public Task Wait() { lock (_lock) return _work; }
 
     /// <summary>Stops a download. What has arrived is kept, and the next download goes on from there.</summary>
-    public void Cancel() { lock (_lock) _cancel?.Cancel(); }
+    public void Cancel()
+    {
+        lock (_lock)
+        {
+            if (_state == "idle") return;
+            try { File.WriteAllText(StoppedPath, ""); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            _cancel?.Cancel();
+        }
+    }
 
     /// <summary>Uses the model the installer saved from the version it replaced, if it is the one this version wants.</summary>
     public async Task<bool> AdoptAsync(CancellationToken ct = default)
@@ -189,6 +223,7 @@ public sealed class ModelStore : IDisposable
         catch (InvalidDataException) when (downloaded)
         {
             TryDelete(ZipPath);   // damaged: going on from it would fail again
+            _gaveUp = true;       // and fetching all of it again by itself could go on for hours
             throw;
         }
         if (downloaded) TryDelete(ZipPath);
@@ -230,26 +265,9 @@ public sealed class ModelStore : IDisposable
                 Interlocked.Exchange(ref _done, have);
                 Interlocked.Exchange(ref _total, length ?? DownloadSize);
                 await using var body = await resp.Content.ReadAsStreamAsync(ct);
-                var buffer = new byte[1 << 17];
-                using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                try
-                {
-                    while (true)
-                    {
-                        stall.CancelAfter(TimeSpan.FromSeconds(60));
-                        var n = await body.ReadAsync(buffer, stall.Token);
-                        if (n == 0) break;
-                        await file.WriteAsync(buffer.AsMemory(0, n), ct);
-                        Interlocked.Add(ref _done, n);
-                    }
-                }
-                catch (Exception e) when (!ct.IsCancellationRequested && e is IOException or HttpRequestException or OperationCanceledException)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    throw new IOException("The download was interrupted. Start it again and it goes on from where it stopped.", e);
-                }
+                await Downloads.CopyAsync(body, file, n => Interlocked.Add(ref _done, n), ct);
                 if (length is { } want && file.Length < want)
-                    throw new IOException("The download was interrupted. Start it again and it goes on from where it stopped.");
+                    throw new IOException(Downloads.Interrupted);
             }
         }
     }
@@ -310,6 +328,8 @@ public sealed class ModelStore : IDisposable
         if (Id.Length == 0 || !Verified(Folder)) return;
         foreach (var d in Directory.GetDirectories(_root).Where(d => Verified(d) && !string.Equals(d, Folder, StringComparison.OrdinalIgnoreCase)))
             TryDelete(d);
+        // What is left of a download of another model, or of stopping one
+        foreach (var f in Directory.GetFiles(_root).Where(f => f.EndsWith(".zip.part") || f.EndsWith(".stopped"))) TryDelete(f);
     }
 
     private static void TryDelete(string path)

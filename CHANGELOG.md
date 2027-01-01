@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
+- **Updates from inside the app**: when a newer version is out, a strip at the top of the page shows what is new, and
+  **Update** downloads it, checks it and installs it. Windows asks for administrator approval, the app restarts and the
+  page reloads. It waits for a running script to finish first. **Check for updates** is under the version number. The app
+  looks on GitHub once a day; `UPDATE_CHECK=0` turns that off. Phones cannot start an update.
+- When an app update comes with a newer AI model, the model is downloaded in the background while the old one keeps
+  working. `AUTO_MODEL_DOWNLOAD=0` asks first, as before. A PC without any model is always asked first.
+- `Update-XProtectAssistant` replaces a test build with the release of the same number.
 - The code of a read-only script is hidden behind **See code**. A change still shows its full script until you approve it.
 - The page is easier to use on a small screen: tables show each row as a card (**Show as text** brings the table back),
   the top takes less room, answers are read from their top and the keyboard stays away until you tap the text box.

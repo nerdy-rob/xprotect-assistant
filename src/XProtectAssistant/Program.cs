@@ -154,6 +154,7 @@ builder.Services.AddSingleton(assistant);
 var phones = new PhoneServer(settings, assistant,
     profile => new Assistant(settings, assistant.Index, assistant.Catalog, new PowerShellRunner(settings), llm, profile), staticDir);
 var schedules = new ScheduleStore(assistant);
+var updates = new AppUpdate(settings, () => assistant.Ps.Running > 0);
 var email = new EmailSender(settings, http);
 schedules.Email = email;
 
@@ -226,6 +227,11 @@ app.MapPost("/api/model/file", async () =>
     if (await Tray.BrowseFile("Choose the XProtect Assistant model file", "Model file (*.zip)|*.zip") is { } zip) models.Start(zip);
     return Json(models.Status());
 });
+// The app itself: is there a newer release, download and install it, or stop the download.
+app.MapGet("/api/update", () => Json(updates.Status()));
+app.MapPost("/api/update/check", async () => { await updates.CheckAsync(); return Json(updates.Status()); });
+app.MapPost("/api/update/install", () => { updates.Start(); return Json(updates.Status()); });
+app.MapPost("/api/update/cancel", () => { updates.Cancel(); return Json(updates.Status()); });
 app.MapGet("/api/schedules", () => Json(schedules.List()));
 app.MapPost("/api/schedules", async (HttpRequest req) => Json(schedules.Create(await Body(req))));
 app.MapPost("/api/schedules/{id}/{what}", async (string id, string what) => Json(await schedules.Change(id, what)));
@@ -272,6 +278,7 @@ _ = Task.Run(() => assistant.UndoLoop(stopping));
 _ = Task.Run(() => assistant.GlanceLoop(stopping));
 _ = Task.Run(() => assistant.RetentionLoop(stopping));
 _ = Task.Run(() => schedules.Loop(stopping));
+_ = Task.Run(() => updates.Loop(stopping));
 var phonesStarted = Task.Run(phones.StartAsync);
 if (llm is LocalLlm local)
 {
@@ -281,6 +288,7 @@ if (llm is LocalLlm local)
         await models.AdoptAsync(stopping);
         if (local.Configured) await local.WarmUpAsync();
         models.RemoveOld();
+        await models.AutoAsync(stopping);
     });
 }
 

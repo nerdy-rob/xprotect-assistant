@@ -1,6 +1,6 @@
 // The page itself: its files, the connection window, the status line and the undo bar.
 const fs = require('fs'), path = require('path');
-const { test, expect, NOW, CONNECTED, DISCONNECTED, model, fail } = require('./fake-api');
+const { test, expect, NOW, CONNECTED, DISCONNECTED, model, update, fail } = require('./fake-api');
 
 test('loads every file in static/css and static/js, and asks the browser to check them for updates', async ({ page }) => {
   const seen = {};
@@ -129,4 +129,65 @@ test('after an update the dashboard reloads itself, and the chat asks first', as
   await reloaded;
   await expect(page.locator('.d-tile').first()).toBeVisible();
   await expect(page.locator('#updateBar')).toBeHidden();
+});
+
+const NEWER = { current: '2.4.0', available: true, latest: '2.4.1', size: 81e6, page: 'https://github.com/nerdy-rob/xprotect-assistant/releases/tag/v2.4.1',
+  notes: '- New report **Server health**: stopped\n  services.\n- Uses `UPDATE_CHECK` <img src=x>' };
+
+test('a newer version is offered with its notes, and the page follows the update and reloads', async ({ page, api }) => {
+  api.answers['GET /api/update'] = update(NEWER);
+  api.answers['POST /api/update/install'] = () => api.answers['GET /api/update'] = update({ ...NEWER, state: 'downloading', done: 40.5e6 });
+  await page.goto('/');
+  const bar = page.locator('#appBar');
+  await expect(bar).toContainText('XProtect Assistant 2.4.1 is available. You have 2.4.0.');
+  await bar.getByRole('button', { name: "What's new" }).click();
+  await expect(bar.locator('.notes li')).toHaveText(['New report Server health: stopped services.', 'Uses UPDATE_CHECK <img src=x>']);
+  await bar.getByRole('button', { name: 'Update (81 MB)' }).click();
+  await expect(bar).toContainText('Downloading version 2.4.1: 50%');
+  api.answers['GET /api/update'] = update({ ...NEWER, state: 'installing' });
+  await expect(bar).toContainText('administrator approval');
+  // The app goes away, and the new version answers
+  api.answers['GET /api/update'] = fail(503, 'away');
+  const reloaded = page.waitForEvent('load');
+  api.answers['GET /api/status'].version = '2.4.1';
+  await reloaded;
+  await expect(page.locator('#version')).toHaveText('Version 2.4.1');
+});
+
+test('an update that failed says why and can be tried again', async ({ page, api }) => {
+  api.answers['GET /api/update'] = update({ ...NEWER, error: 'The installation was cancelled.' });
+  await page.goto('/');
+  await expect(page.locator('#appBar .bad')).toHaveText('The installation was cancelled.');
+  await expect(page.locator('#appBar').getByRole('button', { name: 'Update (81 MB)' })).toBeEnabled();
+});
+
+test('Not now hides a version until the user looks for updates', async ({ page, api }) => {
+  api.answers['GET /api/update'] = update(NEWER);
+  api.answers['POST /api/update/check'] = update(NEWER);
+  await page.goto('/');
+  const bar = page.locator('#appBar');
+  await bar.getByRole('button', { name: 'Not now' }).click();
+  await page.reload();
+  const check = page.getByRole('button', { name: 'Check for updates' });
+  await expect(check).toBeVisible();
+  await expect(bar).toBeHidden();
+  await check.click();
+  await expect(bar).toContainText('2.4.1 is available');
+  api.answers['POST /api/update/check'] = update();
+  await check.click();
+  await expect(page.locator('#checkUpdate')).toHaveText('Up to date');
+  await expect(bar).toBeHidden();
+});
+
+test('a copy the installer did not put there only links to the release', async ({ page, api }) => {
+  api.answers['GET /api/update'] = update({ ...NEWER, can_install: false });
+  await page.goto('/');
+  await expect(page.locator('#appBar').getByRole('link', { name: 'Download it from the release page' })).toBeVisible();
+  await expect(page.locator('#appBar').getByRole('button', { name: /^Update/ })).toHaveCount(0);
+});
+
+test('a newer AI model downloads by itself', async ({ page, api }) => {
+  api.answers['GET /api/model'] = model({ up_to_date: false, auto: true });
+  await page.goto('/');
+  await expect(page.locator('#modelBar')).toContainText('downloads by itself. The current one works until then.');
 });

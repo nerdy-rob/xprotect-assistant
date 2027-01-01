@@ -194,4 +194,73 @@ public sealed class ModelStoreTests : IDisposable
         var spec = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "model.json")))!;
         Assert.EndsWith($"/model-{spec["id"]}/xprotect-assistant-model-{spec["id"]}.zip", (string)spec["url"]!);
     }
+
+    private void OlderModel()
+    {
+        WriteFolder("t1", new() { ["genai_config.json"] = _files["genai_config.json"], ["verified.txt"] = Encoding.UTF8.GetBytes("t1") });
+    }
+
+    private static readonly TimeSpan[] Twice = { TimeSpan.Zero, TimeSpan.Zero };
+
+    private Web Good(Action? asked = null) =>
+        new(_ => { asked?.Invoke(); return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_zip) }; });
+
+    [Fact]
+    public async Task ANewerModelDownloadsByItselfAndTriesAgain()
+    {
+        OlderModel();
+        var n = 0;
+        using var m = Store(new Web(_ => ++n == 1 ? new HttpResponseMessage(HttpStatusCode.BadGateway)
+                                                  : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_zip) }));
+        Assert.True((bool)m.Status()["auto"]!);
+        await m.AutoAsync(default, Twice);
+        Assert.Equal(2, n);
+        Assert.True(m.UpToDate);
+        Assert.False(m.Auto);
+        m.RemoveOld();
+        Assert.Equal(new[] { _wanted }, Directory.GetFileSystemEntries(Path.Combine(_user, "models")));
+    }
+
+    [Fact]
+    public async Task ADamagedDownloadIsNotFetchedOverAndOver()
+    {
+        OlderModel();
+        var n = 0;
+        using var m = Store(new Web(_ => { n++; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[500]) }; }));
+        await m.AutoAsync(default, Twice);
+        Assert.Equal(1, n);
+    }
+
+    [Theory]
+    [InlineData("AUTO_MODEL_DOWNLOAD", "0")]
+    [InlineData("AI_PROVIDER", "anthropic")]
+    public async Task NoDownloadByItselfWhenSwitchedOffOrNotNeeded(string setting, string value)
+    {
+        OlderModel();
+        using var m = Store(settings: new() { [setting] = value });
+        Assert.False(m.Auto);
+        await m.AutoAsync(default, Twice);
+    }
+
+    [Fact]
+    public async Task APcWithoutAModelIsAskedFirst()
+    {
+        using var m = Store();
+        await m.AutoAsync(default, Twice);
+        Assert.False(m.Auto);
+    }
+
+    [Fact]
+    public async Task StoppingItLastsUntilTheUserStartsIt()
+    {
+        OlderModel();
+        ModelStore? m = null;
+        using (m = Store(Good(() => m!.Cancel())))
+        {
+            await m.AutoAsync(default, Twice);
+            Assert.False(m.UpToDate);
+        }
+        using (m = Store()) Assert.False(m.Auto);   // also after a restart
+        using (m = Store(Good())) { Assert.Equal("", await Run(m)); Assert.True(m.UpToDate); }
+    }
 }

@@ -11,7 +11,7 @@ Everything is built by GitHub Actions ([.github/workflows/build.yml](../.github/
 | test | every push and pull request | builds the solution, runs the xUnit tests, then the browser tests on the built app |
 | model | pushes | fetches the AI model file that `data/model.json` describes (cached) and checks it |
 | package | pushes | publishes the app self-contained for win-x64, installs the model by download and from a file, asks it a test question, builds the MSI with WiX (kept as a build artifact for 7 days) |
-| update | pushes | installs 2.1.0, which had the model inside, updates it with the new MSI, and checks that the model is kept and still answers |
+| update | pushes | installs 2.1.0, which had the model inside, updates it with the new MSI, and checks that the model is kept and still answers. Then lets the installed app update itself from a pretend release |
 
 Pushes never publish a release. Releases are made by [release.yml](../.github/workflows/release.yml), below.
 
@@ -28,7 +28,7 @@ For a new model (after training, or when the `Microsoft.ML.OnnxRuntimeGenAI` ver
    publishes `model-ft2`.
 2. Commit the `data/model.json` it prints in its summary, and mention the new model in `CHANGELOG.md`.
 
-After that app update, people keep using the model they have until they choose **Download**.
+After that app update, the app downloads the new model in the background; people use the model they have until then.
 
 ### Making a release
 
@@ -58,7 +58,15 @@ installer: it downloads the MSI from the GitHub release and checks it against `S
 To check a download, compare `Get-FileHash .\XProtectAssistant-2.0.1.msi` with the line in `SHA256SUMS.txt`.
 
 Test builds from pushes use the number in `VERSION`, so installing a newer test build of the same version
-replaces the older one.
+replaces the older one. The app sees a test build as older than the release with the same number, and offers that release.
+So after a release, raise `VERSION` before making the next test build, or that build offers to go back to the release.
+
+### Updates from inside the app
+
+`AppUpdate.cs` reads GitHub's latest release, and needs exactly one `XProtectAssistant-<version>.msi` and a
+`SHA256SUMS.txt` in it, as release.yml makes them. `data/update/install.ps1` checks the file again, runs Windows Installer
+and starts the new version, because the installer closes the app. To try it with another release, set `UPDATE_URL` to an
+address that answers with the same JSON, as the update job in build.yml does.
 
 The tests in `tests/XProtectAssistant.Tests` include parity tests: `tests/data/golden.json` holds the
 answers version 1 (the Python app) gave for the safety check, report matching, command lookup, reply parsing

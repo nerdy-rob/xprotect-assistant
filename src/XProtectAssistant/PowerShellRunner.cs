@@ -59,6 +59,10 @@ public sealed partial class PowerShellRunner(Settings settings)
         return found;
     }
 
+    private int _running;
+    /// <summary>Scripts running now in a PowerShell of their own. Every script that changes something is one of these.</summary>
+    public int Running => Volatile.Read(ref _running);
+
     public string? Find() => Candidates().FirstOrDefault();
 
     internal static ProcessStartInfo StartInfo(string exe, string scriptPath)
@@ -89,6 +93,7 @@ public sealed partial class PowerShellRunner(Settings settings)
         Directory.CreateDirectory(outDir);
         var sw = Stopwatch.StartNew();
         PsResult? result = null;
+        Interlocked.Increment(ref _running);
         var launchErrors = new List<string>();
         try
         {
@@ -138,6 +143,7 @@ public sealed partial class PowerShellRunner(Settings settings)
         }
         finally
         {
+            Interlocked.Decrement(ref _running);
             try { Directory.Delete(outDir, true); } catch (Exception) { }
             try { File.Delete(path); } catch (Exception) { }
         }

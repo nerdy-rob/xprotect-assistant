@@ -21,12 +21,14 @@
   <div>
     <h1><img src="/static/icon.svg" alt="" width="22" height="22">XProtect Assistant</h1>
     <div id="version"></div>
+    <button type="button" class="linkbtn" id="checkUpdate" hidden>Check for updates</button>
   </div>
   <nav class="tabs" aria-label="Views"><button type="button" id="tabChat" aria-current="page">Assistant</button><button type="button" id="tabDash">Dashboard</button></nav>
   <div id="status">Checking setup…</div>
 </header>
 
 <div class="glance" id="glance" hidden></div>
+<div class="model-bar" id="appBar" role="status" hidden></div>
 <div class="model-bar" id="updateBar" role="status" hidden></div>
 <div class="model-bar" id="modelBar" role="status" hidden></div>
 <div class="undo-bar" id="phoneBar" hidden></div>
@@ -207,6 +209,7 @@
 <script src="/static/js/qrcode.js"></script>
 <script src="/static/js/phone.js"></script>
 <script src="/static/js/model.js"></script>
+<script src="/static/js/update.js"></script>
 <script src="/static/js/glance.js"></script>
 <script src="/static/js/dashboard.js"></script>
 <script src="/static/js/undo.js"></script>

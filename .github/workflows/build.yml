@@ -136,7 +136,9 @@ jobs:
           $label = if ($env:REQUESTED) { $v } else { "$v-build.$env:GITHUB_RUN_NUMBER" }
           "version=$v" >> $env:GITHUB_OUTPUT
           "label=$label" >> $env:GITHUB_OUTPUT
-          "file=$v.$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_OUTPUT
+          # A release gets the highest number, or Windows would keep a test build's files as "newer" and then remove them.
+          $revision = if ($env:REQUESTED) { 65534 } else { $env:GITHUB_RUN_NUMBER }
+          "file=$v.$revision" >> $env:GITHUB_OUTPUT
           Write-Host "Version $v ($label)"
       - name: Publish the app
         run: dotnet publish src/XProtectAssistant/XProtectAssistant.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.version.outputs.version }} -p:InformationalVersion=${{ steps.version.outputs.label }} -p:FileVersion=${{ steps.version.outputs.file }} -o publish
@@ -273,3 +275,52 @@ jobs:
           if (Test-Path $models) { throw 'Uninstalling left the model behind' }
           if (-not (Test-Path "$env:LOCALAPPDATA\XProtectAssistant\.env")) { throw 'Uninstalling removed the settings' }
           Write-Host 'The update kept the model, and uninstalling removed it.'
+      - name: Update from inside the app (from a pretend release on this machine)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $app = "$env:ProgramFiles\XProtect Assistant"
+          $new = (Get-Item new\*.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$new`"", '/qn', '/norestart' -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "Installing finished with code $($p.ExitCode)" }
+          $msi = 'XProtectAssistant-99.0.0.msi'
+          $web = (New-Item release -ItemType Directory).FullName
+          function Publish([string]$From) {
+            Copy-Item $From "$web\$msi" -Force
+            "$((Get-FileHash "$web\$msi").Hash.ToLower())  $msi" | Set-Content "$web\SHA256SUMS.txt"
+            $assets = $msi, 'SHA256SUMS.txt' | ForEach-Object { @{ name = $_; size = (Get-Item "$web\$_").Length; browser_download_url = "http://127.0.0.1:8766/$_" } }
+            @{ tag_name = 'v99.0.0'; body = '- Test'; html_url = ''; assets = $assets } | ConvertTo-Json -Depth 5 | Set-Content "$web\latest"
+          }
+          function Api([string]$Path, [string]$Method = 'Get') { try { Invoke-RestMethod "http://127.0.0.1:8000$Path" -Method $Method -TimeoutSec 35 } catch { $null } }
+          function App { Get-Process XProtectAssistant -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          function WaitFor([string]$What, [scriptblock]$Until) {
+            foreach ($i in 1..90) { if (& $Until) { return }; Start-Sleep -Seconds 2 }
+            Get-Content "$env:LOCALAPPDATA\XProtectAssistant\logs\*.log" -Tail 30 | Out-Host
+            throw "Waited too long: $What. $(Api '/api/update' | ConvertTo-Json -Compress)"
+          }
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8766', '--bind', '127.0.0.1', '--directory', $web -PassThru
+          try {
+            $env:UPDATE_URL = 'http://127.0.0.1:8766/latest'
+            # First a release whose installer Windows refuses: the app must stay and say so.
+            Set-Content broken.txt 'not an installer'
+            Publish broken.txt
+            Start-Process "$app\XProtectAssistant.exe" -ArgumentList '--no-browser'
+            WaitFor 'the app to find the release' { (Api '/api/update/check' Post).available }
+            $first = (App).Id
+            Api '/api/update/install' Post | Out-Null
+            WaitFor 'the broken update to fail' { (Api '/api/update').error }
+            $error1 = (Api '/api/update').error
+            Write-Host "Broken installer: $error1"
+            if ($error1 -notmatch 'Windows Installer code') { throw 'Not the expected message' }
+            if ((App).Id -ne $first) { throw 'The app did not survive the failed update' }
+            # Then a good one.
+            Publish $new
+            Api '/api/update/check' Post | Out-Null
+            Api '/api/update/install' Post | ConvertTo-Json -Compress | Write-Host
+            WaitFor 'the new version to answer' { ($a = App) -and $a.Id -ne $first -and (Api '/api/update') }
+            $after = Api '/api/update'
+            $after | ConvertTo-Json -Compress | Write-Host
+            if ($after.error) { throw $after.error }
+            WaitFor 'the downloaded installer to be removed' { -not (Get-ChildItem "$env:LOCALAPPDATA\XProtectAssistant\updates") }
+            Write-Host 'The app updated itself and started again.'
+          } finally { Stop-Process -Id $server.Id -Force; App | Stop-Process -Force }

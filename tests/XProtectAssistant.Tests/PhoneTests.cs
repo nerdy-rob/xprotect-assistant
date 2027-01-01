@@ -174,7 +174,7 @@ public sealed class PhoneTests : IDisposable
         var messages = new[] { new { role = "user", content = "x" } };
         foreach (var id in new[] { "enable_camera", "new_role", "backup", "server_health" })
             Assert.Equal((id, HttpStatusCode.Forbidden), (id, (await c.PostAsJsonAsync("/api/chat", new { messages, report = id })).StatusCode));
-        foreach (var path in new[] { "/api/execute", "/api/connect", "/api/email", "/api/schedules", "/api/undo/x/now", "/api/startup", "/api/model/download", "/api/phones/signout" })
+        foreach (var path in new[] { "/api/execute", "/api/connect", "/api/email", "/api/schedules", "/api/undo/x/now", "/api/startup", "/api/model/download", "/api/phones/signout", "/api/update/install", "/api/update/check", "/api/update/cancel" })
             Assert.Equal((path, HttpStatusCode.Forbidden), (path, (await c.PostAsJsonAsync(path, new { })).StatusCode));
     }
 

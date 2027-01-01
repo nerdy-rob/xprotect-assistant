@@ -51,6 +51,17 @@ the folder you chose, whether you installed with the module or the installer wiz
 `Get-XProtectAssistant` shows the installed and latest versions, and `Uninstall-XProtectAssistant` removes the
 app and its AI model (your settings and schedules are kept).
 
+### Updates
+
+The app looks on GitHub once a day for a newer version. When there is one, a strip at the top of the page offers it:
+**What's new** shows the changes, and **Update** downloads the installer (about 80 MB), checks it against the release's
+`SHA256SUMS.txt` and starts it. Windows asks for administrator approval. The app then restarts and the page reloads, which
+clears the chat; settings, schedules and the AI model stay. If a script is running, the update waits until it has finished.
+
+**Check for updates** under the version number looks straight away. `UPDATE_CHECK=0` in the settings turns the daily look
+off. The installer is not signed, so Windows shows an unknown publisher. Updates start only on the PC, not from a phone.
+Version 2.3.5 and older have no such button: use the installer or `Update-XProtectAssistant` once more.
+
 ### On a PC without internet
 
 Download two files on another PC and copy them over: the MSI from the
@@ -75,6 +86,8 @@ a separate 1.4 GB download (1.6 GB on disk), so app updates stay small:
 
 - It is kept in `%LOCALAPPDATA%\XProtectAssistant\models`, per Windows user, and every file is checked against the
   SHA-256 in the app before it is used. An interrupted download goes on from where it stopped.
+- When an app update comes with a newer model, the app downloads it in the background and the old one works until then.
+  **Stop** on the page, or `AUTO_MODEL_DOWNLOAD=0`, leaves it until you choose **Download**.
 - On a PC with a DirectX 12 graphics card it runs on the card (DirectML).
 - Otherwise it runs on the processor. On a typical desktop processor a question takes about one to
   three minutes; a graphics card is much faster. If the card runs out of memory the app switches to the
@@ -98,6 +111,9 @@ password) and `scheduled_undo.json`.
 | `LOCAL_DEVICE` | `auto` | `auto` (graphics card, else processor), `dml` or `cpu` |
 | `LOCAL_MODEL_PATH` | empty (the downloaded model) | another ONNX Runtime GenAI model folder |
 | `LOCAL_MODEL_URL` | the GitHub release | another address for the model file, such as a server on your own network |
+| `AUTO_MODEL_DOWNLOAD` | 1 | fetch a newer built-in model (1.4 GB) by itself when an app update comes with one; 0 asks first |
+| `UPDATE_CHECK` | 1 | look on GitHub once a day for a newer version of the app; 0 only looks when you ask |
+| `UPDATE_URL` | the GitHub release | another address that answers like GitHub's latest release, such as a server on your own network |
 | `LOCAL_PROMPT` | `compact` | `full` sends the small model the whole prompt |
 | `SCRIPT_TIMEOUT`, `CONNECT_TIMEOUT` | 120, 45 | seconds |
 | `REUSE_POWERSHELL` | 1 | keep a connected PowerShell open for the built-in read-only reports; 0 starts a new one each time |

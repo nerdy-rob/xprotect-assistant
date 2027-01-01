@@ -111,7 +111,9 @@ function Get-XProtectAssistant {
         InstallPath      = $(if ($exe) { $exe.DirectoryName })
         Running          = [bool](Get-Process XProtectAssistant -ErrorAction SilentlyContinue)
         Latest           = $(if ($latest) { $latest.Version })
-        UpdateAvailable  = [bool]($latest -and (-not $installed -or (ConvertTo-BaseVersion $installed) -lt $latest.Version))
+        UpdateAvailable  = [bool]($latest -and (-not $installed -or (ConvertTo-BaseVersion $installed) -lt $latest.Version -or
+                                  # a test build (2.4.0-build.160) is older than the release with its number
+                                  ($installed -like '*-build.*' -and (ConvertTo-BaseVersion $installed) -eq $latest.Version)))
         MilestonePSTools = Test-MilestonePSTools
         ReleasePage      = $(if ($latest) { $latest.Url })
     }

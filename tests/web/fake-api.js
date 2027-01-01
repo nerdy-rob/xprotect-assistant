@@ -47,10 +47,15 @@ const DISCONNECTED = { connected: false, profile: null, server: null, auth: null
 const model = (over = {}) => ({ installed: true, up_to_date: true, name: 'test model', url: 'http://127.0.0.1:9/model.zip', size: 1.4e9,
   state: 'idle', done: 0, total: 0, error: '', ...over });
 
+/** Is there a newer version of the app (AppUpdate.Status). */
+const update = (over = {}) => ({ current: '0.0.0', available: false, latest: '0.0.0', notes: '', page: '', size: 0, can_install: true, checked: NOW,
+  state: 'idle', done: 0, error: '', ...over });
+
 const defaults = () => ({
   'GET /api/status': { version: '0.0.0', provider: 'local', model: 'test model', api_key_set: true, powershell: 'powershell.exe', commands: 500, docs: 400, model_status: 'ready' },
   'GET /api/phones': { on: false, error: '', https: false, signed_in: 0, addresses: [] },
   'GET /api/model': model(),
+  'GET /api/update': update(),
   'GET /api/connection': CONNECTED,
   'GET /api/reports': reports,
   'GET /api/glance': { enabled: true, connected: true, running: false, error: '', age: 30, data: statusCheck() },
@@ -89,4 +94,4 @@ const test = base.test.extend({
   }, { auto: true }],
 });
 
-module.exports = { test, expect: base.expect, NOW, CONNECTED, DISCONNECTED, result, statusCheck, model, dashboard, fail, reports };
+module.exports = { test, expect: base.expect, NOW, CONNECTED, DISCONNECTED, result, statusCheck, model, update, dashboard, fail, reports };
