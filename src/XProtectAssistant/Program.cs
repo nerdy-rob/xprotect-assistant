@@ -4,6 +4,15 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.FileProviders;
 using XProtectAssistant;
 
+// --licence-dates: used by the report "Care and XProtect version", see MilestoneSdk. First, so nothing else writes to the output.
+if (args.Length == 1 && args[0] == "--licence-dates")
+{
+    var dates = await MilestoneSdk.LicenceDates(Console.OpenStandardInput(), TimeSpan.FromSeconds(60));
+    using var answer = Console.OpenStandardOutput();
+    answer.Write(System.Text.Encoding.ASCII.GetBytes(dates.ToJsonString()));
+    return 0;
+}
+
 var startDir = Environment.CurrentDirectory;   // for a file name given on the command line
 // Always work from the install folder, whatever folder the app was started from (for example an administrator
 // PowerShell in C:\Windows\System32), so Windows never picks up other copies of the app's DLLs from there.

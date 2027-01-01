@@ -200,6 +200,13 @@ function Get-VmsSite { [pscustomobject]@{ FQID = [pscustomobject]@{ ServerId = [
 function Get-VmsLog { [CmdletBinding()] param($LogType, $StartTime, $EndTime) [pscustomobject]@{ 'Local time' = '2026-12-29 09:00'; 'Log level' = 'Warning'; 'Message text' = 'Old log'; Category = 'Device'; 'Source name' = 'Gate 2' } }
 function Invoke-WebRequest {
     [CmdletBinding()] param([switch]$UseBasicParsing, $Method, $Uri, $Body, $TimeoutSec)
+    if ("$Uri" -like 'https://milestonedownload.blob.core.windows.net/*') {
+        if (-not $global:Store) { throw 'The remote name could not be resolved' }
+        $global:Asked += "$Uri"
+        $hit = @($global:Store.Keys | Where-Object { "$Uri".EndsWith($_) })[0]
+        if (-not $hit) { throw "404 $Uri" }
+        return [pscustomobject]@{ RawContentStream = New-Object IO.MemoryStream (, [Text.Encoding]::UTF8.GetBytes([char]0xFEFF + $global:Store[$hit])) }
+    }
     $global:Asked += "$Uri $($Body.query) $($Body.limit)"
     if ($global:OnePort -and $Uri -notmatch ':9428/') { throw 'Unable to connect to the remote server' }
     [pscustomobject]@{ RawContentStream = New-Object IO.MemoryStream (, [Text.Encoding]::UTF8.GetBytes(($global:LogLines -join "`n"))) }
@@ -253,3 +260,12 @@ function Get-Counter {
 $global:FailGroups = @(); $global:FailServers = @()
 function Get-VmsFailoverGroup { $global:FailGroups }
 function Get-VmsFailoverRecorder { param($FailoverGroup, [switch]$HotStandby, [switch]$Unassigned) if ($FailoverGroup) { $global:FailServers | Where-Object { $_.Group -eq $FailoverGroup.Id } } }
+
+# ---- hotfixes and Milestone Care
+function New-Blob([string]$name, [string]$date) { "<Blob><Name>$name</Name><Properties><Last-Modified>$date</Last-Modified></Properties></Blob>" }
+function New-BlobList([string]$blobs, [string]$next) { '<?xml version="1.0" encoding="utf-8"?><EnumerationResults><Blobs>' + $blobs + "</Blobs><NextMarker>$next</NextMarker></EnumerationResults>" }
+$global:Store = $null; $global:Programs = @()
+function New-Program($name, $version, $parent, $tag) { [pscustomobject]@{ DisplayName = $name; DisplayVersion = $version; ParentDisplayName = $parent; BundleTag = $tag } }
+function Get-ItemProperty { [CmdletBinding()] param([string]$Path, [string]$LiteralPath, [string]$Name) if ($Path -like '*WOW6432Node*') { $global:Programs } }
+$global:Licensed = @([pscustomobject]@{ DisplayName = 'XProtect Corporate 2025 R3'; ExpirationDate = 'Unrestricted'; CarePlus = '2029-09-30T00:00:00.0000000Z'; CarePremium = 'N/A' })
+function Get-VmsLicensedProducts { [CmdletBinding()] param() if ($global:Licensed -is [string]) { throw $global:Licensed }; $global:Licensed }

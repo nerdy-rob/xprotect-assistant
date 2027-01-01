@@ -74,7 +74,7 @@ public class ScheduleRequestTests
     [InlineData("What is the serial number of the Kitchen camera?", "inventory")]
     [InlineData("Upgrade the firmware on Dock 2.", null)]
     [InlineData("What does Care Plus mean?", null)]
-    [InlineData("When does Care Plus run out?", "licences")]
+    [InlineData("When does Care Plus run out?", "care")]
     [InlineData("Switch recording off on all cameras.", null)]
     [InlineData("Turn the motion detection on for Dock 2", null)]
     [InlineData("How many motion sequences did the Car Park camera have in the last 24 hours, and how long were they in total?", null)]

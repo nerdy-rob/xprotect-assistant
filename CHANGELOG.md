@@ -12,6 +12,10 @@
 - A script from the AI that calls an action by its name, such as `ForEach-Object Delete`, now waits for approval. Before, it
   counted as read-only.
 - With `HOST` set to more than this PC, another computer could pretend to be this PC and use the page. It is now refused.
+- New report **Milestone hotfixes**: the hotfixes installed on your XProtect servers, next to the newest ones Milestone has
+  published for your version, and what those change. It installs nothing.
+- New report **Care and XProtect version**: until when Milestone Care runs, where your version is in Milestone's lifecycle,
+  and whether to update. It is the first report that uses Milestone's new .NET SDK.
 
 ## 2.3.5
 

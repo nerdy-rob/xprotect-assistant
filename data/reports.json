@@ -47,6 +47,26 @@
    "params": []
   },
   {
+   "id": "hotfixes",
+   "label": "Milestone hotfixes",
+   "group": "Health",
+   "pinned": false,
+   "changes": false,
+   "timeout": 600,
+   "explanation": "The hotfixes installed on the XProtect servers, next to the newest ones Milestone has published for your version, and what those change. This PC needs internet access for the published ones, and other servers need Windows remote management (WinRM). Installs nothing.",
+   "params": []
+  },
+  {
+   "id": "care",
+   "label": "Care and XProtect version",
+   "group": "Health",
+   "pinned": false,
+   "changes": false,
+   "timeout": 300,
+   "explanation": "Until when Milestone Care runs, where your XProtect version is in Milestone's lifecycle, and whether to update.",
+   "params": []
+  },
+  {
    "id": "clocks",
    "label": "Camera clocks",
    "group": "Health",
