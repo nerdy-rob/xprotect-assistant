@@ -137,6 +137,8 @@ public class ParityTests
     [InlineData("which hotfixes are installed", "hotfixes")]
     [InlineData("is our licence still in Care?", "care")]
     [InlineData("what is the latest XProtect version", "care")]
+    [InlineData("is there a new version of XProtect?", "care")]
+    [InlineData("install the new hotfix and restart the recording server", null)]
     [InlineData("licence status", "licences")]
     [InlineData("show server health", "server_health")]
     [InlineData("are all the Milestone services running?", "server_health")]
@@ -249,7 +251,7 @@ public class ParityTests
     [Fact]
     public void EveryReportHasItsScript()
     {
-        Assert.Equal(40, Catalog.Reports.Count);
+        Assert.Equal(42, Catalog.Reports.Count);
         Assert.All(Catalog.Reports.Values, r => Assert.False(string.IsNullOrWhiteSpace(r.Script), r.Id));
         Assert.Contains("sc_view", Catalog.Reports.Keys);
         Assert.Equal(5, Catalog.OptionScripts.Count);

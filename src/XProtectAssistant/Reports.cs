@@ -54,6 +54,8 @@ public sealed class ReportCatalog
     private static readonly Regex Edit = new(@"\b(set|change|update|modify|increase|decrease|reduce|extend|shorten|delete|remove|rename|move|" +
         @"enable|disable|create|new|add|send|trigger|acknowledge|close|assign|restart|replace|lock|unlock|" +
         @"import|restore|reset|upgrade|(?:turn|switch)\s+(?:[\w'-]+\s+){0,3}(?:on|off)|take\s.+\sout\s+of)\b", I);
+    // "Is there a new hotfix?" asks, it does not make something new.
+    private static readonly Regex NewRelease = new(@"\bnew(?=\s+(?:(?:milestone|xprotect)\s+)?(?:hot\s?fix(?:es)?|versions?)\b)", I);
     // Asks what a word means, not for the figures.
     private static readonly Regex Meaning = new(@"\bwhat\s+(?:does|do|is\s+meant\s+by)\b.*\bmean\b|\bwhat\s+is\s+meant\s+by\b", I);
     private static readonly Regex Breakdown = new(@"\b(breakdown|break\s+down|summary|summari[sz]e|count|counts|how\s+many|group|grouped|" +
@@ -70,7 +72,7 @@ public sealed class ReportCatalog
     public static string? MatchReport(string? text)
     {
         var t = text ?? "";
-        return Edit.IsMatch(t) || Meaning.IsMatch(t) ? null : ReportFor(t);
+        return Edit.IsMatch(NewRelease.Replace(t, "")) || Meaning.IsMatch(t) ? null : ReportFor(t);
     }
 
     /// <summary>The read-only report some words are about, without the check for requests to change something.</summary>
@@ -101,7 +103,7 @@ public sealed class ReportCatalog
         if (M(t, @"\bevidence\s+locks?\b|\bbookmarks?\b")) return "evidence";
         if (M(t, @"\bhot\s?fix(?:es)?\b|\bcumulative\s+(?:patch|update)(?:es|s)?\b")) return "hotfixes";
         if (M(t, @"\bcare\s+(?:plus|premium)\b|\bmilestone\s+care\b|\bin\s+care\b|\b(?:life\s?cycle|end\s+of\s+life|discontinued)\b|" +
-                 @"\b(?:latest|newest|current|which|what|supported)\s+(?:version\s+of\s+(?:xprotect|milestone)|(?:xprotect|milestone)\s+version)\b"))
+                 @"\b(?:latest|newest|new|current|which|what|supported)\s+(?:version\s+of\s+(?:xprotect|milestone)|(?:xprotect|milestone)\s+version)\b"))
             return "care";
         if (M(t, @"\blicen[cs]es?\b|\blicen[cs]ing\b|\bSUP\b")) return "licences";
         if (M(t, @"\beffective\s+(?:permissions?|rights)\b|\b(?:what|which)\s+(?:can\s+)?(?:each|every)\s+role\b.*\b(?:do|see|can|allowed)\b|" +
