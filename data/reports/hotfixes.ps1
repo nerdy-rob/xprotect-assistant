@@ -49,16 +49,20 @@ try {
             $part = $Matches[1]; $file = $Matches[2]; $key = Get-Letters $part
             $when = [datetime]::MinValue
             $null = [datetime]::TryParse("$($b.SelectSingleNode('Properties/Last-Modified').InnerText)", [Globalization.CultureInfo]::InvariantCulture, 'AdjustToUniversal', [ref]$when)
-            if (-not $published[$key]) { $published[$key] = [pscustomobject]@{ Part = ($part -creplace '(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' '); Code = ''; Build = $null; Made = ''; Notes = ''; Installer = $null; All = @{}; Seen = $false } }
+            if (-not $published[$key]) { $published[$key] = [pscustomobject]@{ Part = ($part -creplace '(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' '); Code = ''; Build = $null; Made = ''; Notes = ''; Installer = $null; File = ''; Full = $null; All = @{}; Seen = $false } }
             $p = $published[$key]
             if ($file -match '^Milestone\.Hotfix\.(\d{12})\.([A-Z]+)\.(\d+\.\d+\.\d+\.\d+)\.exe$') {
                 $build = [version]$Matches[3]; $p.All["$build"] = $Matches[1].Substring(0, 8)
                 if (-not $p.Build -or $build -gt $p.Build) { $p.Build = $build; $p.Code = $Matches[2]; $p.Made = $Matches[1]; $p.Notes = "$store/" + (($path -replace '\.exe$', '.ReleaseNotes.txt') -replace ' ', '%20') }
-            } elseif ($file -match '\.(exe|msi|zip)$' -and $file -notmatch '^Milestone\.Hotfix\.' -and (-not $p.Installer -or $when -gt $p.Installer)) { $p.Installer = $when }
+            } elseif ($file -match '\.(exe|msi|zip)$' -and $file -notmatch '^Milestone\.Hotfix\.' -and (-not $p.Installer -or $when -gt $p.Installer)) { $p.Installer = $when; $p.File = "$store/" + ($path -replace ' ', '%20') }
         }
         $m = $xml.SelectSingleNode('//NextMarker'); $next = if ($m) { $m.InnerText } else { '' }
         $pages++
     } while ($next -and $pages -lt 20)
+    # Some parts come as a whole new installer. The checksum file next to it has its version.
+    foreach ($p in @($published.Values | Where-Object { $_.File -and -not $_.Build })) {
+        try { if ((Read-Web "$($p.File).SHA.txt") -match '(?m)^\s*Version\s*:\s*(\d+\.\d+\.\d+(?:\.\d+)?)') { $p.Full = [version]$Matches[1] } } catch { }
+    }
 } catch { $offline = ("$($_.Exception.Message)" -replace '\s+', ' ').Trim() }
 
 # 2. What is installed, on each computer
@@ -71,7 +75,7 @@ foreach ($h in $hosts) {
         if (-not @($found | Where-Object { $_.Kind -eq 'done' })) { throw 'the answer was not complete' }
     } catch {
         $unread += "$($h.Host) ($($h.Role)): $(Get-RemoteReadProblem $_ $h.Host)"
-        $rows += [pscustomobject][ordered]@{ Server = $h.Host; Part = $h.Role; State = 'Not known'; Installed = ''; Newest = ''; Published = ''; 'Release notes' = '' }
+        $rows += [pscustomobject][ordered]@{ Server = $h.Host; Part = $h.Role; State = 'Not known'; Installed = ''; Newest = ''; Published = ''; 'Release notes' = ''; Download = '' }
         continue
     }
     $read++
@@ -101,22 +105,24 @@ foreach ($h in $hosts) {
             elseif ($mine) { 'Check by hand' }
             elseif ($newest -and $files -and $files.Build -gt $newest.Build) { 'Check by hand' }
             elseif ($newest) { 'Hotfix out' }
+            elseif ($p -and $p.Full -and $own -and $own.Build -gt 0) { if ($own -ge $p.Full) { 'Up to date' } else { 'New installer out' } }
             elseif ($p -and $p.Installer) { 'Check by hand' }
             else { 'None published' }
         $rows += [pscustomobject][ordered]@{
             Server = $h.Host; Part = $(if ($p) { $p.Part } else { $i.Name }); State = $state
-            Installed = $(if ($have) { "$have" } elseif ($mine) { $mine[0].Name } elseif ($own) { "none ($own)" } else { 'none' })
-            Newest = $(if ($newest) { "$newest" } elseif ($p -and $p.Installer) { 'new installer' } else { '' })
+            Installed = $(if ($have) { "$have" } elseif ($mine) { $mine[0].Name } elseif ($own -and $p -and $p.Installer -and -not $newest) { "$own" } elseif ($own) { "none ($own)" } else { 'none' })
+            Newest = $(if ($newest) { "$newest" } elseif ($p -and $p.Full) { "$($p.Full)" } elseif ($p -and $p.Installer) { 'new installer' } else { '' })
             Published = $(if ($newest) { [datetime]::ParseExact($p.Made.Substring(0, 8), 'yyyyMMdd', $null).ToString('yyyy-MM-dd') } elseif ($p -and $p.Installer -gt [datetime]::MinValue) { $p.Installer.ToString('yyyy-MM-dd') } else { '' })
             'Release notes' = $(if ($newest) { $p.Notes } else { '' })
+            Download = $(if ($newest) { $p.Notes -replace '\.ReleaseNotes\.txt$', '.exe' } elseif ($p) { $p.File } else { '' })
         }
     }
     foreach ($f in @($fixes | Where-Object { $used -notcontains $_ })) {
-        $rows += [pscustomobject][ordered]@{ Server = $h.Host; Part = $(if ($f.Parent) { $f.Parent } else { 'Other hotfix' }); State = 'Check by hand'; Installed = $f.Name; Newest = ''; Published = ''; 'Release notes' = '' }
+        $rows += [pscustomobject][ordered]@{ Server = $h.Host; Part = $(if ($f.Parent) { $f.Parent } else { 'Other hotfix' }); State = 'Check by hand'; Installed = $f.Name; Newest = ''; Published = ''; 'Release notes' = ''; Download = '' }
     }
 }
 
-$order = 'Newer hotfix out', 'Hotfix out', 'Check by hand', 'Not known', 'Other version', 'None found', 'Installed', 'Up to date', 'None published'
+$order = 'Newer hotfix out', 'Hotfix out', 'New installer out', 'Check by hand', 'Not known', 'Other version', 'None found', 'Installed', 'Up to date', 'None published'
 $rows = @($rows | Sort-Object -Property @{ Expression = { [array]::IndexOf($order, $_.State) } }, Server, Part)
 $n = { param([string[]]$s) @($rows | Where-Object { $s -contains $_.State }).Count }
 "XProtect $releaseName ($version). Computers read: $read of $($hosts.Count)."
@@ -129,12 +135,16 @@ if ($unread) {
     'and your Windows account must be an administrator on them.'
 }
 if (& $n 'Check by hand') {
-    'Check by hand: Milestone published a new installer without a hotfix number,'
+    'Check by hand: Milestone published a new installer that does not say its version,'
     'or something is installed that cannot be compared with the list.'
+}
+if (& $n 'New installer out') {
+    'New installer out: this part gets a whole new installer from Milestone, not a hotfix with a number:'
+    @($rows | Where-Object { $_.State -eq 'New installer out' } | ForEach-Object { "$($_.Part) $($_.Newest): $($_.Download)" } | Select-Object -Unique)
 }
 if (& $n 'Other version') { "Other version: this program is not XProtect $releaseName, so its hotfixes were not looked up." }
 ''
-if ($rows) { Show-Table @($rows | Select-Object -Property * -ExcludeProperty 'Release notes'); Save-Csv $rows 'hotfixes' } else { 'No XProtect programs were found on the computers that could be read.' }
+if ($rows) { Show-Table @($rows | Select-Object -Property * -ExcludeProperty 'Release notes', Download); Save-Csv $rows 'hotfixes' } else { 'No XProtect programs were found on the computers that could be read.' }
 
 # 3. What the missing ones change, from Milestone's own notes
 $todo = @($rows | Where-Object { $_.State -in 'Newer hotfix out', 'Hotfix out' -and $_.'Release notes' } | Group-Object -Property 'Release notes' | Select-Object -First 8)
@@ -158,14 +168,14 @@ if ($todo) {
     $holes = @($changes | Where-Object { $_.Change -match 'vulnerab' })
     if ($holes) { "Security: $($holes.Count) of these fix a vulnerability ($((@($holes | ForEach-Object { $_.Part } | Select-Object -Unique)) -join ', '))." }
     if ($changes) { Show-Table $changes 60 -Csv 'hotfix-changes' }
-    "hotfixes.csv has the address of each one's release notes. The installer has the same address,"
-    'with .exe instead of .ReleaseNotes.txt. Read the notes and make a backup before installing.'
+    "hotfixes.csv has the address of each one's release notes and download."
+    'Read the notes and make a backup before installing.'
 }
 # Without a look at every computer, at least what there is to compare by hand
 if ($unread -and $published.Count) {
     "The newest hotfixes for $releaseName, to compare by hand with a computer that could not be read:"
     Show-Table @($published.Values | Sort-Object Part | ForEach-Object {
-        [pscustomobject][ordered]@{ Part = $_.Part; Newest = $(if ($_.Build) { "$($_.Build)" } else { 'new installer' })
+        [pscustomobject][ordered]@{ Part = $_.Part; Newest = $(if ($_.Build) { "$($_.Build)" } elseif ($_.Full) { "$($_.Full)" } else { 'new installer' })
             Published = $(if ($_.Build) { [datetime]::ParseExact($_.Made.Substring(0, 8), 'yyyyMMdd', $null).ToString('yyyy-MM-dd') } elseif ($_.Installer -gt [datetime]::MinValue) { $_.Installer.ToString('yyyy-MM-dd') } else { '' }) }
     }) -Csv 'hotfixes-published'
 }

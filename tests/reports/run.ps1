@@ -378,6 +378,13 @@ try {
     Check 'hotfixes: a newer one is out, by number and not by letters' ((& $part 'Recording Server').State -eq 'Newer hotfix out' -and (& $part 'Recording Server').Installed -eq '26.1.19310.999' -and (& $part 'Recording Server').Newest -eq '26.1.19310.3176' -and (& $part 'Recording Server').Published -eq '2026-11-25')
     Check 'hotfixes: none installed, on the second page of the list' ((& $part 'Management Server').State -eq 'Hotfix out')
     Check 'hotfixes: an installer without a number is not judged' ((& $part 'API Gateway').State -eq 'Check by hand' -and (& $part 'API Gateway').Published -eq '2026-11-27')
+    $sha = 'Gateway%202026%20R1%20Installer.exe.SHA.txt'
+    $global:Store[$sha] = "Filename: x`r`nVersion: 26.1.20736.1$([char]0x25AA)`r`nSHA512 : 00"
+    $o = Run 'hotfixes'
+    Check 'hotfixes: a newer installer, by the version in its checksum file' ((& $part 'API Gateway').State -eq 'New installer out' -and (& $part 'API Gateway').Newest -eq '26.1.20736.1' -and $o -match 'API Gateway 26\.1\.20736\.1: https://\S+R1%20Installer\.exe')
+    $global:Programs[4].DisplayVersion = '26.1.20736.1'; $null = Run 'hotfixes'
+    Check 'hotfixes: that installer is installed' ((& $part 'API Gateway').State -eq 'Up to date')
+    $global:Programs[4].DisplayVersion = '26.1.19310.1'; $global:Store.Remove($sha); $o = Run 'hotfixes'
     Check 'hotfixes: nothing published for a part' ((& $part 'Milestone XProtect Event Server 2026 R1 (64-bit)').State -eq 'None published')
     Check 'hotfixes: other programs are left out, parts not found are named' ($o -notmatch 'Something else' -and $o -match 'not found on the computers that were read: LPR Server\.')
     Check 'hotfixes: what they change since the installed one' (@(Csv 'hotfix-changes').Count -eq 2 -and $o -match 'Security: 1 of these fix a vulnerability \(Recording Server\)' -and (Csv 'hotfix-changes' | Where-Object { $_.Number -eq 'MCC-2' }).Date -eq '2026-11-04')
